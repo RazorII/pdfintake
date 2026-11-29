@@ -59,7 +59,7 @@ test = [
 kit = ["uharfbuzz==0.57.0"]
 # Thorough mode (dots.mocr on the GPU): Apple silicon only; elsewhere the extra installs nothing.
 thorough = [
-  "mlx==0.32.3; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "mlx==0.32.5; sys_platform == 'darwin' and platform_machine == 'arm64'",
   "tokenizers>=0.23,<0.24; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 kit-thai = ["pythainlp"]

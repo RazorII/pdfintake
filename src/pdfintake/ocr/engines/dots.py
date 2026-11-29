@@ -448,7 +448,7 @@ class DotsEngine:
     session_per_thread: ClassVar[bool] = False
 
     def version(self) -> str | None:
-        """"dots.mocr-8bit 6d9e750, mlx 0.32.3"; None where mlx isn't installed."""
+        """"dots.mocr-8bit 6d9e750, mlx 0.32.5"; None where mlx isn't installed."""
         if not _on_apple_silicon():
             return None
         try:

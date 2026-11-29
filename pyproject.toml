@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.27"]
+requires = ["hatchling==1.33.0"]   # exact: one commit always builds the same wheel (tools/pin_wheel.py)
 build-backend = "hatchling.build"
 
 [project]

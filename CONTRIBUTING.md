@@ -51,6 +51,15 @@ These keep the repo publishable and every user's files safe. CI enforces most of
 
 By contributing you agree that your contribution is licensed under the MIT licence, like the rest of the code. Pack data keeps its upstream licence (Apache-2.0 models, OFL-1.1 fonts).
 
+## Releases
+
+The maintainer cuts each release. Besides the data wheels a release may host, every release attaches the wheel `pdfintake-X.Y.Z-py3-none-any.whl`, and the plugin's skill installs that wheel only after checking it against a SHA-256 written into the skill. So the hash is in the skill before the release exists. That works because the build backend is pinned exactly (`hatchling==1.33.0` in `pyproject.toml`): one commit always builds the same wheel, byte for byte.
+
+1. Bump the version in one commit: `src/pdfintake/__init__.py`, `claude-plugin/.claude-plugin/plugin.json`, and the version in the skill, the READMEs and every install line (`tests/test_release.py` lists them).
+2. Run `python3 tools/pin_wheel.py --write`. It builds the wheel with `uv build --wheel` from a clean export of HEAD, so an uncommitted edit never reaches it, and writes the wheel's SHA-256, file name and URL into the skill and the plugin README. Commit that on its own, as "Pin the X.Y.Z wheel's SHA-256". The pin is in `claude-plugin/`, which the wheel doesn't hold, so the pin commit builds the same wheel. The root README goes into the wheel's metadata, so it gives the wheel's URL but never its hash.
+3. `python3 tools/pin_wheel.py --check` builds the wheel again and exits 1 when the skill or the plugin README pins anything else. Anything the wheel holds (the code, `pyproject.toml`, the root README) that changes after the pin needs a new pin.
+4. Cut the release with `RELEASE_SCAN='<command> [args...]' scripts/release.sh X.Y.Z`. Before anything is tagged, the script runs its gates (its header lists them), builds the wheel with `tools/pin_wheel.py --check`, hashes it again against both pins, and scans it with the data wheels the release hosts. After the tag it creates the release as a draft, has `pack-publish.yml` attach any data wheels, uploads the pdfintake wheel, checks that the draft holds exactly the pinned files at their digests, publishes, and checks the published release is immutable with the same digests. A published release never changes: a mistake is fixed by the next patch version.
+
 ## Questions
 
 Ask in [Discussions](https://github.com/RazorII/pdfintake/discussions/categories/q-a). Security problems go through [SECURITY.md](SECURITY.md), not an issue.

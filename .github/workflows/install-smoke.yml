@@ -1,7 +1,7 @@
 name: install-smoke
 
 # Installs a published release the way the plugin's skill tells a user to, on Linux, Windows and
-# macOS: download the wheel attached to the release, check it with `shasum -a 256 -c` against the one
+# macOS: download the wheel attached to the release, check it (`sha256sum -c`, or `shasum -a 256 -c` where there's no sha256sum) against the one
 # SHA-256 the skill pins at that tag, and `uv tool install` that file (with whatever Python the runner
 # has). Then it runs tests/e2e/test_sandbox_smoke.py against that install from a separate
 # environment holding only pytest: the install reports the tag's version, its package data is all
@@ -67,7 +67,7 @@ jobs:
           pin="$pins"
           mkdir -p ~/.local/bin
           curl -fsSL -o ~/.local/bin/"$wheel" "https://github.com/RazorII/pdfintake/releases/download/$TAG/$wheel"
-          echo "$pin  $HOME/.local/bin/$wheel" | shasum -a 256 -c -
+          echo "$pin  $HOME/.local/bin/$wheel" | if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi
           uv tool install --force ~/.local/bin/"$wheel"
           rm ~/.local/bin/"$wheel"
           tools="$(uv tool dir)"

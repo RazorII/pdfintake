@@ -115,7 +115,7 @@ PLUGIN_README = PLUGIN / "README.md"
 WHEEL_URL = re.compile(r"https://github\.com/RazorII/pdfintake/releases/download/v(\d+\.\d+\.\d+)/"
                        r"pdfintake-(\d+\.\d+\.\d+)-py3-none-any\.whl")
 WHEEL_SHA = re.compile(r'echo "([0-9a-f]{64})  \$HOME/\.local/bin/(pdfintake-\d+\.\d+\.\d+-py3-none-any\.whl)" '
-                       r"\| shasum -a 256 -c -")
+                       r"\| if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi")
 HEX64 = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
 NOT_THE_WHEEL = re.compile(r"git\+https?://github\.com/RazorII/pdfintake|github\.com/RazorII/pdfintake/archive/|"
                            r"codeload\.github\.com")
@@ -166,7 +166,7 @@ def test_the_skill_checks_the_wheel_before_uv_installs_it(needle: str, install: 
     block = _skill_block(skill, needle)
     local = f"~/.local/bin/{_wheel()}"                   # it keeps its wheel file name, which uv reads
     assert f"curl -fsSL -o {local} {_wheel_url()}" in block
-    assert block.index("curl ") < block.index("shasum -a 256 -c -") < block.index("uv tool install"), block
+    assert block.index("curl ") < block.index("sha256sum -c -") < block.index("uv tool install"), block
     assert install.format(w=_wheel()) in block
     assert block.count("uv tool install") == 1
     _ok, failed = block.split(" || ", 1)
@@ -199,11 +199,13 @@ def _bash_for_the_skill() -> str | None:
     return shutil.which("bash")
 
 
+@pytest.mark.parametrize("fallback", [False, True], ids=["sha256sum", "shasum"])
 @pytest.mark.parametrize("good", [True, False], ids=["match", "mismatch"])
-def test_the_skills_checksum_step_runs_in_this_os_shell(tmp_path: Path, good: bool):
-    """The skill checks the download with `shasum -a 256 -c -` in the shell tool: Git Bash on Windows,
-    bash on macOS and Linux. CI runs this on all three, so a shell without shasum fails before a
-    release, not on a user's computer."""
+def test_the_skills_checksum_step_runs_in_this_os_shell(tmp_path: Path, good: bool, fallback: bool):
+    """The skill checks the download with `sha256sum -c -` (`shasum -a 256 -c -` where there's no
+    sha256sum) in the shell tool: Git Bash on Windows, bash on macOS and Linux. CI runs this on all
+    three, so a shell without either fails before a release, not on a user's computer. Git Bash has
+    no shasum: the first version of this check found that on Windows CI."""
     bash = _bash_for_the_skill()
     if bash is None:
         pytest.skip("no Git Bash here")
@@ -216,6 +218,15 @@ def test_the_skills_checksum_step_runs_in_this_os_shell(tmp_path: Path, good: bo
     sha = hashlib.sha256(data).hexdigest() if good else "0" * 64
     cmd = HEX64.sub(sha, line)
     env = dict(os.environ, HOME=home.as_posix() if sys.platform != "win32" else str(home))
+    if fallback:
+        # A Mac without sha256sum: a PATH that holds only shasum, so the skill's line falls back to it.
+        shasum = shutil.which("shasum")
+        if sys.platform == "win32" or shasum is None:
+            pytest.skip("no shasum here to fall back to")
+        only = tmp_path / "only-shasum"
+        only.mkdir()
+        (only / "shasum").symlink_to(shasum)
+        env["PATH"] = str(only)
     proc = subprocess.run([bash, "-c", cmd], env=env, capture_output=True, text=True, timeout=60)
     assert (proc.returncode == 0) is good, (proc.returncode, proc.stdout, proc.stderr)
 

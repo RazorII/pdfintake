@@ -133,10 +133,10 @@ def main(argv: list[str] | None = None) -> int:
             new = rewrite(text, version, sha)
             if new != text:
                 path.write_text(new, encoding="utf-8")
-                print(f"pin_wheel: wrote the pin into {rel}", file=sys.stderr)
+                print(f"pin_wheel: wrote the pin into {rel.as_posix()}", file=sys.stderr)
             text = new
         for p in problems(text, version, sha):
-            print(f"pin_wheel: {rel} {p}", file=sys.stderr)
+            print(f"pin_wheel: {rel.as_posix()} {p}", file=sys.stderr)
             bad = True
     if not bad:
         print(f"pin_wheel: the skill and the plugin README pin {name}", file=sys.stderr)

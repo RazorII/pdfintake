@@ -137,7 +137,8 @@ def test_install_smoke_installs_the_tag_and_must_run_the_smoke_test_everywhere()
     assert 'wheel="pdfintake-${TAG#v}-py3-none-any.whl"' in runs
     assert "claude-plugin/skills/pdfintake/SKILL.md" in runs and "exactly one SHA-256" in runs
     curl = f'curl -fsSL -o {local} "https://github.com/RazorII/pdfintake/releases/download/$TAG/$wheel"'
-    shasum = 'echo "$pin  $HOME/.local/bin/$wheel" | shasum -a 256 -c -'
+    shasum = ('echo "$pin  $HOME/.local/bin/$wheel" | if command -v sha256sum >/dev/null; then sha256sum -c -; '
+              'else shasum -a 256 -c -; fi')
     install = f"uv tool install --force {local}"
     assert curl in runs and shasum in runs and install in runs
     assert runs.index(curl) < runs.index(shasum) < runs.index(install), "the wheel is checked before uv installs it"

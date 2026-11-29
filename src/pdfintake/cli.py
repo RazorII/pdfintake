@@ -79,7 +79,7 @@ FETCH_CHOICES = ("auto", "never")
 MAX_PATHS_FROM_BYTES = 16 * 1024 * 1024   # a list of a hundred thousand long paths fits with room to spare
 KIT_EXTRA_MODULES = ("uharfbuzz",)         # what `pip install pdfintake[kit]` adds (pyproject [kit])
 KIT_EXTRA_MESSAGE = ("The add-a-language kit needs the [kit] extra, which isn't installed: install pdfintake[kit] "
-                     "(for example: uv tool install --force 'pdfintake[kit] @ https://github.com/RazorII/pdfintake/"
+                     "(for example: uv tool install --force --python 3.14 'pdfintake[kit] @ https://github.com/RazorII/pdfintake/"
                      f"releases/download/v{__version__}/pdfintake-{__version__}-py3-none-any.whl'), "
                      "or run scripts/dev-install.sh in a clone.")
 EXIT_INTERRUPTED = 130

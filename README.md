@@ -29,7 +29,7 @@ Scanned paperwork piles up as PDFs you can't search, phone photos you can't sear
 You need Python 3.11 to 3.14 and [uv](https://docs.astral.sh/uv/).
 
 ```
-uv tool install https://github.com/RazorII/pdfintake/releases/download/v0.5.1/pdfintake-0.5.1-py3-none-any.whl
+uv tool install --python 3.14 https://github.com/RazorII/pdfintake/releases/download/v0.5.1/pdfintake-0.5.1-py3-none-any.whl
 pdfintake doctor
 ```
 
@@ -170,7 +170,7 @@ On a Mac with Apple silicon, pdfintake can also read every OCR page with [dots.m
 It's off until you turn it on:
 
 ```
-uv tool install --reinstall 'pdfintake[thorough] @ https://github.com/RazorII/pdfintake/releases/download/v0.5.1/pdfintake-0.5.1-py3-none-any.whl'
+uv tool install --reinstall --python 3.14 'pdfintake[thorough] @ https://github.com/RazorII/pdfintake/releases/download/v0.5.1/pdfintake-0.5.1-py3-none-any.whl'
 pdfintake thorough enable          # downloads and checks the model, reads a test page, turns it on
 pdfintake thorough disable         # off again; --remove also deletes the model
 pdfintake thorough decline         # "no thanks": records stop offering it (enable still works)

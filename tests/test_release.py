@@ -153,13 +153,38 @@ def test_the_skill_and_the_plugin_readme_pin_the_wheel_by_one_sha256_and_the_rea
     assert {name for _sha, name in WHEEL_SHA.findall(skill)} == {_wheel()}
     assert {sha for sha, _name in WHEEL_SHA.findall(skill)} == pins
     # The wheel's metadata embeds the root README, so it can never hold the wheel's own hash.
-    assert f"uv tool install {_wheel_url()}" in readme
+    assert f"uv tool install --python 3.14 {_wheel_url()}" in readme
     assert not HEX64.search(readme), "the root README carries a SHA-256"
 
 
+def test_every_wheel_install_names_a_python_the_wheel_supports():
+    """uv picks its Python before it reads a local wheel's requires-python, so an install without
+    --python takes the machine's newest one, which can be past the range (cp315 found no onnxruntime
+    wheel on 0.5.1's install-smoke). Every wheel install names the newest Python the range allows."""
+    import re
+    import tomllib
+    spec = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["requires-python"]
+    top = re.fullmatch(r">=3\.(\d+),<3\.(\d+)", spec)
+    assert top, spec
+    want = f"--python 3.{int(top.group(2)) - 1}"
+    texts = {p: _need(p).read_text(encoding="utf-8") for p in (SKILL, PLUGIN_README, README)}
+    texts[ROOT / "src/pdfintake/thorough.py"] = (ROOT / "src/pdfintake/thorough.py").read_text(encoding="utf-8")
+    texts[ROOT / "src/pdfintake/cli.py"] = (ROOT / "src/pdfintake/cli.py").read_text(encoding="utf-8")
+    texts[ROOT / ".github/workflows/install-smoke.yml"] = (
+        ROOT / ".github/workflows/install-smoke.yml").read_text(encoding="utf-8")
+    seen = 0
+    for path, text in texts.items():
+        for line in text.splitlines():
+            for cmd in re.findall(r"uv tool install[^&|]*", line):
+                if ".whl" in cmd or "$wheel" in cmd or "pdfintake[" in cmd:
+                    seen += 1
+                    assert want in cmd, (path.name, cmd)
+    assert seen == 8, seen
+
+
 @pytest.mark.parametrize("needle, install", [
-    ("pdfintake wasn't installed", "uv tool install --force ~/.local/bin/{w}"),
-    ("thorough mode's libraries", 'uv tool install --force "pdfintake[thorough] @ file://$HOME/.local/bin/{w}"'),
+    ("pdfintake wasn't installed", "uv tool install --force --python 3.14 ~/.local/bin/{w}"),
+    ("thorough mode's libraries", 'uv tool install --force --python 3.14 "pdfintake[thorough] @ file://$HOME/.local/bin/{w}"'),
 ], ids=["install", "thorough"])
 def test_the_skill_checks_the_wheel_before_uv_installs_it(needle: str, install: str):
     skill = _need(SKILL).read_text(encoding="utf-8")

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -506,3 +507,93 @@ def test_help_and_parse_pages():
         layertext.parse_pages("9-2")
     assert info.value.code == "bad_pages"
     assert cli.main(["text", "--help"]) == EXIT_OK
+
+
+# --------------------------------------------------------------------------- the format's own document
+
+TEXT_DOC = Path(__file__).resolve().parents[1] / "docs" / "text-output.md"
+
+
+def _doc_table(title: str) -> list[list[str]]:
+    """The rows (cells, without the header and the rule) of the first table under ``### title`` or
+    ``## title`` in docs/text-output.md."""
+    lines = TEXT_DOC.read_text(encoding="utf-8").splitlines()
+    starts = [i for i, ln in enumerate(lines) if ln.lstrip("#").strip() == title and ln.startswith("#")]
+    assert starts, f"docs/text-output.md has no '{title}' section"
+    rows: list[list[str]] = []
+    for ln in lines[starts[0] + 1:]:
+        if ln.startswith("#"):
+            break
+        if ln.startswith("|"):
+            rows.append([c.strip() for c in re.split(r"(?<!\\)\|", ln.strip().strip("|"))])
+        elif rows:
+            break
+    assert len(rows) > 2, f"docs/text-output.md → {title} has no table"
+    return rows[2:]
+
+
+def _doc_keys(title: str) -> list[str]:
+    keys = []
+    for row in _doc_table(title):
+        m = re.fullmatch(r"`([a-z_0-9]+)`", row[0])
+        assert m, f"docs/text-output.md → {title}: {row[0]!r} isn't one backticked key"
+        keys.append(m.group(1))
+    return keys
+
+
+def test_the_document_names_every_header_and_page_key(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    pdf = mixed_pdf(tmp_path / "Mixed.pdf")
+    rid = saved_record(pdf)
+    code, out, _ = call(capsys, "text", str(pdf), "--record", rid)
+    assert code == EXIT_OK
+    header, pages = jsonl(out)
+    assert _doc_keys("Header keys") == list(header)
+    assert _doc_keys("`producer`") == list(header["producer"])
+    assert _doc_keys("`record`") == list(header["record"])
+    for p in pages:
+        assert _doc_keys("Page keys") == list(p)
+    _, plain = jsonl(call(capsys, "text", str(pdf))[1])
+    assert all(list(p) == _doc_keys("Page keys") for p in plain)
+    assert _doc_keys("Header keys") == list(jsonl(call(capsys, "text", str(pdf))[1])[0])
+
+
+def test_the_document_names_every_summary_key(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    pdf = mixed_pdf(tmp_path / "Mixed.pdf")
+    code, out, _ = call(capsys, "text", str(pdf), "-o", str(tmp_path / "Mixed.jsonl"), "--json")
+    assert code == EXIT_OK
+    assert _doc_keys("The `--json` summary") == list(json.loads(out))
+
+
+def test_the_document_lists_the_flags_in_their_order():
+    rows = _doc_table("Flags")
+    assert [re.fullmatch(r"`([a-z_]+)`", r[0]).group(1) for r in rows] == list(record.TEXT_FLAGS)
+    pdf_side = {"no_text_layer", "garbled_text", "image_text_not_read"}
+    for code, source, _ in rows:
+        assert (source == "the PDF") == (code.strip("`") in pdf_side), code
+
+
+def test_the_document_pins_the_values_and_the_version():
+    body = TEXT_DOC.read_text(encoding="utf-8")
+    assert f"Always `{layertext.FORMAT}`" in body and f"`{layertext.FORMAT_VERSION}`" in body
+    layer_row = next(r for r in _doc_table("Page keys") if r[0] == "`layer`")
+    assert re.findall(r"`([a-z]+)`", layer_row[2]) == list(layertext.LAYER_KINDS)
+    fmt_row = next(r for r in _doc_table("The command") if r[0].startswith("`--format"))
+    assert all(f"`{f}`" in fmt_row[1] for f in layertext.FORMATS)
+    maps = [m for m in ("record", "checked", "failed") if f"- `{m}`:" in body]
+    assert maps == ["record", "checked", "failed"]
+
+
+def test_the_document_gives_every_exit_and_its_codes():
+    from pdfintake import refusals
+    from pdfintake.errors import EXIT_SETUP
+
+    rows = {int(r[0]): set(re.findall(r"`([a-z_]+)`", r[2])) for r in _doc_table("Exit codes")}
+    assert sorted(rows) == [EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_REFUSED, EXIT_STALE]
+    assert EXIT_SETUP not in rows
+    assert rows[EXIT_OK] == set() and rows[EXIT_FAILED] == {"internal_error"}
+    src = "\n".join(f.read_text(encoding="utf-8") for f in (Path(__file__).resolve().parents[1] / "src").rglob("*.py"))
+    raised = set(re.findall(r'UsageError\(\s*"([a-z_]+)"', src))
+    assert rows[EXIT_USAGE] <= raised, rows[EXIT_USAGE] - raised
+    assert {"input_missing", "input_not_file", "unsupported_input", "bad_pages"} <= rows[EXIT_USAGE]
+    assert rows[EXIT_REFUSED] == {"encrypted", "damaged"} and rows[EXIT_REFUSED] <= set(refusals.CODES)
+    assert rows[EXIT_STALE] == {"record_mismatch", "input_changed"}

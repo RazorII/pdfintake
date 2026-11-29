@@ -132,7 +132,7 @@ pdfintake text 'scan (searchable).pdf' --record r-20261105-1a2b3c4d     # adds t
 - **`-o FILE`** writes a file instead of standard output, never over an existing one without `--overwrite`; with `--json` you get a summary of counts, never the text. With the text on standard output, `--json` turns an error into one JSON object.
 - An image is refused (exit 2): `pdfintake run` makes a PDF of it, and `text` reads that. A PDF that needs a password is refused (exit 4, `encrypted`): the searchable copy `run` makes has none.
 
-Every field is in [docs/decision-record.md](docs/decision-record.md#pdfintake-text).
+Every key, flag and exit code is in [docs/text-output.md](docs/text-output.md).
 
 ### Exit codes
 

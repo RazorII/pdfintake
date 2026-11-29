@@ -416,6 +416,9 @@ DECIDE_TABLE = [
     ((90, 10.0, 5), None, 6.0, (90, "vote", True, "vote_confident")),                  # exactly 10x
     ((90, 40.0, 5), 90, 6.0, (90, "vote+osd", True, "vote_and_osd_agree")),
     ((90, 40.0, 5), 180, 6.0, (90, "vote", True, "vote_confident_osd_differs")),      # >= 10x: the vote wins
+    ((90, 40.0, 5), 180, 9.9, (90, "vote", True, "vote_confident_osd_differs")),      # OSD just under 10
+    ((90, 40.0, 5), 180, 10.0, (180, "osd", True, "osd_overrules_vote")),             # OSD 10 or more wins
+    ((180, 17.0, 20), 0, 51.8, (0, "osd", True, "osd_overrules_vote")),               # the Thai page: kept upright
     ((90, 40.0, 5), 180, 2.0, (90, "vote", True, "vote_confident")),
     ((180, 4.0, 5), 180, 6.0, (180, "vote+osd", True, "weak_vote_osd_agrees")),       # under 10x, OSD agrees
     ((180, 4.0, 5), 90, 6.0, (0, "none", False, "osd_disagrees")),                    # under 10x, OSD disagrees

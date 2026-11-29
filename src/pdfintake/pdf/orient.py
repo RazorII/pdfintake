@@ -6,7 +6,8 @@ Three steps, all on pages that will be OCR'd only:
    RapidOCR voter (det + latin rec, cls off) at each of the four right angles. Only horizontal
    line boxes count, so the upright turn wins by a wide margin: lines of a sideways page are
    vertical and drop out, and an upside-down page reads as junk with low confidence.
-2. ``decide``: the vote decides alone at a margin of ``VOTE_CONFIDENT_MARGIN`` or more. Below
+2. ``decide``: the vote decides at a margin of ``VOTE_CONFIDENT_MARGIN`` or more, unless OSD
+   disagrees at ``OSD_OVERRULE_CONF`` or more (the Latin voter can be fooled by another script). Below
    that, Tesseract OSD (``orient_conf >= OSD_ORIENT_MIN_CONF``) is the second opinion: the page
    turns only when OSD agrees. When the vote finds no text at all, a confident OSD call is the
    turn. Anything else keeps the page as displayed.
@@ -49,6 +50,9 @@ if TYPE_CHECKING:
 
 VOTE_CONFIDENT_MARGIN = 10.0        # RapidOCR vote margin (measured 60-90x on real scans)
 OSD_ORIENT_MIN_CONF = 3.0           # 529/552 correct calls kept, none wrong (public renders, about 300 dpi)
+OSD_OVERRULE_CONF = 10.0            # an OSD call this sure beats a confident vote it disagrees with: on 1,120
+                                    # turned bench pages OSD was wrong 7 times, all at 4.9 or below, and the 4
+                                    # confident votes it disagreed with at 43-52 were all wrong (a Thai page)
 
 # Private knobs of the RapidOCR rotation vote.
 VOTE_LONG_SIDE = 1100               # the vote image is scaled down to this long side (px)
@@ -63,7 +67,8 @@ TURNS: tuple[int, ...] = (0, 90, 180, 270)
 # Why a decision came out the way it did. Closed set; the record keeps only turn_cw, by and action.
 REASONS: frozenset[str] = frozenset({
     "vote_confident",             # margin >= 10x, OSD silent or below 3
-    "vote_confident_osd_differs", # margin >= 10x, a confident OSD call disagreed; the vote wins
+    "vote_confident_osd_differs", # margin >= 10x, an OSD call between 3 and 10 disagreed; the vote wins
+    "osd_overrules_vote",         # margin >= 10x, an OSD call of 10 or more disagreed; OSD wins
     "vote_and_osd_agree",         # margin >= 10x and a confident OSD call agreed
     "weak_vote_osd_agrees",       # margin < 10x, a confident OSD call agreed
     "osd_disagrees",              # margin < 10x, a confident OSD call disagreed: kept as displayed
@@ -248,7 +253,9 @@ def decide(vote: OrientVote, osd: OsdResult | None, rotate_flag: int) -> OrientD
     """The turn for one page, from its vote and its OSD result.
 
     * margin >= ``VOTE_CONFIDENT_MARGIN``: the vote's turn (``by`` is ``vote+osd`` when a confident
-      OSD call agrees, else ``vote``).
+      OSD call agrees, else ``vote``), unless OSD disagrees at ``OSD_OVERRULE_CONF`` or more: then
+      OSD's turn. The voter reads with a Latin model, so a page in another script can fool it (a
+      clean Thai page read best upside down); OSD that sure was never wrong on the bench.
     * margin below that: the vote's turn only if a confident OSD call agrees; otherwise no turn and
       not confident (``osd_disagrees`` when OSD confidently said something else).
     * a vote with no boxes: OSD's turn when it is confident, else no turn.
@@ -270,6 +277,8 @@ def decide(vote: OrientVote, osd: OsdResult | None, rotate_flag: int) -> OrientD
             return OrientDecision(page, v, "vote", True, "vote_confident")  # type: ignore[arg-type]
         if o == v:
             return OrientDecision(page, v, "vote+osd", True, "vote_and_osd_agree")  # type: ignore[arg-type]
+        if float(osd.orient_conf) >= OSD_OVERRULE_CONF:  # type: ignore[union-attr]
+            return OrientDecision(page, o, "osd", True, "osd_overrules_vote")  # type: ignore[arg-type]
         return OrientDecision(page, v, "vote", True, "vote_confident_osd_differs")  # type: ignore[arg-type]
     if o is None:
         return OrientDecision(page, 0, "none", False, "weak_vote_no_osd")

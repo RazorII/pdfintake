@@ -46,7 +46,7 @@ dependencies = [
   "pyobjc-framework-Vision>=13,<14; sys_platform == 'darwin'",
   "pypdfium2>=5.14,<6",
   "rapidocr>=3.10,<4",
-  "tesserocr==2.12.0",
+  "tesserocr==2.13.0",
 ]
 
 [project.optional-dependencies]

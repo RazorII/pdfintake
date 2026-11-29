@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # Tag a pdfintake release, push it, publish it as an immutable GitHub release, and prove it.
 #
-# The plugin's skill installs pdfintake pinned to its release tag, so a tag that never reached
-# GitHub breaks every new install. `git push --follow-tags` skips lightweight tags, so a tag can
-# stay local without anyone noticing.
+# The plugin's skill installs pdfintake from the wheel attached to this version's GitHub release,
+# checked against a SHA-256 written into the skill, so the release must hold exactly the wheel the
+# skill pins: a release without it, or with any other file under that name, breaks every new
+# install. The pin is written before the release exists (tools/pin_wheel.py --write, committed on
+# its own), because the build backend is pinned exactly and one commit builds the same wheel byte
+# for byte. `git push --follow-tags` skips lightweight tags, so a tag can stay local without anyone
+# noticing; this script pushes the tag itself.
 #
 # pdfintake also hosts its data wheels (English and the language packs) as release assets, and the
 # core pins them by SHA-256. So before anything is tagged this script refuses unless:
@@ -21,21 +25,28 @@
 #     pack's canary before the build; the computer and its uv are this one's), and must match byte
 #     for byte, and the ones an earlier release hosts must already be published there, immutable,
 #     with the same digest;
-#   - the release scan (RELEASE_SCAN, below) finds nothing in the wheels this release hosts.
+#   - the pdfintake wheel built from HEAD (tools/pin_wheel.py --check, which builds it from a clean
+#     export with uv build --wheel) is the one the skill and the plugin README pin, and its SHA-256
+#     is checked again here against both;
+#   - the release scan (RELEASE_SCAN, below) finds nothing in the wheels this release hosts,
+#     the pdfintake wheel among them.
 # Then it records every pack version the index pins as published by this release, in
 # tools/published-packs.json (tools/build_index.py --record-release), and commits that file, so the
 # tag points at a commit that knows offline which pack versions are out: from then on
 # build_index.py refuses a manifest change under a recorded version. A rerun finds the release
 # already recorded and commits nothing.
 # Then, in GitHub's documented order for immutable releases: create the release as a draft, let
-# pack-publish.yml (approved in GitHub) attach the wheels, check every asset's digest, publish.
+# pack-publish.yml (approved in GitHub) attach the data wheels this release hosts, upload the
+# pdfintake wheel, check every asset's digest, publish. The pdfintake wheel goes on last, because
+# pack-publish.yml refuses a draft that holds anything but its own wheels.
 # A published release never changes: a mistake is fixed by releasing the next patch version.
 # A rerun resumes: a draft holding some of the pinned wheels, each at its pinned digest, gets the
-# upload job again, and that job attaches only the wheels still missing.
+# upload job again when a data wheel is missing (that job attaches only the wheels still missing),
+# and the pdfintake wheel when it is.
 #
 # usage: RELEASE_SCAN='<command> [args...]' scripts/release.sh X.Y.Z
 # Environment: PYTHON (default python3) has pdfintake[test] installed; uv is on PATH (or UV names
-# it) for scripts/dev-install.sh's canary environment. RELEASE_SCAN is required:
+# it) for scripts/dev-install.sh's canary environment and tools/pin_wheel.py's build. RELEASE_SCAN is required:
 # the maintainer's release scan, a command (split on whitespace, never globbed; one line) that is
 # run with the wheels this release hosts as its arguments (a relative command path is taken from
 # where you start the script). A non-zero exit stops the release before anything is tagged.
@@ -86,6 +97,38 @@ def die(msg):
 
 def wheel_name(distribution, version):
     return f"{distribution.replace('-', '_')}-{version}-py3-none-any.whl"
+
+
+HEX64 = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
+PINNED = ("claude-plugin/skills/pdfintake/SKILL.md", "claude-plugin/README.md")
+
+
+def code_wheel(folder, name):
+    """The folder holds exactly this release's pdfintake wheel, pinned by the skill and the plugin
+    README; prints its SHA-256."""
+    built = sorted(p.name for p in Path(folder).glob("*.whl"))
+    if built != [name]:
+        die(f"tools/pin_wheel.py built {built}, expected [{name!r}]")
+    sha = hashlib.sha256((Path(folder) / name).read_bytes()).hexdigest()
+    for doc in PINNED:
+        text = Path(doc).read_text(encoding="utf-8")
+        found = {h for line in text.splitlines() if name in line for h in HEX64.findall(line)}
+        if found != {sha}:
+            die(f"{doc} pins {sorted(found) or 'nothing'}; the built wheel is {sha} for {name}. "
+                "Run python3 tools/pin_wheel.py --write and commit the pin")
+    print(sha)
+
+
+def missing(release_json, expect, tag):
+    """The pinned files for ``tag`` that the release doesn't hold yet, one per line. ``release_json``
+    is one release, or the releases listing (the release for ``tag`` is taken from it)."""
+    rel = json.loads(Path(release_json).read_text(encoding="utf-8"))
+    if isinstance(rel, list):
+        rel = next((r for r in rel if r.get("tag_name") == tag), {})
+    have = {a.get("name") for a in rel.get("assets", [])}
+    for file in sorted(rows_for(expect, tag)):
+        if file not in have:
+            print(file)
 
 
 def plan(version):
@@ -292,7 +335,8 @@ def no_skips(report, rc):
 
 if __name__ == "__main__":
     cmd, *args = sys.argv[1:]
-    {"plan": plan, "check-built": check_built, "state": state, "check": check,
+    {"plan": plan, "check-built": check_built, "state": state, "check": check, "code-wheel": code_wheel,
+     "missing": missing,
      "new-run": new_run, "no-skips": no_skips, "immutable": immutable, "environment": environment}[cmd](*args)
 PY
 helper() { "$py" "$work/helper.py" "$@"; }
@@ -350,11 +394,19 @@ for host in $older; do
   helper check "$work/release-$host.json" "$work/expect.tsv" "$host" older
 done
 
-# Gate 5: the release scan (RELEASE_SCAN) on the wheels this release will host. A release that
-# hosts none (every pinned wheel is an earlier release's) has nothing new to scan.
-if [ ${#built[@]} -gt 0 ]; then
-  "${scan[@]}" "${built[@]}" || { echo "the release scan stopped the release: see its findings above" >&2; exit 1; }
-fi
+# Gate 4c: the pdfintake wheel. pin_wheel.py builds it from a clean export of HEAD and exits 1 when
+# the skill or the plugin README pins anything else; the helper hashes the kept copy against both
+# again. It joins the expected assets of this release, after the data wheels have been planned.
+name="pdfintake-$v-py3-none-any.whl"
+"$py" tools/pin_wheel.py --check --out "$work/code" > "$work/pin.txt" </dev/null
+code_sha="$(helper code-wheel "$work/code" "$name")"
+code_wheel="$work/code/$name"
+printf 'pdfintake\t%s\t%s\t%s\t%s\n' "$tag" "$name" "$code_sha" "$(wc -c < "$code_wheel" | tr -d ' ')" >> "$work/expect.tsv"
+echo "$name is the wheel the skill pins, sha256:$code_sha"
+
+# Gate 5: the release scan (RELEASE_SCAN) on the wheels this release will host: the pdfintake
+# wheel, and the data wheels it hosts, if any.
+"${scan[@]}" ${built[@]+"${built[@]}"} "$code_wheel" || { echo "the release scan stopped the release: see its findings above" >&2; exit 1; }
 
 # The published record: every pack version the index pins counts as published from this release
 # on. It goes into the commit the tag points at, so it's checked before anything is committed: a tag
@@ -393,7 +445,7 @@ st="$(helper state "$work/releases.json" "$tag" "$work/expect.tsv")"
 state="${st%% *}"; id="${st##* }"
 if [ "$state" = missing ]; then
   gh release create "$tag" --repo "$slug" --draft --verify-tag --title "pdfintake $v" \
-    --notes "pdfintake $v. Install: uv tool install git+https://github.com/$slug@$tag"
+    --notes "pdfintake $v. Install the attached $name; the plugin's skill checks its SHA-256 first."
   # GitHub's release listing can lag the create by a few seconds (the v0.1.0 draft was missing from
   # the first look), so look again before giving up.
   for _ in $(seq 1 10); do
@@ -405,7 +457,12 @@ if [ "$state" = missing ]; then
   done
   [ "$state" = draft-empty ] || { echo "the $tag draft didn't appear on GitHub (state: $state)" >&2; exit 1; }
 fi
-if { [ "$state" = draft-empty ] || [ "$state" = draft-partial ]; } && [ -n "$(cut -f2 "$work/expect.tsv" | grep -x "$tag" || true)" ]; then
+if [ "$state" = draft-empty ] || [ "$state" = draft-partial ]; then
+  data_missing="$(helper missing "$work/releases.json" "$work/expect.tsv" "$tag" | grep -vxF "$name" || true)"
+else
+  data_missing=""
+fi
+if [ -n "$data_missing" ]; then
   gh api "repos/$slug/actions/workflows/pack-publish.yml/runs?event=workflow_dispatch&per_page=20" > "$work/runs-before.json"
   gh workflow run pack-publish.yml --repo "$slug" --ref "$tag" -f tag="$tag"
   run=""
@@ -420,7 +477,14 @@ if { [ "$state" = draft-empty ] || [ "$state" = draft-partial ]; } && [ -n "$(cu
   gh run watch "$run" --repo "$slug" --exit-status
 fi
 if [ "$state" != published ]; then
+  # The pdfintake wheel goes on after the data wheels: pack-publish.yml refuses a draft that holds
+  # anything but its own wheels.
   gh api "repos/$slug/releases/$id" > "$work/draft.json"
+  # Only once every data wheel is on: a draft still missing one fails the check below instead.
+  if [ "$(helper missing "$work/draft.json" "$work/expect.tsv" "$tag")" = "$name" ]; then
+    gh release upload "$tag" "$code_wheel" --repo "$slug"
+    gh api "repos/$slug/releases/$id" > "$work/draft.json"
+  fi
   helper check "$work/draft.json" "$work/expect.tsv" "$tag" draft
   gh release edit "$tag" --repo "$slug" --draft=false
 fi

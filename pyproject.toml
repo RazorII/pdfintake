@@ -28,20 +28,22 @@ classifiers = [
 ]
 # pdfintake-data-en is the English data wheel (models, font, canary), pinned by URL and sha256.
 # The v0.1.0 release hosts it; scripts/dev-install.sh overrides this pin for a local checkout.
+# Every runtime range stops below the next major, so a new major reaches no install untested.
+# certifi stays open on purpose: its CA roots must stay current.
 dependencies = [
   "certifi",
   "fonttools>=4.68,<5",
   "fpdf2==2.9.0",
-  "numpy>=2.0",
-  "onnxruntime>=1.31",
-  "opencv-python-headless",
+  "numpy>=2.0,<3",
+  "onnxruntime>=1.31,<2",
+  "opencv-python-headless<6",
   "pdfintake-data-en @ https://github.com/RazorII/pdfintake/releases/download/v0.1.0/pdfintake_data_en-1.0.0-py3-none-any.whl#sha256=25c9bfab9ab7162f41979c665f22601e71f3bee0bac81d3e5f37f3e696be1df6",
   "pikepdf>=10.17,<11",
   "pillow>=13,<14",
-  "pillow-heif>=1.8",
+  "pillow-heif>=1.8,<2",
   "py3langid==0.4.0",
-  "pyobjc-framework-Quartz>=13; sys_platform == 'darwin'",
-  "pyobjc-framework-Vision>=13; sys_platform == 'darwin'",
+  "pyobjc-framework-Quartz>=13,<14; sys_platform == 'darwin'",
+  "pyobjc-framework-Vision>=13,<14; sys_platform == 'darwin'",
   "pypdfium2>=5.14,<6",
   "rapidocr>=3.10,<4",
   "tesserocr==2.12.0",

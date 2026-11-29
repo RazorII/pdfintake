@@ -117,6 +117,34 @@ def test_skill_installs_its_own_release():
     assert not re.search(r"github\.com/RazorII/pdfintake(?!@v|/)", skill), "an install line is not pinned"
 
 
+# --- runtime ranges
+
+def test_every_runtime_range_stops_below_the_next_major():
+    """A new major of a dependency reaches every fresh install the day it's out, untested. So each
+    runtime requirement is an exact pin, the English data wheel's URL, or a range with an upper bound
+    at or below the next major of its lower one. certifi stays open: its CA roots must stay current."""
+    deps = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
+    open_ok = {"certifi"}
+    problems = []
+    for dep in deps:
+        spec = dep.split(";", 1)[0].strip()
+        name = re.match(r"[A-Za-z0-9][A-Za-z0-9._-]*", spec).group(0).lower()
+        if name in open_ok or " @ " in spec:
+            continue
+        clauses = dict(re.findall(r"(==|>=|<=|<|>|~=|!=)\s*([0-9][0-9A-Za-z.]*)", spec))
+        if "==" in clauses:
+            continue
+        upper = clauses.get("<")
+        if upper is None:
+            problems.append(f"{spec}: no upper bound")
+            continue
+        lower = clauses.get(">=")
+        if lower is not None and int(upper.split(".")[0]) > int(lower.split(".")[0]) + 1:
+            problems.append(f"{spec}: the bound lets in more than the next major")
+    assert problems == [], problems
+    assert any(d.split(";")[0].strip() == "certifi" for d in deps), "certifi is meant to stay open"
+
+
 # --- the data wheel pins
 
 def test_pyproject_pin_matches_the_index_en_entry():

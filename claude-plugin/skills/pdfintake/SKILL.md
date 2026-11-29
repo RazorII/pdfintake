@@ -9,7 +9,7 @@ pdfintake turns images into an upright PDF without touching their pixels, adds a
 
 **Nothing is asked, before or during a run.** People hand pdfintake big piles of PDFs and want them done in the background. So don't ask questions, don't offer a menu of choices, and don't stop to check "should I…". Read the request, turn the user's own words into flags, run the whole batch, and give **one summary at the end** (section 5). Anything the user might still want (another language for a page, smaller copies, a password for skipped files) goes into that summary as a one-line offer, never as a question that holds anything up. Thorough mode on a Mac with Apple silicon is one of those offers too (section 5).
 
-This skill needs **pdfintake 0.5.2 or newer**. It works wherever you can run shell commands: Claude Code on macOS, Windows or Linux, and claude.ai's own sandbox.
+This skill needs **pdfintake 0.5.3 or newer**. It works wherever you can run shell commands: Claude Code on macOS, Windows or Linux, and claude.ai's own sandbox.
 
 ## 1. Find pdfintake, or install it
 
@@ -18,10 +18,10 @@ uv puts the command in `~/.local/bin`, which often isn't on the shell's PATH. So
 1. `pdfintake --version`
 2. If that's not found: `~/.local/bin/pdfintake --version` (on Windows, `%USERPROFILE%\.local\bin\pdfintake.exe --version`), or `"$(uv tool dir --bin)/pdfintake" --version` when uv is installed.
 
-Use whichever works for everything below. If it reports a version older than 0.5.2, install this release over it with the command below (a plain `uv tool upgrade` doesn't move an install to a new release). Only if none of them works, install this release the same way. The command downloads this release's wheel from its GitHub release into `~/.local/bin`, checks it against its pinned SHA-256, installs that file with uv and deletes it:
+Use whichever works for everything below. If it reports a version older than 0.5.3, install this release over it with the command below (a plain `uv tool upgrade` doesn't move an install to a new release). Only if none of them works, install this release the same way. The command downloads this release's wheel from its GitHub release into `~/.local/bin`, checks it against its pinned SHA-256, installs that file with uv and deletes it:
 
 ```
-mkdir -p ~/.local/bin && curl -fsSL -o ~/.local/bin/pdfintake-0.5.2-py3-none-any.whl https://github.com/RazorII/pdfintake/releases/download/v0.5.2/pdfintake-0.5.2-py3-none-any.whl && echo "f732d804251e5b41ab84917ead3dddab53a13c59e08ff402b01c77fed3d55809  $HOME/.local/bin/pdfintake-0.5.2-py3-none-any.whl" | if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi && uv tool install --force --python 3.14 ~/.local/bin/pdfintake-0.5.2-py3-none-any.whl && rm ~/.local/bin/pdfintake-0.5.2-py3-none-any.whl || { rm -f ~/.local/bin/pdfintake-0.5.2-py3-none-any.whl; echo "pdfintake wasn't installed"; false; }
+mkdir -p ~/.local/bin && curl -fsSL -o ~/.local/bin/pdfintake-0.5.3-py3-none-any.whl https://github.com/RazorII/pdfintake/releases/download/v0.5.3/pdfintake-0.5.3-py3-none-any.whl && echo "f732d804251e5b41ab84917ead3dddab53a13c59e08ff402b01c77fed3d55809  $HOME/.local/bin/pdfintake-0.5.3-py3-none-any.whl" | if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi && uv tool install --force --python 3.14 ~/.local/bin/pdfintake-0.5.3-py3-none-any.whl && rm ~/.local/bin/pdfintake-0.5.3-py3-none-any.whl || { rm -f ~/.local/bin/pdfintake-0.5.3-py3-none-any.whl; echo "pdfintake wasn't installed"; false; }
 ```
 
 Run it with the shell tool (on Windows that's Git Bash, which has `curl` and `sha256sum`; a Mac without `sha256sum` uses `shasum`). A wheel that doesn't match the fingerprint is deleted before anything is installed. The wheel needs no git, so a computer without git installs it too. Use uv. In claude.ai, always use uv: its Python refuses pip with "externally-managed-environment".
@@ -116,7 +116,7 @@ Short, plain and in this order. Leave out any part with nothing in it.
    - **Yes:** install the libraries with this release's wheel, checked the same way as in section 1:
 
      ```
-     mkdir -p ~/.local/bin && curl -fsSL -o ~/.local/bin/pdfintake-0.5.2-py3-none-any.whl https://github.com/RazorII/pdfintake/releases/download/v0.5.2/pdfintake-0.5.2-py3-none-any.whl && echo "f732d804251e5b41ab84917ead3dddab53a13c59e08ff402b01c77fed3d55809  $HOME/.local/bin/pdfintake-0.5.2-py3-none-any.whl" | if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi && uv tool install --force --python 3.14 "pdfintake[thorough] @ file://$HOME/.local/bin/pdfintake-0.5.2-py3-none-any.whl" && rm ~/.local/bin/pdfintake-0.5.2-py3-none-any.whl || { rm -f ~/.local/bin/pdfintake-0.5.2-py3-none-any.whl; echo "thorough mode's libraries weren't installed"; false; }
+     mkdir -p ~/.local/bin && curl -fsSL -o ~/.local/bin/pdfintake-0.5.3-py3-none-any.whl https://github.com/RazorII/pdfintake/releases/download/v0.5.3/pdfintake-0.5.3-py3-none-any.whl && echo "f732d804251e5b41ab84917ead3dddab53a13c59e08ff402b01c77fed3d55809  $HOME/.local/bin/pdfintake-0.5.3-py3-none-any.whl" | if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi && uv tool install --force --python 3.14 "pdfintake[thorough] @ file://$HOME/.local/bin/pdfintake-0.5.3-py3-none-any.whl" && rm ~/.local/bin/pdfintake-0.5.3-py3-none-any.whl || { rm -f ~/.local/bin/pdfintake-0.5.3-py3-none-any.whl; echo "thorough mode's libraries weren't installed"; false; }
      ```
 
      Then run `pdfintake thorough enable --json`. It downloads 4.4 GB and reads a test page, so it can take several minutes; say so, and run it in the background if you can. Exit 3 means it couldn't (the JSON's `error.message` says why: no room, a blocked download, a failed test read); report that and stop. When it worked, say in one line that this batch can be read again in thorough mode.

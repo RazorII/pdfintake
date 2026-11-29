@@ -16,7 +16,11 @@ English is built in, and French, German, Hungarian, Italian, Polish, Portuguese,
 ## What the plugin runs and connects to
 
 - **The plugin is one skill**: instructions that tell Claude how to use the `pdfintake` command. It has no hooks, no MCP servers and no background processes.
-- **It runs one command, `pdfintake`**, MIT licensed, source at [github.com/RazorII/pdfintake](https://github.com/RazorII/pdfintake). If it isn't installed, Claude installs the release this plugin belongs to, pinned to its tag (`git+https://github.com/RazorII/pdfintake@v0.5.0`), with uv.
+- **It runs one command, `pdfintake`**, MIT licensed, source at [github.com/RazorII/pdfintake](https://github.com/RazorII/pdfintake). If it isn't installed, Claude installs the release this plugin belongs to: it downloads that release's wheel from GitHub, checks it against the SHA-256 written into the skill, and only then installs it with uv. A download that doesn't match is deleted before anything is installed:
+
+  ```
+  mkdir -p ~/.local/bin && curl -fsSL -o ~/.local/bin/pdfintake-0.5.0-py3-none-any.whl https://github.com/RazorII/pdfintake/releases/download/v0.5.0/pdfintake-0.5.0-py3-none-any.whl && echo "6aed0f28b739d8f479699c6c3875a61f666e99f00e60dcdadee510c58e389710  $HOME/.local/bin/pdfintake-0.5.0-py3-none-any.whl" | shasum -a 256 -c - && uv tool install --force ~/.local/bin/pdfintake-0.5.0-py3-none-any.whl && rm ~/.local/bin/pdfintake-0.5.0-py3-none-any.whl || { rm -f ~/.local/bin/pdfintake-0.5.0-py3-none-any.whl; echo "pdfintake wasn't installed"; false; }
+  ```
 - **pdfintake does all its work on your computer.** OCR runs locally with Tesseract, RapidOCR and, on a Mac, Apple Vision. pdfintake never starts another program while it works, so no outside PDF or OCR tool ever touches your files.
 - **It connects to these sites and no others:**
   - `github.com`: to install the command, and to download the English data and any language pack, which are files attached to pdfintake's own GitHub releases.

@@ -18,15 +18,13 @@ uv puts the command in `~/.local/bin`, which often isn't on the shell's PATH. So
 1. `pdfintake --version`
 2. If that's not found: `~/.local/bin/pdfintake --version` (on Windows, `%USERPROFILE%\.local\bin\pdfintake.exe --version`), or `"$(uv tool dir --bin)/pdfintake" --version` when uv is installed.
 
-Use whichever works for everything below. If it reports a version older than 0.5.0, reinstall this release over it: `uv tool install --force git+https://github.com/RazorII/pdfintake@v0.5.0`. A plain `uv tool upgrade` keeps the old pin, so it won't move it.
-
-Only if none of them works, install this release:
+Use whichever works for everything below. If it reports a version older than 0.5.0, install this release over it with the command below (a plain `uv tool upgrade` doesn't move an install to a new release). Only if none of them works, install this release the same way. The command downloads this release's wheel from its GitHub release into `~/.local/bin`, checks it against its pinned SHA-256, installs that file with uv and deletes it:
 
 ```
-uv tool install git+https://github.com/RazorII/pdfintake@v0.5.0
+mkdir -p ~/.local/bin && curl -fsSL -o ~/.local/bin/pdfintake-0.5.0-py3-none-any.whl https://github.com/RazorII/pdfintake/releases/download/v0.5.0/pdfintake-0.5.0-py3-none-any.whl && echo "6aed0f28b739d8f479699c6c3875a61f666e99f00e60dcdadee510c58e389710  $HOME/.local/bin/pdfintake-0.5.0-py3-none-any.whl" | shasum -a 256 -c - && uv tool install --force ~/.local/bin/pdfintake-0.5.0-py3-none-any.whl && rm ~/.local/bin/pdfintake-0.5.0-py3-none-any.whl || { rm -f ~/.local/bin/pdfintake-0.5.0-py3-none-any.whl; echo "pdfintake wasn't installed"; false; }
 ```
 
-Use uv. pipx or pip work only with an explicit Python 3.11 to 3.14 interpreter (`pipx install --python python3.12 git+https://github.com/RazorII/pdfintake@v0.5.0`). In claude.ai, always use uv: its Python refuses pip with "externally-managed-environment".
+Run it with the shell tool (on Windows that's Git Bash, which has `curl` and `shasum`). A wheel that doesn't match the fingerprint is deleted before anything is installed. The wheel needs no git, so a computer without git installs it too. Use uv. In claude.ai, always use uv: its Python refuses pip with "externally-managed-environment".
 
 Then run `pdfintake doctor --json` once per environment. Exit 3 means something it needs is missing or broken; the JSON names it. Tell the user plainly. If a download failed, say that an organisation's network setting may block package downloads (from github.com or files.pythonhosted.org), and that nothing can be converted until it's allowed.
 
@@ -115,7 +113,13 @@ Short, plain and in this order. Leave out any part with nothing in it.
 3. **Language**, one line per file: pages read with an uncertain language (`language_uncertain`), or in a language with no pack yet (`no_pack_for_language`, `pack_not_installed`, `pack_broken`). Use the offer's `summary` from the record. When a language has no pack, say once that anyone can add one (the repository's `docs/add-a-language.md`).
 4. **Smaller copies**, in one line, when records carry a `smaller` offer: "12 files could be made about 60% smaller (180 MB to 70 MB in all); ask if you want smaller copies."
 5. **Thorough mode**, when a record carries a `thorough` offer (a Mac with Apple silicon where the user hasn't decided yet), once per conversation: give the offer's `summary` in its own words (what the mode needs, what it costs, what it gives), and say that you can set it up, or that a "no thanks" stops the offer for good. Nothing waits on it. Then, only on the user's word:
-   - **Yes:** install the libraries with `uv tool install --reinstall 'pdfintake[thorough] @ git+https://github.com/RazorII/pdfintake@v0.5.0'`, then run `pdfintake thorough enable --json`. It downloads 4.4 GB and reads a test page, so it can take several minutes; say so, and run it in the background if you can. Exit 3 means it couldn't (the JSON's `error.message` says why: no room, a blocked download, a failed test read); report that and stop. When it worked, say in one line that this batch can be read again in thorough mode.
+   - **Yes:** install the libraries with this release's wheel, checked the same way as in section 1:
+
+     ```
+     mkdir -p ~/.local/bin && curl -fsSL -o ~/.local/bin/pdfintake-0.5.0-py3-none-any.whl https://github.com/RazorII/pdfintake/releases/download/v0.5.0/pdfintake-0.5.0-py3-none-any.whl && echo "6aed0f28b739d8f479699c6c3875a61f666e99f00e60dcdadee510c58e389710  $HOME/.local/bin/pdfintake-0.5.0-py3-none-any.whl" | shasum -a 256 -c - && uv tool install --force "pdfintake[thorough] @ file://$HOME/.local/bin/pdfintake-0.5.0-py3-none-any.whl" && rm ~/.local/bin/pdfintake-0.5.0-py3-none-any.whl || { rm -f ~/.local/bin/pdfintake-0.5.0-py3-none-any.whl; echo "thorough mode's libraries weren't installed"; false; }
+     ```
+
+     Then run `pdfintake thorough enable --json`. It downloads 4.4 GB and reads a test page, so it can take several minutes; say so, and run it in the background if you can. Exit 3 means it couldn't (the JSON's `error.message` says why: no room, a blocked download, a failed test read); report that and stop. When it worked, say in one line that this batch can be read again in thorough mode.
    - **No:** run `pdfintake thorough decline --json`, and don't bring it up again. The user can still turn it on later with `pdfintake thorough enable`.
    - **Nothing said** (they moved on): leave it; later batches' records keep offering it.
 

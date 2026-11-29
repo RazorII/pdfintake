@@ -106,8 +106,9 @@ def setting_path() -> Path:
 
 def install_command() -> str:
     """The command that adds the mode's libraries to an install made with ``uv tool install``."""
+    wheel = f"pdfintake-{__version__}-py3-none-any.whl"
     return (f"uv tool install --reinstall 'pdfintake[{EXTRA}] @ "
-            f"git+https://github.com/RazorII/pdfintake@v{__version__}'")
+            f"https://github.com/RazorII/pdfintake/releases/download/v{__version__}/{wheel}'")
 
 
 # --------------------------------------------------------------------------- the setting

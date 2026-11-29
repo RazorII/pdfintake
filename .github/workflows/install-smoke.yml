@@ -1,12 +1,14 @@
 name: install-smoke
 
-# Installs a published release the way the plugin's skill tells a user to (`uv tool install
-# git+https://github.com/RazorII/pdfintake@<tag>`, with whatever Python the runner has), on Linux,
-# Windows and macOS, and runs tests/e2e/test_sandbox_smoke.py against that install from a separate
+# Installs a published release the way the plugin's skill tells a user to, on Linux, Windows and
+# macOS: download the wheel attached to the release, check it with `shasum -a 256 -c` against the one
+# SHA-256 the skill pins at that tag, and `uv tool install` that file (with whatever Python the runner
+# has). Then it runs tests/e2e/test_sandbox_smoke.py against that install from a separate
 # environment holding only pytest: the install reports the tag's version, its package data is all
 # there, doctor says ready, an English page is read, and a first run on a page in another language
-# fetches that pack from the release's own assets and reads it. Nothing of this checkout is
-# installed; it supplies only the test file.
+# fetches that pack from the release's own assets and reads it. The tag is checked out, without
+# credentials and only after it matches vX.Y.Z, to read the skill's pin and the test file; nothing of
+# the checkout is installed.
 #
 # Safety: started by hand only (workflow_dispatch), with a read-only token and no stored secrets.
 # The tag and pack id reach the shell only through environment variables, and only after they match
@@ -51,14 +53,23 @@ jobs:
           [[ "$PACK" =~ ^[a-z]{2,3}(-[a-z0-9]{2,8})?$ ]] || { echo "::error::not a pack id: $PACK"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: "0.13.5"   # the uv pack-publish.yml installs by digest
-      - name: Install the release from its tag
+      - name: Install the release wheel, checked against the skill's pin
         shell: bash
         run: |
-          uv tool install "git+https://github.com/RazorII/pdfintake@$TAG"
+          wheel="pdfintake-${TAG#v}-py3-none-any.whl"
+          pins="$(grep -F "$wheel" claude-plugin/skills/pdfintake/SKILL.md | grep -oE '[0-9a-f]{64}' | sort -u)"
+          [ "$(printf '%s\n' "$pins" | grep -c .)" = 1 ] || { echo "::error::the skill at $TAG must pin exactly one SHA-256 for $wheel"; exit 1; }
+          pin="$pins"
+          mkdir -p ~/.local/bin
+          curl -fsSL -o ~/.local/bin/"$wheel" "https://github.com/RazorII/pdfintake/releases/download/$TAG/$wheel"
+          echo "$pin  $HOME/.local/bin/$wheel" | shasum -a 256 -c -
+          uv tool install --force ~/.local/bin/"$wheel"
+          rm ~/.local/bin/"$wheel"
           tools="$(uv tool dir)"
           case "$RUNNER_OS" in
             Windows) py="$tools\\pdfintake\\Scripts\\python.exe" ;;

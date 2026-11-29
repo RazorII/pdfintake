@@ -133,7 +133,20 @@ def test_install_smoke_installs_the_tag_and_must_run_the_smoke_test_everywhere()
     network = _wf(WORKFLOWS / "test.yml")["jobs"]["network"]["strategy"]["matrix"]["os"]
     assert sorted(job["strategy"]["matrix"]["os"]) == sorted(network)
     runs = "\n".join(str(s.get("run", "")) for s in job["steps"])
-    assert 'uv tool install "git+https://github.com/RazorII/pdfintake@$TAG"' in runs
+    local = '~/.local/bin/"$wheel"'
+    assert 'wheel="pdfintake-${TAG#v}-py3-none-any.whl"' in runs
+    assert "claude-plugin/skills/pdfintake/SKILL.md" in runs and "exactly one SHA-256" in runs
+    curl = f'curl -fsSL -o {local} "https://github.com/RazorII/pdfintake/releases/download/$TAG/$wheel"'
+    shasum = 'echo "$pin  $HOME/.local/bin/$wheel" | shasum -a 256 -c -'
+    install = f"uv tool install --force {local}"
+    assert curl in runs and shasum in runs and install in runs
+    assert runs.index(curl) < runs.index(shasum) < runs.index(install), "the wheel is checked before uv installs it"
+    assert runs.count("uv tool install") == 1 and "git+" not in runs
+    steps = job["steps"]
+    check = next(i for i, s in enumerate(steps) if '[[ "$TAG" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]' in str(s.get("run", "")))
+    (checkout,) = [i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("actions/checkout@")]
+    assert check < checkout, "the tag is checked before anything uses it"
+    assert steps[checkout]["with"] == {"ref": "${{ inputs.tag }}", "persist-credentials": False}
     assert "tests/e2e/test_sandbox_smoke.py" in runs
     assert "dev-install.sh" not in runs, "install-smoke must install the release, not this checkout"
 

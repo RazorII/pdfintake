@@ -173,13 +173,15 @@ A warning is something the user should hear about. Show every one, always; a deg
 | readers | `reader_failed`, `reader_timeout`, `fallback_used`, `agreement_low`, `no_layer_readers_failed`, `vision_language_unsupported`, `thorough_failed`, `thorough_unavailable` |
 | language | `mixed_language_page`, `mixed_script_page`, `mixed_script_no_pack`, `pack_broken`, `language_uncertain`, `no_pack_for_language`, `pack_not_installed` |
 | pages | `existing_layer_replaced`, `layer_shrank`, `existing_layer_kept`, `image_text_not_read`, `garbled_text`, `clip_text_kept`, `font_map_partial` |
-| layer | `layer_dropped_chars` |
+| layer | `layer_dropped_chars`, `number_with_letter` |
 | orientation | `orientation_disagree`, `not_turned_annotations` |
 | input | `input_repaired`, `contains_jbig2`, `revisions_dropped`, `objects_dropped`, `render_capped`, `metadata_format_limit` |
 | export | `exporting_a_copy` (export only: the export was made from a searchable copy, not from the original) |
 | text | `no_text_layer` (`pdfintake text` only, never in a record: pages with pictures but no text layer; run `pdfintake run` first) |
 
 `layer_dropped_chars` reads "Some characters couldn't be written into the text layer." It counts characters with no glyph in the layer's fonts and characters of lines whose box couldn't be placed.
+
+`number_with_letter` (0.5.5) marks a page whose new text layer has a number with a letter where a digit should be: digits with a separator between two of them, four or more counting the letter, and exactly one letter that readers write for a digit, between two digits (`2,5O0`) or, for q, O, o, D and Z only, at the end (`12,480.0q`). An ID without a separator and a decimal with a unit (`2.5g`, `1.5l`) don't count. The number may be wrong in search and copy, so check it against the page. Measured before it shipped: no page of 38 filed scans (130 pages) and no word of 21 ground-truth texts was flagged, and the one such misread in the test pages was.
 
 `font_map_partial`: pdfintake rebuilt the page's broken font map (the `fontmap` step), but some letters couldn't be proven; those map to U+FFFD, so they read as � when searched or copied, and the rest read correctly. `garbled_text` is a page whose broken map nothing could be proven for: it was left as it was.
 

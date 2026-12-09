@@ -26,6 +26,9 @@ twice. ``links`` sees only the line fills: an ``ids`` fill can hold a web addres
   plus one character at either end is present (a reader glues a neighbouring glyph to a code).
   The closest chosen token within ``near_edits`` is recorded as ``near``.
 * ``links`` v1: a checker email or web address the chosen read lacks character for character.
+
+``letter_in_number`` isn't a step: the run calls it on each page's written layer and warns
+``number_with_letter`` where a number holds a letter in place of a digit (0.5.5).
 """
 
 from __future__ import annotations
@@ -93,6 +96,36 @@ def digit_groups(text: str) -> set[str]:
                 if len(acc) > _GROUP_CAP:
                     break
     return out
+
+
+# A letter readers write for a digit. Inside a number any of them; at its end only those no unit is
+# written as, so 2.5g, 1.5l and 3.5m stay numbers with a unit (measured 2026-12-09 on 38 filed scans).
+_LOOKALIKE_INSIDE = frozenset("OoDIlSBZqgb")
+_LOOKALIKE_END = frozenset("OoDZq")
+_WORD_EDGE = "()[]{}<>:;\"'!?*#%+="
+
+
+def letter_in_number(text: str) -> bool:
+    """True when a word of ``text`` is a number with a letter where a digit should be: digits with a
+    separator between two of them (12,480.00, 2.50), four or more counting the letter, and exactly one
+    letter, a digit lookalike, between two digits ("2,5O0") or, for q, O, o, D and Z only, at the
+    end ("12,480.0q"). An ID without a separator (581207K03) and a decimal with a unit (2.5g)
+    aren't. Thai and other decimal digits count as digits."""
+    for word in _ascii_digits(text).split():
+        core = word.strip(_WORD_EDGE).rstrip(".,")
+        others = [i for i, c in enumerate(core) if not c.isdigit() and c not in ".,"]
+        if len(others) != 1 or sum(c.isdigit() for c in core) < 3 or not re.search(r"[0-9][.,][0-9]", core):
+            continue
+        at = others[0]
+        letter = core[at]
+        if at == 0 or not core[at - 1].isdigit():
+            continue
+        if at == len(core) - 1:
+            if letter in _LOOKALIKE_END:
+                return True
+        elif letter in _LOOKALIKE_INSIDE and core[at + 1].isdigit():
+            return True
+    return False
 
 
 def fold(s: str) -> str:

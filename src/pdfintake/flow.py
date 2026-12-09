@@ -1043,6 +1043,11 @@ def _process(d: _Doc) -> None:
               dropped=dict(sorted(layer_rep.dropped.items())))
         if layer_rep.dropped:
             _warn(d, "layer_dropped_chars")
+        from .ocr import fills
+
+        for i in sorted(expected):
+            if fills.letter_in_number(expected[i]):
+                _warn(d, "number_with_letter", i + 1)
     if copy:
         _step(d, "signatures", "changed" if flattened else "ok", fields_removed=len(flattened))
         _step(d, "metadata", "changed", derived_from=True, claims_dropped=claims)
@@ -2180,13 +2185,13 @@ def _all_inputs(d: _Doc) -> list[Path]:
 def _guard_dest(d: _Doc, dest: Path, copy: bool) -> None:
     if d.replaces is not None:
         return
+    if copy and d.opts.overwrite and os.path.lexists(dest):
+        raise record.usage_error("copy_never_overwrites")      # a copy never replaces a file
     fsutil.guard_output(_all_inputs(d), dest, overwrite=d.opts.overwrite and not copy)
 
 
 # --------------------------------------------------------------------------- commit: the one writer
 
-    if copy and d.opts.overwrite and os.path.lexists(dest):
-        raise record.usage_error("copy_never_overwrites")      # a copy never replaces a file
 def commit(built: Path, dest: Path, seal: InputSeal, report: RefusalReport | Sequence[RefusalReport] | None,
            provenance: str, *, adds_layer: bool, inputs: Sequence[Path], overwrite: bool,
            replaces: FileRef | None = None, journal: int | None = None) -> FileRef:

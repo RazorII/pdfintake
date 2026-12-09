@@ -97,6 +97,7 @@ The record also gives each page it read with OCR its `lang`, `lang_basis` and `p
 | `font_map_partial` | `--record` | That run's font-map repair mapped only some of the page's letters. |
 | `image_text_not_read` | the PDF | Printed text over pictures; the pictures weren't read. |
 | `layer_dropped_chars` | `--record` | That run reported this warning on the page. |
+| `number_with_letter` | `--record` | That run reported this warning on the page. |
 | `agreement_low` | `--record` | That run reported this warning on the page. |
 | `fallback_used` | `--record` | That run reported this warning on the page. |
 | `no_layer_readers_failed` | `--record` | That run reported this warning on the page. |

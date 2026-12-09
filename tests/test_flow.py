@@ -577,6 +577,25 @@ def test_a_sideways_flag_is_baked_and_the_xmp_kept(env: Env, tmp_path: Path, unt
 
 # --------------------------------------------------------------------------- copy mode (§10, §11)
 
+def test_a_number_read_with_a_letter_is_flagged_on_its_page(env: Env, tmp_path: Path, untouched):
+    """0.5.5: a number on the written layer with a letter where a digit should be (12,480.0q) puts
+    number_with_letter on that page; a page whose numbers read cleanly gets nothing."""
+    src = image_pdf(tmp_path / "Invoice.pdf", 2)
+    untouched(src)
+    clean = list(EN_LINES)
+    misread = ["The example invoice lists seven sample items", "with a total due of 12,480.0q."]
+    env.text = lambda lang, page: list(misread if page == 1 else clean)   # page is the 0-based index
+    rec = flow.run([src], flow.RunOptions(workers=1))[0]
+    assert (rec.status, rec.exit) == ("done", 0)
+    flagged = [(w.code, w.page) for w in rec.warnings if w.code == "number_with_letter"]
+    assert flagged == [("number_with_letter", 2)]
+    assert_record_ok(rec)
+    from pdfintake.pdf import layertext
+
+    exp = layertext.read(Path(rec.output["path"]), record_id=rec.id)      # what `text --record` shows
+    assert ["number_with_letter" in p.flags for p in exp.lines] == [False, True]
+
+
 def test_a_counterparty_file_gets_a_searchable_copy(env: Env, tmp_path: Path, untouched):
     import pikepdf
 
@@ -621,8 +640,16 @@ def test_a_pdfa_scan_gets_a_copy_without_the_claim(env: Env, tmp_path: Path, unt
 
 
 def test_a_copy_never_overwrites(env: Env, tmp_path: Path, untouched):
+    """--overwrite changes nothing for a copy while nothing is in its way (a batch that replaces
+    pdfintake's earlier files may hold a PDF/A or evidence); a copy already there is never replaced."""
     src = image_pdf(tmp_path / "Exhibit.pdf")
     untouched(src)
+    first = flow.run([src], flow.RunOptions(provenance="evidence", overwrite=True))[0]
+    assert_record_ok(first)
+    assert first.exit == 0, first.steps
+    copy = Path(first.output["path"])
+    assert copy.name == "Exhibit (searchable copy).pdf"
+    before = copy.read_bytes()
     rec = flow.run([src], flow.RunOptions(provenance="evidence", overwrite=True))[0]
     assert_record_ok(rec)
     assert (rec.status, rec.exit, rec.output) == ("failed", 2, None)
@@ -641,16 +668,8 @@ def test_a_signed_born_digital_pdf_writes_nothing(env: Env, tmp_path: Path, unto
     rec = flow.run([src])[0]
     assert_record_ok(rec)
     assert (rec.exit, rec.output) == (0, None)
-    """--overwrite changes nothing for a copy while nothing is in its way (a batch that replaces
-    pdfintake's earlier files may hold a PDF/A or evidence); a copy already there is never replaced."""
     assert {n.code for n in rec.notes} >= {"nothing_written"}
 
-    first = flow.run([src], flow.RunOptions(provenance="evidence", overwrite=True))[0]
-    assert_record_ok(first)
-    assert first.exit == 0, first.steps
-    copy = Path(first.output["path"])
-    assert copy.name == "Exhibit (searchable copy).pdf"
-    before = copy.read_bytes()
 
 def test_a_signed_scan_gets_a_copy_without_the_signature(env: Env, tmp_path: Path, untouched):
     pytest.importorskip("pyhanko")
@@ -1724,6 +1743,7 @@ def test_commit_rechecks_refusals_and_the_seal(env: Env, tmp_path: Path):
     with pytest.raises(Refused):
         flow.commit(built, tmp_path / "Out2.pdf", integrity.InputSeal.take([xfa]), refusals.read(xfa), "ordinary",
                     adds_layer=True, inputs=[xfa], overwrite=False)
+    (tmp_path / "Out3.pdf").write_bytes(b"kept")
     with pytest.raises(UsageError) as info:
         flow.commit(built, tmp_path / "Out3.pdf", seal, refusals.read(src), "evidence", adds_layer=True,
                     inputs=[src], overwrite=True)
@@ -1747,7 +1767,6 @@ def _lock_notes(env: Env) -> bytes:
     return b"".join(p.read_bytes() for p in sorted((env.cache / "work").glob(f"*/{flow.LOCK_NAME}")))
 
 
-    (tmp_path / "Out3.pdf").write_bytes(b"kept")
 @pytest.mark.skipif(sys.platform == "win32", reason="the work-folder lock is POSIX only")
 def test_commit_without_a_journal_notes_its_dest_itself(env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                         untouched):

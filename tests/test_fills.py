@@ -10,6 +10,7 @@ import pytest
 
 from fixtures import build
 from pdfintake.errors import PackError
+from pdfintake.ocr import fills
 from pdfintake.ocr.fills import (FILLS, ORDER, _sellers, _substring_edits, digit_groups, flatten, fold, lev, run_fills,
                                  substring_edits)
 from pdfintake.params import ValidationContext
@@ -385,3 +386,32 @@ def test_agreed_tokens_skip_what_the_layer_has_and_short_or_failed_reads() -> No
     out = agreed_tokens(reads, [L("Total 4,25 code AB12CO", 10)])
     assert [(f.kind, f.text) for f in out] == [("number", "4250 4,250"), ("id", "AB12CD")]   # 123: too short
     assert agreed_tokens([reads[0], reads[2]], [L("nothing", 10)]) == []          # one ok read can't agree
+
+
+# --------------------------------------------------------------------------- letter_in_number (0.5.5)
+
+THAI = {str(n): chr(0x0E50 + n) for n in range(10)}
+
+
+def _thai(s: str) -> str:
+    return "".join(THAI.get(c, c) for c in s)
+
+
+@pytest.mark.parametrize("text", [
+    "12,480.0q", "2,5O0", "1O0.50", "Total 1,234.5O baht", "(12,3S0.00)", "4,500.0D", "12.4O0,00",
+    "1,500Z1", "12.5O", _thai("12,480.0") + "q",
+])
+def test_a_number_with_a_letter_for_a_digit_is_found(text):
+    assert fills.letter_in_number(text)
+
+
+@pytest.mark.parametrize("text", [
+    "2.5g", "1.5l", "3.5mg", "2.50kg", "200g", "15G", "34K",          # a unit after the number
+    "581207K03", "0B0731586204", "No.1234", "A4", "v1.2.3a", "4.1.2b",  # IDs and versions, no lookalike rule
+    "12.05.2026", "1,000", "12,480.0", "3.14", "10.30h",                # numbers that read cleanly
+    "1.5q", "1.5O", "0.5S",                                             # under four characters of number
+    "q12,480.00",                                                       # a letter before the number
+    "", "no numbers here",
+])
+def test_ids_units_and_clean_numbers_are_not(text):
+    assert not fills.letter_in_number(text)

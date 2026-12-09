@@ -115,7 +115,8 @@ WARNING_GROUPS: Mapping[str, tuple[str, ...]] = {
               "garbled_text", "clip_text_kept",
               # §15: a repaired font map left some letters unproven on this page
               "font_map_partial"),
-    "layer": ("layer_dropped_chars",),
+    # 0.5.5: a number on the layer has a letter where a digit should be (12,480.0q)
+    "layer": ("layer_dropped_chars", "number_with_letter"),
     "orientation": ("orientation_disagree", "not_turned_annotations"),
     "input": ("input_repaired", "contains_jbig2", "revisions_dropped", "objects_dropped", "render_capped",
               "metadata_format_limit"),
@@ -130,7 +131,7 @@ WARNING_CODES: frozenset[str] = frozenset(code for group in WARNING_GROUPS.value
 # PDF itself; the rest are copied from the `--record` page they were reported on.
 TEXT_FLAGS: tuple[str, ...] = (
     "no_text_layer", "garbled_text", "font_map_partial", "image_text_not_read",
-    "layer_dropped_chars", "agreement_low", "fallback_used", "no_layer_readers_failed",
+    "layer_dropped_chars", "number_with_letter", "agreement_low", "fallback_used", "no_layer_readers_failed",
     "language_uncertain", "no_pack_for_language", "pack_not_installed", "pack_broken",
     "mixed_language_page", "mixed_script_no_pack", "orientation_disagree", "not_turned_annotations",
     "render_capped",
@@ -178,6 +179,8 @@ WARNING_MESSAGES: Mapping[str, str] = {
                          "searched or copied; the rest now read correctly."),
     "clip_text_kept": "This page uses text as a clipping shape, and pdfintake left it as it was.",
     "layer_dropped_chars": "Some characters couldn't be written into the text layer.",
+    "number_with_letter": ("A number on this page was read with a letter where a digit should be, so that number "
+                           "may be wrong in search and copy; check it against the page."),
     "orientation_disagree": "The two orientation checks disagreed on this page, so pdfintake didn't turn it.",
     "not_turned_annotations": "This page looks sideways, but it has annotations, so pdfintake didn't turn it.",
     "input_repaired": "The input was damaged and was repaired while it was read.",

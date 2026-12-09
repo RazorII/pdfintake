@@ -204,6 +204,7 @@ Every warning goes to the user. Explain it in a few plain words; the record's `m
 
 **Text layer:**
 - `layer_dropped_chars`: some characters couldn't be written into the text layer.
+- `number_with_letter`: a number on the page was read with a letter where a digit should be (like 12,480.0q), so that number may be wrong in search and copy. Name the page and suggest checking the number against it; thorough mode, where offered, often reads it right.
 
 **Orientation:**
 - `orientation_disagree`: the two orientation checks disagreed, so the page wasn't turned. If it looks sideways, say so.

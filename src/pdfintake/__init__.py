@@ -1,6 +1,7 @@
 """pdfintake: turn scans, photos and PDFs into small, searchable PDFs."""
 
 import os as _os
+import warnings as _warnings
 
 # The only version source: hatchling reads it, and scripts/release.sh greps this exact line.
 __version__ = "0.5.4"
@@ -13,3 +14,14 @@ __version__ = "0.5.4"
 # later changes nothing. The value is forced, not defaulted, so a "0" left in the environment
 # can't turn it back on.
 _os.environ["ORT_DISABLE_TELEMETRY"] = "1"
+
+# pikepdf 10.18 warns (PageCopyWarning) on every save of a document whose form widgets aren't
+# reachable from /AcroForm, telling the reader they may not display in Acrobat. pdfintake never
+# copies pages between documents, so such a widget is the input's own and is kept as it was; the
+# warning on stderr would read as if pdfintake had broken the form (seen 2026-12-09 on a paper with
+# 26 of them). Only a warning blamed on a pdfintake module is ignored, matched by its text so that
+# pikepdf needn't be imported here; code of anyone else's that saves with pikepdf still sees it.
+# pikepdf 10.18.4 blames the caller. 10.17, which pyproject still allows because the canaries are
+# drawn with it (tools/canary-env.txt), blames its own _methods.py, so there the warning still shows.
+_warnings.filterwarnings("ignore", message=r"This document has [0-9]+ form widget annotation",
+                         module=r"pdfintake(\.|$)")

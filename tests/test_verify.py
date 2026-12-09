@@ -1212,6 +1212,40 @@ def test_verify_build_runs_the_copy_checks_on_a_searchable_copy(tmp_path: Path):
     assert {"no_signature_material", "derived_from_present"} <= failed
 
 
+_WIDGET_SAVE = """
+import sys, pikepdf, pdfintake
+pdf = pikepdf.new()
+pdf.add_blank_page()
+widget = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Annot, Subtype=pikepdf.Name.Widget,
+                                              FT=pikepdf.Name.Tx, Rect=[0, 0, 10, 10]))
+pdf.pages[0].Annots = pdf.make_indirect(pikepdf.Array([widget]))     # no /AcroForm reaches it
+for name in ("pdfintake.pdf.example", "example_app"):
+    code = compile("pdf.save(dest, fix_metadata_version=False)", name.replace(".", "/") + ".py", "exec")
+    exec(code, {"__name__": name, "pdf": pdf, "dest": sys.argv[1] + "/" + name + ".pdf"})
+"""
+
+
+def test_pikepdfs_widget_warning_is_quiet_for_pdfintake_only(tmp_path):
+    """pikepdf 10.18 warns on every save of a document with a form widget /AcroForm doesn't reach.
+    pdfintake keeps such a widget as the input had it, so its own saves say nothing, while anyone
+    else's save in the same process still gets the warning. Run in a fresh process, as the command
+    runs: pytest's own warning capture would hide what the package's import set up."""
+    import subprocess
+    import sys
+
+    if not hasattr(pikepdf, "PageCopyWarning"):
+        pytest.skip(f"pikepdf {pikepdf.__version__} doesn't warn about unreachable widgets")
+    done = subprocess.run([sys.executable, "-c", _WIDGET_SAVE, str(tmp_path)], capture_output=True, text=True,
+                          timeout=120)
+    assert done.returncode == 0, done.stderr
+    if "pikepdf" in done.stderr.split("PageCopyWarning")[0]:
+        pytest.skip(f"pikepdf {pikepdf.__version__} blames the warning on itself, not on the caller, so it can't "
+                    "be told apart (10.18.4 blames the caller)")
+    assert done.stderr.count("form widget annotation") == 1
+    assert "example_app.py" in done.stderr and "pdfintake/pdf/example.py" not in done.stderr
+    assert (tmp_path / "pdfintake.pdf.example.pdf").is_file() and (tmp_path / "example_app.pdf").is_file()
+
+
 @pytest.mark.parametrize("warning, category", [
     ("WARNING:  object stream #, object # # at offset #: this widget annotation is not reachable from /AcroForm in "
      "the document catalog", "form fields"),

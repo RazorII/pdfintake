@@ -1187,13 +1187,13 @@ def _copy_record_for(path: str) -> record.Record:
     return rec
 
 
-@pytest.mark.parametrize("pin", ["4417", "2026", "Desktop", "copy", "searchable", "password"])
+@pytest.mark.parametrize("pin", ["2440", "2026", "Desktop", "copy", "searchable", "password"])
 def test_a_short_password_in_the_records_own_fields_still_saves(cache: Path, pin: str):
     # A PIN that is also the year (in the id and the created time), account digits that are also in
     # the file name, or a word of core's own wording are not a password in the record: the record
     # saves, and its failure record would too (decided 2026-11-05).
-    rec = _copy_record_for("/Users/example/Desktop/eStatement_4417.pdf")
-    rec.id = "r-20261105-4417a026"
+    rec = _copy_record_for("/Users/example/Desktop/eStatement_2440.pdf")
+    rec.id = "r-20261105-2440a026"
     rec.created = "2026-11-05T10:20:26Z"
     data = record.to_json(rec)
     assert record.validate(data) == []
@@ -1206,7 +1206,7 @@ def test_a_short_password_in_the_records_own_fields_still_saves(cache: Path, pin
     # from that wording, so only a longer string holding it is found there.
     secret = pin if pin.casefold() not in record._core_words() else f"{pin}-77"
     rec.steps.append({"step": "open", "status": "failed",
-                      "detail": {"error": f"/Users/example/Desktop/eStatement_4417.pdf: tried {secret}"}})
+                      "detail": {"error": f"/Users/example/Desktop/eStatement_2440.pdf: tried {secret}"}})
     assert record.validate(record.to_json(rec), forbid=[secret]) == ["a record never holds a password (1 place)"]
     rec.steps.pop()
     rec.warnings = [record.warning("reader_failed", page=1, message=f"Page 1 failed: {secret}!")]
@@ -1217,7 +1217,7 @@ def test_core_words_are_words_of_core_wording():
     words = record._core_words()
     assert {"password", "copy", "searchable", "original"} <= words
     assert not any(w.isdigit() or len(w) < 4 for w in words)
-    assert "desktop" not in words and "4417" not in words
+    assert "desktop" not in words and "2440" not in words
 
 
 def test_a_skipped_field_is_scanned_when_it_breaks_its_pattern(good: dict[str, Any]):

@@ -80,7 +80,7 @@ def _ascii_digits(text: str) -> str:
 
 def digit_groups(text: str) -> set[str]:
     """Every digit string a number in ``text`` can stand for: consecutive digit groups of one
-    number, run together. "28/06/2026" gives 28062026, 062026 and 2026; "250.00" gives 250, 25000
+    number, run together. "14/03/2026" gives 14032026, 032026 and 2026; "250.00" gives 250, 25000
     and 00 but never 2500; a run stops growing past 32 digits."""
     out: set[str] = set()
     for m in _NUM_RUN.finditer(_ascii_digits(text)):

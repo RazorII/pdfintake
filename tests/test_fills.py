@@ -66,9 +66,9 @@ def test_registry() -> None:
 # --------------------------------------------------------------------------- helpers
 
 def test_digit_groups() -> None:
-    g = digit_groups("date 28/06/2026 total 1,350.00 tel ๐๘๑")
-    assert "28062026" in g and "2026" in g                  # a date is one number
-    assert "135000" in g                                    # an amount keeps its groups
+    g = digit_groups("date 14/03/2026 total 2,740.00 tel ๐๘๑")
+    assert "14032026" in g and "2026" in g                  # a date is one number
+    assert "274000" in g                                    # an amount keeps its groups
     assert "081" in g                                       # Thai digits count
     assert "2500" not in digit_groups("250.00")             # 250.00 never counts as 2500
     assert {"250", "25000"} <= digit_groups("250.00")
@@ -117,8 +117,8 @@ def test_fold_and_flatten() -> None:
 # --------------------------------------------------------------------------- numbers
 
 def test_numbers(page) -> None:
-    chosen = [L("Total 1,350.00", 10), L("Number 4242", 40)]
-    chk = checker(L("Total 1,350.00", 10, 0.95),                 # present: nothing added
+    chosen = [L("Total 2,740.00", 10), L("Number 4242", 40)]
+    chk = checker(L("Total 2,740.00", 10, 0.95),                 # present: nothing added
                   L("Number 4242-42424-24242", 40, 0.93),         # the later groups missing
                   L("REF:4111111111-111", 70, 0.91),              # a long number with a separator
                   L("Tel 202-555-0143", 100, 0.30),               # under the score floor
@@ -171,8 +171,8 @@ def test_ids(page) -> None:
 
 def test_ids_far_and_separated(page) -> None:
     # absent at any distance is still added, with no near token; a separated form goes in plain first
-    fills = step("ids", [L("nothing similar here")], checker(L("Order ZX-4417-QP", 10)), page)
-    assert [(f.text, f.near) for f in fills] == [("ZX4417QP ZX-4417-QP", None)]
+    fills = step("ids", [L("nothing similar here")], checker(L("Order ZX-2440-QP", 10)), page)
+    assert [(f.text, f.near) for f in fills] == [("ZX2440QP ZX-2440-QP", None)]
     # a near miss recorded within near_edits only
     fills = step("ids", [L("Code AB12CD34")], checker(L("Code AB12CD99", 10)), page, near_edits=1)
     assert [(f.text, f.near) for f in fills] == [("AB12CD99", None)]
@@ -318,8 +318,8 @@ def test_run_fills_params_and_unknown_steps(page) -> None:
 
 
 def test_fills_are_deterministic(page) -> None:
-    chosen = [L("Total 1,350.00", 10), L("Serial ZRT8PPLKNV", 40)]
-    chk = checker(L("Total 1,350.00 and 7713-40562", 10, 0.95), L("Serial ZRT88PLKMW jane@example.com", 40, 0.95),
+    chosen = [L("Total 2,740.00", 10), L("Serial ZRT8PPLKNV", 40)]
+    chk = checker(L("Total 2,740.00 and 7713-40562", 10, 0.95), L("Serial ZRT88PLKMW jane@example.com", 40, 0.95),
                   L("Sample received at the example laboratory", 70, 0.96))
     uses = [Use(n) for n in ORDER]
     a = run_fills(uses, chosen, chk, page, "Latin")

@@ -309,9 +309,9 @@ def assemble(images: Sequence[Path], dest: Path) -> list[AssembledPage]:
     partial = Path(name)
     try:
         if version is None:
-            pdf.save(partial, deterministic_id=True)
+            pdf.save(partial, deterministic_id=True, fix_metadata_version=False)
         else:
-            pdf.save(partial, deterministic_id=True, min_version=version)
+            pdf.save(partial, deterministic_id=True, min_version=version, fix_metadata_version=False)
         pdf.close()
         _check_written(partial, pages)
         _replace(partial, dest)

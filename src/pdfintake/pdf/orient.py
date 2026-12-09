@@ -356,9 +356,9 @@ def normalize(src: Path, dest: Path, decisions: Sequence[OrientDecision], *,
                 if pdf.is_encrypted:
                     # qpdf refuses deterministic_id on an encrypted write (measured, pikepdf 10.17),
                     # so an encrypted work copy keeps the original's encryption but not byte identity
-                    pdf.save(tmp, encryption=True)
+                    pdf.save(tmp, encryption=True, fix_metadata_version=False)
                 else:
-                    pdf.save(tmp, deterministic_id=True)
+                    pdf.save(tmp, deterministic_id=True, fix_metadata_version=False)
                 os.replace(tmp, dest)
             finally:
                 if tmp.exists():

@@ -475,7 +475,7 @@ def _probe_file(src: Path, dest: Path, fonts: Sequence[Font], probed: Sequence[i
                 entries[code] = by_font[fi].get(code, chr(SENTINEL))
             obj = pdf.get_object(f.ref)
             obj["/ToUnicode"] = pikepdf.Stream(pdf, fontprog.cmap_bytes(entries, two_byte=f.two_byte))
-        pdf.save(dest)
+        pdf.save(dest, fix_metadata_version=False)
 
 
 def _read_pages(path: Path, visit: Callable[[int, Any], None]) -> None:

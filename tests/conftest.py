@@ -120,6 +120,34 @@ def _block_network(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPat
 
 
 @pytest.fixture(autouse=True)
+def _saves_keep_the_xmp(monkeypatch: pytest.MonkeyPatch):
+    """pdfintake's own code never saves a PDF with pikepdf's default ``fix_metadata_version=True``:
+    that re-serialises the document's XMP, and replaces a packet it can't parse with an empty one
+    (seen 2026-12-09 on a packet compressed without a /Filter). pdfintake patches the version in
+    place itself (pdf/meta.py). Every save a ``pdfintake`` module outside the kit makes during a
+    test is checked here, and one with the default fails that test at teardown."""
+    try:
+        import pikepdf
+    except ImportError:
+        yield
+        return
+    original = pikepdf.Pdf.save
+    found: list[str] = []
+
+    def save(self: Any, *args: Any, **kwargs: Any) -> Any:
+        frame = sys._getframe(1)
+        module = str(frame.f_globals.get("__name__", ""))
+        ours = module == "pdfintake" or module.startswith("pdfintake.")
+        if ours and not module.startswith("pdfintake.kit") and kwargs.get("fix_metadata_version", True) is not False:
+            found.append(f"{module}:{frame.f_lineno}")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(pikepdf.Pdf, "save", save)
+    yield
+    assert not found, f"pikepdf saves with the default fix_metadata_version: {sorted(set(found))}"
+
+
+@pytest.fixture(autouse=True)
 def _thorough_isolated(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory):
     """Thorough mode (DESIGN §14) never reads the user's own setting in a test, and no record offers it
     unless the test asks: the offer depends on the machine (Apple silicon), so it would make the same

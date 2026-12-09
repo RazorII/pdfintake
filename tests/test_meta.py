@@ -337,7 +337,7 @@ def _tree(data: bytes):
     import xml.etree.ElementTree as ET
 
     text = data.decode("utf-8") if not data.startswith((b"\xff\xfe", b"\xfe\xff")) else data.decode("utf-16")
-    return ET.fromstring(text.lstrip("﻿"))
+    return ET.fromstring(text.lstrip("\ufeff"))
 
 
 def test_mark_derived_creates_a_packet_when_there_is_none(tmp_path: Path):
@@ -384,7 +384,7 @@ def test_mark_derived_with_another_rdf_prefix_and_a_utf16_packet():
     assert xmp_of(pdf).index(b"<rdf:Description") < xmp_of(pdf).rindex(b"</r:RDF>")
     assert meta.derived_from(pdf)["name"] == "Example.pdf"
 
-    utf16 = b"\xff\xfe" + XMP_ATTR.decode("utf-8").replace("﻿", "").encode("utf-16-le")
+    utf16 = b"\xff\xfe" + XMP_ATTR.decode("utf-8").replace("\ufeff", "").encode("utf-16-le")
     pdf = new_pdf(xmp=utf16)
     meta.mark_derived(pdf, "Example.pdf", SHA)
     assert xmp_of(pdf).startswith(b"\xff\xfe")

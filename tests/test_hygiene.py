@@ -25,6 +25,12 @@
 * The manifest schema refuses a model file name with a code suffix and a ``canary.must_find``
   string with no non-whitespace character, and both validators (the loader's walker and
   ``jsonschema``) apply a ``$ref``'s sibling keywords as well as its target.
+* No text file in the repo holds a character that shows as nothing, or as a plain space, in an
+  editor or a diff (``INVISIBLE``): format characters such as the byte order mark and zero-width
+  joiners, private-use and non-character code points, line and paragraph separators, any space
+  but U+0020, and control characters but tab, newline, carriage return and form feed. Write them
+  as escapes. A raw one can't be seen in review, and an editor or a copy can drop or change it
+  unseen; 26 had crept into the source and tests by 0.5.4.
 """
 
 from __future__ import annotations
@@ -35,11 +41,13 @@ import os
 import shutil
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
 
-SRC = Path(__file__).resolve().parents[1] / "src"
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
 PKG = SRC / "pdfintake"
 
 BANNED_MODULES = {"subprocess", "pty", "_posixsubprocess", "multiprocessing", "_multiprocessing",
@@ -635,7 +643,7 @@ DATA_NAMES = ["eng.traineddata", "th_PP-OCRv5_rec_mobile_infer.onnx", "keys.txt"
 # Names noCodeSuffix allows but the file node's own pattern refuses: they fail only while a validator applies the
 # keywords beside a $ref too (2020-12), not just the $ref's target (draft-07 behaviour) (decided 2026-11-05).
 BASE_PATTERN_ONLY = ["x/y.onnx", ".hidden", "a b.onnx", "a" * 77 + ".onnx", "", "-x.onnx"]
-BLANK_FINDS = [" ", "\t", " ", "　 "]
+BLANK_FINDS = [" ", "\t", "\u00a0", "\u3000 "]
 GOOD_FINDS = ["4521", " x ", "ตัวอย่าง"]
 
 
@@ -702,3 +710,75 @@ def test_canary_blank_means_what_the_canary_normaliser_strips():
             assert canary._squash(ch) == "" and not valid(ch, node), (who, hex(ord(ch)))
         for ch in ("\ufeff", "\u200b"):                  # invisible, but not whitespace to either side
             assert canary._squash(ch) != "" and valid(ch, node), (who, hex(ord(ch)))
+
+
+# --- invisible characters -------------------------------------------------------------------------
+
+SKIP_DIRS = {".git", "venv", "env", "__pycache__", "build", "dist", ".eggs", ".pytest_cache", ".mypy_cache",
+             ".ruff_cache", "htmlcov", "staging", ".staging", "node_modules"}
+ALLOWED_CONTROLS = {chr(9), chr(10), chr(13), chr(12)}             # tab, newline, carriage return, form feed
+
+
+def INVISIBLE(ch: str) -> bool:
+    """True for a character that shows as nothing, or as a plain space, in an editor or a diff."""
+    category = unicodedata.category(ch)
+    if category == "Cc":
+        return ch not in ALLOWED_CONTROLS
+    if category == "Zs":
+        return ch != " "
+    code = ord(ch)
+    return (category in ("Cf", "Co", "Cs", "Zl", "Zp")
+            or (code & 0xFFFE) == 0xFFFE or 0xFDD0 <= code <= 0xFDEF)    # non-characters
+
+
+def _text_files(root: Path):
+    """Every UTF-8 text file under root, outside caches, virtual environments and build output."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".venv")
+                             and not d.endswith(".egg-info"))
+        for name in sorted(filenames):
+            path = Path(dirpath, name)
+            data = path.read_bytes()
+            if b"\0" in data:                                        # a binary: a model, an image, a wheel
+                continue
+            try:
+                yield path, data.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+
+
+def invisible_characters(root: Path = ROOT) -> list[str]:
+    found = []
+    for path, text in _text_files(root):
+        for number, line in enumerate(text.split(chr(10)), 1):
+            for ch in line:
+                if INVISIBLE(ch):
+                    found.append(f"{path.relative_to(root).as_posix()}:{number}: U+{ord(ch):04X} "
+                                 f"{unicodedata.name(ch, unicodedata.category(ch))}")
+    return found
+
+
+def test_no_text_file_holds_an_invisible_character():
+    assert invisible_characters() == [], "write these as escapes"
+
+
+@pytest.mark.parametrize("code", [0xFEFF, 0x200B, 0x200C, 0x200D, 0x00AD, 0x202E, 0x2066, 0xE000, 0xF8FF,
+                                  0xF0000, 0xFFFE, 0xFFFF, 0xFDD0, 0x1FFFF, 0x2028, 0x2029, 0x00A0, 0x3000,
+                                  0x2009, 0x1B, 0x7F, 0x85])
+def test_the_scan_catches_a_planted_invisible_character(tmp_path: Path, code: int):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "mod.py").write_text(f"x = 1\ny = '{chr(code)}'\n", encoding="utf-8")
+    assert invisible_characters(tmp_path) == [
+        f"pkg/mod.py:2: U+{code:04X} {unicodedata.name(chr(code), unicodedata.category(chr(code)))}"]
+
+
+def test_the_scan_allows_ordinary_text_and_skips_binaries_and_build_output(tmp_path: Path):
+    thai_and_emoji = "".join(map(chr, (0x0E01, 0x0E48, 0x0E32, 0x0020, 0x2699, 0xFE0F, 0x00E1, 0x1EA1)))
+    (tmp_path / "ok.py").write_text("a = 1" + chr(9) + "# " + thai_and_emoji + chr(13) + chr(10) + chr(12)
+                                    + chr(10), encoding="utf-8")
+    (tmp_path / "model.onnx").write_bytes(b"\0\1" + chr(0xFEFF).encode("utf-8"))
+    (tmp_path / "latin1.txt").write_bytes(b"caf\xe9" + chr(0x00A0).encode("latin-1"))
+    for skipped in ("dist", ".venv-3.14", "pdfintake.egg-info", "__pycache__", ".git"):
+        (tmp_path / skipped).mkdir()
+        (tmp_path / skipped / "x.py").write_text(chr(0xFEFF), encoding="utf-8")
+    assert invisible_characters(tmp_path) == []

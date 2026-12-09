@@ -256,7 +256,7 @@ def test_warning_codes_are_record_codes() -> None:
     ("   \n\t", 0.0),
     ("Sample text", 0.0),
     ("ab�d", 0.25),
-    (" ab", 0.5),           # private use
+    ("\ue000\ue001 ab", 0.5),           # private use
     ("a\x01b\x02", 0.5),                # controls
     ("a͸", 0.5),                   # unassigned
     ("ข้อความ", 0.0),                    # Thai, marks included, is clean

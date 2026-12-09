@@ -318,7 +318,7 @@ def test_paths_from_keeps_every_name_exactly(capsys: pytest.CaptureFixture[str],
     monkeypatch.setattr(flow, "run", rec.run)
     names = [str(tmp_path / n) for n in WEIRD]
     listing = tmp_path / "list.txt"
-    listing.write_bytes(("﻿" + "\r\n".join(names[:3]) + "\r\n\n" + "\n".join(names[3:]) + "\n").encode("utf-8"))
+    listing.write_bytes(("\ufeff" + "\r\n".join(names[:3]) + "\r\n\n" + "\n".join(names[3:]) + "\n").encode("utf-8"))
     code, _ = call_json(capsys, "run", str(tmp_path / "first.pdf"), "--paths-from", str(listing), "--json")
     assert code == 0
     assert [str(p) for p in rec.calls[0][0]] == [str(tmp_path / "first.pdf"), *names]

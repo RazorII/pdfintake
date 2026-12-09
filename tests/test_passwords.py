@@ -150,7 +150,7 @@ def test_default_file_must_be_safe_too(home):
 
 
 def test_order_kept_and_lines_parsed_exactly(tmp_path):
-    body = "﻿" + f"{DECOYS[0]}\r\n\n {DECOYS[1]} \n{DECOYS[0]}\n{USER_PW}"
+    body = "\ufeff" + f"{DECOYS[0]}\r\n\n {DECOYS[1]} \n{DECOYS[0]}\n{USER_PW}"
     f = _write(tmp_path / "pw", body)
     got = passwords.candidates(f)
     # BOM dropped, CRLF and empty lines handled, spaces kept, repeats tried once, last line without a break kept.

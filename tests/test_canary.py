@@ -212,7 +212,7 @@ def test_the_cache_holds_no_read_text(env: Env):
 
 # --------------------------------------------------------------------------- review fixes
 
-@pytest.mark.parametrize("blank", [(" ",), (" ", " "), ("4521", "　")])
+@pytest.mark.parametrize("blank", [(" ",), (" ", "\u00a0"), ("4521", "\u3000")])
 def test_a_blank_canary_string_is_refused_when_the_pack_loads(env: Env, blank: tuple[str, ...]):
     # Decided 2026-11-05 (DESIGN §11.2): the schema refuses a must_find item with no non-whitespace
     # character, so a blank string never reaches the canary ('' would be "found" in every read).

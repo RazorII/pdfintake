@@ -290,7 +290,7 @@ def _decode_packet(data: bytes) -> tuple[str, str] | None:
     for bom, codec in ((b"\xff\xfe", "utf-16-le"), (b"\xfe\xff", "utf-16-be")):
         if data.startswith(bom):
             try:
-                return "﻿" + data[2:].decode(codec), codec
+                return "\ufeff" + data[2:].decode(codec), codec
             except UnicodeDecodeError:
                 return None
     try:
@@ -302,7 +302,7 @@ def _decode_packet(data: bytes) -> tuple[str, str] | None:
 def _encode_packet(text: str, codec: str) -> bytes:
     if codec == "utf-8":
         return text.encode("utf-8")
-    body = text[1:] if text.startswith("﻿") else text
+    body = text[1:] if text.startswith("\ufeff") else text
     return (b"\xff\xfe" if codec == "utf-16-le" else b"\xfe\xff") + body.encode(codec)
 
 
@@ -312,7 +312,7 @@ def _parse(text: str) -> "ET.Element | None":
     probe = text.upper()
     if "<!DOCTYPE" in probe or "<!ENTITY" in probe:
         return None
-    body = re.sub(r"^﻿?\s*<\?xml[^>]*\?>", "", text.lstrip("﻿ \t\r\n\x00"))
+    body = re.sub(r"^\ufeff?\s*<\?xml[^>]*\?>", "", text.lstrip("\ufeff \t\r\n\x00"))
     try:
         return ET.fromstring(body)
     except (ET.ParseError, ValueError):
@@ -387,7 +387,7 @@ def _derived_block(about: str, quote: str, name: str, sha256: str) -> str:
 
 
 def _new_packet(block: str) -> str:
-    return ('<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
+    return ('<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
             f'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="{RDF_NS}">{block}</rdf:RDF></x:xmpmeta>\n'
             '<?xpacket end="w"?>')
 

@@ -38,7 +38,7 @@ from fixtures import build
 PASSWORD_OWNER = "example-owner-password"
 PASSWORD_USER = "example-user-password"
 
-XMP_PDFA_2B = """<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
+XMP_PDFA_2B = """<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
   <rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">
@@ -52,7 +52,7 @@ XMP_PDFA_2B = """<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
 </x:xmpmeta>
 <?xpacket end="w"?>"""
 
-XMP_PDFA_ATTR = """<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
+XMP_PDFA_ATTR = """<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
   <rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/" pdfaid:part="3" pdfaid:conformance="u"/>
@@ -90,7 +90,7 @@ XMP_UNRELATED_PART = """<x:xmpmeta xmlns:x="adobe:ns:meta/">
  </rdf:RDF>
 </x:xmpmeta>"""
 
-XMP_PDFUA_1 = """<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
+XMP_PDFUA_1 = """<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
   <rdf:Description rdf:about="" xmlns:pdfuaid="http://www.aiim.org/pdfua/ns/id/" pdfuaid:part="1"/>

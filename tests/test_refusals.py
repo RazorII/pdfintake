@@ -580,7 +580,7 @@ def test_pdfa_from_element_and_attribute_forms(tmp_path: Path):
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-16", "utf-16-be"])
 def test_pdfa_under_another_prefix_is_still_pdfa(tmp_path: Path, xmp: str, encoding: str):
     """§10.1: a valid PDF/A file gets a copy whatever prefix its XMP binds the namespace to."""
-    data = {"utf-8": xmp, "utf-16": xmp.encode("utf-16"), "utf-16-be": ("﻿" + xmp).encode("utf-16-be")}[encoding]
+    data = {"utf-8": xmp, "utf-16": xmp.encode("utf-16"), "utf-16-be": ("\ufeff" + xmp).encode("utf-16-be")}[encoding]
     report = refusals.read(_xmp_pdf(tmp_path, "prefix", data))
     assert report.pdfa == "1B" and report.raw_markers == ["pdfaid:part"]   # the raw scan follows the binding
     assert refusals._codes(report, adds_layer=True) == ["pdfa"]

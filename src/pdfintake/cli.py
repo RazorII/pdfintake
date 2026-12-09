@@ -527,7 +527,7 @@ def _read_paths_from(path: Path) -> list[Path]:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         raise UsageError("paths_from_not_utf8", f"The list of paths {shown} isn't UTF-8 text.", path=shown) from None
-    if text.startswith("﻿"):
+    if text.startswith("\ufeff"):
         text = text[1:]
     out: list[Path] = []
     for line in text.split("\n"):

@@ -994,7 +994,7 @@ def _derived_packet(*, ns: str | None = None, name: str = ORIGINAL_NAME, sha: st
     """A packet holding a DerivedFrom block laid out as meta.mark_derived lays it out, one part changed."""
     from pdfintake.pdf import meta
 
-    return ('<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
+    return ('<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
             '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n'
             f'<rdf:Description rdf:about="" xmlns:pdfintake="{ns or meta.PDFINTAKE_NS}">\n'
             '<pdfintake:DerivedFrom rdf:parseType="Resource">\n'

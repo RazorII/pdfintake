@@ -257,7 +257,7 @@ def script_of(ch: str) -> str | None:
         lo, hi, name = _TABLE[i]
         if lo <= cp <= hi:
             return name
-    if unicodedata.category(ch) in ("Mn", "Me", "Mc") or ch in ("‌", "‍"):
+    if unicodedata.category(ch) in ("Mn", "Me", "Mc") or ch in ("\u200c", "\u200d"):
         return INHERITED
     return None
 

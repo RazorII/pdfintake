@@ -79,8 +79,8 @@ def test_family_and_style_keys(name: str, family: str, style: str):
 
 
 def test_usable_text_refuses_controls_and_replacement_but_keeps_private_use():
-    assert fontprog.usable_text("a") and fontprog.usable_text("fi") and fontprog.usable_text("")
-    for bad in ("", "\x02", "�", "￾", "\ud800", "x" * 17):
+    assert fontprog.usable_text("a") and fontprog.usable_text("fi") and fontprog.usable_text("\ue000")
+    for bad in ("", "\x02", "�", "\ufffe", "\ud800", "x" * 17):
         assert not fontprog.usable_text(bad)
 
 
@@ -278,7 +278,7 @@ def test_a_lookalike_with_no_context_is_unproven(tmp_path: Path):
 def test_settle():
     assert fontmap.settle({"a"}) == (None, {"a", "а"})
     assert fontmap.settle({"b"})[0] == "b"
-    assert fontmap.settle({"-", "­"})[0] == "-"
+    assert fontmap.settle({"-", "\u00ad"})[0] == "-"
     assert fontmap.settle({";", ";"})[0] == ";"
     assert fontmap.settle({"ǧ", "ğ"})[0] == "ğ"                       # one script: the lowest code point
     assert fontmap.settle({"ı", "ɩ"})[0] is None                        # ı's twin ι makes it a choice of script

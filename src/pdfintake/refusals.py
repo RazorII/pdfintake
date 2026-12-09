@@ -626,6 +626,21 @@ def _inflate_checked(body: bytes, cap: int) -> tuple[bytes, bool]:
     return bytes(out), True
 
 
+def _undeclared_flate(body: bytes, cap: int) -> bytes | None:
+    """An XMP stream's packet when its body is zlib data its dictionary names no filter for: some
+    producers compress the packet and leave /Filter out. Tried only on a body that starts with a
+    valid zlib header, which no XMP packet can (``<``, a byte order mark or whitespace never forms
+    one), and kept only when it inflates completely within ``cap``. None leaves the body as it is.
+    The walk (``_xmp_bytes``) and the raw scan (``_Scan._take``) both use it, so they agree."""
+    if len(body) < 2:
+        return None
+    cmf, flg = body[0], body[1]
+    if cmf & 0x0F != 8 or cmf >> 4 > 7 or flg & 0x20 or ((cmf << 8) | flg) % 31:
+        return None
+    data, complete = _inflate_checked(body, cap)
+    return data if complete else None
+
+
 def _ahx(body: bytes) -> bytes | None:
     end = body.find(b">")
     text = re.sub(rb"[\x00\t\n\x0c\r ]", b"", body if end < 0 else body[:end])
@@ -861,6 +876,9 @@ class _Scan:
             return                                    # page content, images, fonts: never scanned
         cap = min(MAX_INFLATE_STREAM, MAX_INFLATE_TOTAL - self.inflated)
         decoded = _decode(body, dtext, cap) if cap > 0 else None
+        if decoded is not None and not objstm and _filters(dtext) == ([], []):
+            inflated = _undeclared_flate(decoded, cap)
+            decoded = decoded if inflated is None else inflated
         if decoded is None or (objstm and not _objstm_ok(decoded, dtext)):
             self.found.add(UNSCANNED)
             return
@@ -1121,7 +1139,8 @@ def _xmp_bytes(meta: Any) -> bytes | None:
 
     Only no filter or a single Flate filter without /DecodeParms is decoded, by the capped
     inflate, so a bomb never expands: any other filter, a /DecodeParms entry, or more than
-    MAX_XMP_BYTES decoded counts as unreadable. ``read_raw_bytes`` is never used on a
+    MAX_XMP_BYTES decoded counts as unreadable. With no filter, zlib data the dictionary doesn't
+    declare is inflated the same way (``_undeclared_flate``). ``read_raw_bytes`` is never used on a
     stream whose /Length already exceeds the cap.
     """
     if _tc(meta) != _STREAM:
@@ -1144,7 +1163,8 @@ def _xmp_bytes(meta: Any) -> bytes | None:
     except Exception:
         return None
     if not names:
-        data = raw
+        inflated = _undeclared_flate(bytes(raw), MAX_XMP_BYTES)
+        data = raw if inflated is None else inflated
     elif names in (["/FlateDecode"], ["/Fl"]):
         data, complete = _inflate_checked(raw, MAX_XMP_BYTES)
         if not complete:

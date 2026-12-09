@@ -653,6 +653,33 @@ def test_flate_xmp_in_its_other_spellings_is_read(tmp_path: Path, filter_text: s
     assert refusals._codes(report, adds_layer=True) == ["pdfa"]
 
 
+@pytest.mark.parametrize("xmp, pdfa", [(rs.XMP_PLAIN, None), (rs.XMP_PDFA_2B, "2B")], ids=["plain", "pdfa"])
+def test_flate_xmp_with_no_filter_declared_is_read_by_both_detectors(tmp_path: Path, xmp: str, pdfa: str | None):
+    """Some producers compress the packet and leave /Filter out (found on a journal's PDF, 2026-11-11)."""
+    report = refusals.read(_xmp_pdf(tmp_path, "undeclared", zlib.compress(xmp.encode("utf-8"))))
+    assert report.xmp_readable is True and report.pdfa == pdfa
+    assert report.raw_markers == (["pdfaid:part"] if pdfa else [])
+    assert refusals._codes(report, adds_layer=True) == (["pdfa"] if pdfa else [])
+
+
+def test_undeclared_flate_that_doesnt_inflate_whole_stays_unreadable(tmp_path: Path):
+    cut = zlib.compress(rs.XMP_PLAIN.encode("utf-8"))[:-6]
+    report = refusals.read(_xmp_pdf(tmp_path, "cut", cut))
+    assert report.xmp_readable is False and _first_code(report) == "xmp_unreadable"
+
+
+def test_an_undeclared_flate_bomb_is_capped_not_expanded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    path = _xmp_pdf(tmp_path, "bomb", zlib.compress((" " * 100_000 + rs.XMP_PLAIN).encode("utf-8")))
+    monkeypatch.setattr(refusals, "MAX_XMP_BYTES", 4096)
+    assert refusals.read(path).xmp_readable is False
+
+
+@pytest.mark.parametrize("start", [b"<?xpacket", b"<x:xmpmeta", bytes([0xEF, 0xBB, 0xBF]) + b"<",
+                                   bytes([0xFE, 0xFF, 0, 60]), bytes([0xFF, 0xFE, 60, 0]), b"   <", b"", b"x"])
+def test_no_plain_packet_start_is_taken_for_zlib(start: bytes):
+    assert refusals._undeclared_flate(start + rs.XMP_PLAIN.encode("utf-8"), 1 << 20) is None
+
+
 @pytest.mark.parametrize("filter_text", ["/FlateDecode /DecodeParms << /Predictor 1 >>", "/LZWDecode",
                                          "[/ASCIIHexDecode /FlateDecode]"])
 def test_xmp_with_any_other_filter_is_unreadable(tmp_path: Path, filter_text: str):

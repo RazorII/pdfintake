@@ -34,6 +34,7 @@ import decimal
 import functools
 import hashlib
 import math
+import os
 import re
 import sys
 import unicodedata
@@ -1023,8 +1024,14 @@ def _safe_version(version: str) -> str:
 
 
 def _syntax_category(warning: object) -> str:
-    """A closed, core-worded category for one qpdf warning (its text is never shown)."""
+    """A closed, core-worded category for one qpdf warning (its text is never shown). Form fields and
+    linearization hints come first: their warnings name where they sit ("object stream 12, ..."),
+    which would otherwise read as stream data (seen 2026-12-09 with pikepdf 10.18's widget check)."""
     text = str(warning).casefold()
+    if "widget" in text or "/acroform" in text:
+        return "form fields"
+    if "hint table" in text:
+        return "linearization hints"
     if "content" in text:
         return "content stream"
     if "xref" in text or "cross-reference" in text or "startxref" in text or "trailer" in text:
@@ -1034,18 +1041,50 @@ def _syntax_category(warning: object) -> str:
     return "object syntax"
 
 
-@_guard("structure_ok")
-def structure_ok(built: Path) -> Check:
-    """qpdf finds no syntax problem (``check_pdf_syntax``, open-time repairs included), and pdfium
-    opens the file and renders every page (scaled down to ``RENDER_MAX_PIXELS`` for a huge page).
-    A detail counts qpdf's problems by closed category and never quotes them."""
-    with _pike(Path(built)) as pdf:
+def _syntax_problems(path: Path) -> tuple[list[str], int]:
+    """qpdf's problems with the file (``check_pdf_syntax``, open-time repairs included), each as a
+    comparable key: the file's own path removed and every number masked, since a rewrite renumbers
+    objects and moves offsets. Also the page count. The keys are compared, never shown."""
+    with _pike(path) as pdf:
         problems = pdf.check_pdf_syntax()
         count = len(pdf.pages)
-    if problems:
-        cats = Counter(_syntax_category(w) for w in problems)
-        what = ", ".join(f"{n} in {cat}" for cat, n in sorted(cats.items()))
-        return Check("structure_ok", False, f"qpdf reports {len(problems)} syntax problem(s) ({what})")
+    keys = []
+    for warning in problems:
+        text = str(warning)
+        for spelled in {str(path), os.fspath(path.resolve())}:
+            text = text.replace(spelled, "")
+        keys.append(re.sub(r"[0-9]+", "#", text))
+    return keys, count
+
+
+def _what(keys: Iterable[str]) -> str:
+    cats = Counter(_syntax_category(k) for k in keys)
+    return ", ".join(f"{n} in {cat}" for cat, n in sorted(cats.items()))
+
+
+@_guard("structure_ok")
+def structure_ok(built: Path, reference: Path | None = None) -> Check:
+    """qpdf finds no syntax problem the reference didn't already have (``check_pdf_syntax``,
+    open-time repairs included), and pdfium opens the file and renders every page (scaled down to
+    ``RENDER_MAX_PIXELS`` for a huge page). A problem counts as the reference's when the same kind
+    turns up there at least as often, compared with numbers masked (``_syntax_problems``): damage
+    the input arrives with is not pdfintake's to fail on, and a copy never repairs it by rewriting
+    page content. Without a reference every problem fails. A detail counts qpdf's problems by
+    closed category and never quotes them."""
+    keys, count = _syntax_problems(Path(built))
+    kept: list[str] = []
+    if keys and reference is not None:
+        try:
+            before, _pages = _syntax_problems(Path(reference))
+        except ImportError:
+            raise
+        except Exception:                      # noqa: BLE001 - an unreadable reference allows nothing
+            before = []
+        added = Counter(keys) - Counter(before)
+        kept = list((Counter(keys) - added).elements())
+        keys = list(added.elements())
+    if keys:
+        return Check("structure_ok", False, f"qpdf reports {len(keys)} syntax problem(s) ({_what(keys)})")
     with _lock(), _pdfium(Path(built)) as doc:
         if len(doc) != count:
             return Check("structure_ok", False, f"pdfium sees {len(doc)} page(s), qpdf {count}")
@@ -1055,7 +1094,9 @@ def structure_ok(built: Path) -> Check:
                 _render_gray(page, _capped_scale(STRUCTURE_RENDER_SCALE, _size(page)), 0)
             finally:
                 page.close()
-    return Check("structure_ok", True, f"syntax clean; {count} page(s) open and render")
+    clean = (f"no new syntax problem ({len(kept)} the input already had: {_what(kept)})" if kept
+             else "syntax clean")
+    return Check("structure_ok", True, f"{clean}; {count} page(s) open and render")
 
 
 @_guard("not_encrypted")
@@ -1294,7 +1335,7 @@ def verify_build(ctx: BuildContext) -> list[Check]:
     checks.append(no_jbig2_written(ctx.reference, ctx.built))
     checks.append(no_signature_material(ctx.built))
     checks.append(metadata_kept(ctx.reference, ctx.built, ctx.allowed_meta_changes))
-    checks.append(structure_ok(ctx.built))
+    checks.append(structure_ok(ctx.built, ctx.reference))
     if copy:
         checks.append(not_encrypted(ctx.built))
         checks.append(derived_from_present(ctx.built, str(ctx.original_sha256), ctx.original_name))

@@ -675,6 +675,35 @@ def test_a_broken_xref_fails_structure(good, tmp_path: Path):
     assert not check.ok and "qpdf reports" in check.detail
 
 
+DUP_KEY = b"/P0 <</K 1 /K 2>> BDC EMC "        # one content-stream syntax problem per copy
+
+
+def test_a_problem_the_input_already_had_passes_structure(tmp_path: Path):
+    (tmp_path / "in 2019").mkdir()
+    (tmp_path / "out 2026").mkdir()
+    ref = _blank_pdf(tmp_path / "in 2019" / "scan 1.pdf", DUP_KEY * 2)
+    built = _blank_pdf(tmp_path / "out 2026" / "scan 1 (searchable) 77.pdf", DUP_KEY * 2)
+    assert not verify.structure_ok(built).ok
+    check = verify.structure_ok(built, ref)
+    assert check.ok, check.detail
+    assert check.detail == "no new syntax problem (2 the input already had: 2 in content stream); 1 page(s) open and render"
+
+
+def test_one_more_problem_than_the_input_had_still_fails_structure(tmp_path: Path):
+    ref = _blank_pdf(tmp_path / "ref.pdf", DUP_KEY)
+    built = _blank_pdf(tmp_path / "built.pdf", DUP_KEY * 2)
+    check = verify.structure_ok(built, ref)
+    assert not check.ok and check.detail == "qpdf reports 1 syntax problem(s) (1 in content stream)"
+
+
+def test_a_clean_input_allows_no_problem_and_an_unreadable_one_allows_none(tmp_path: Path):
+    built = _blank_pdf(tmp_path / "built.pdf", DUP_KEY)
+    assert not verify.structure_ok(built, _blank_pdf(tmp_path / "ref.pdf")).ok
+    (tmp_path / "junk.pdf").write_bytes(b"not a pdf")
+    assert not verify.structure_ok(built, tmp_path / "junk.pdf").ok
+    assert verify.structure_ok(_blank_pdf(tmp_path / "clean.pdf"), tmp_path / "junk.pdf").ok
+
+
 def test_a_file_that_isnt_a_pdf_fails_every_check_without_raising(good, tmp_path: Path):
     ref, _built = good
     junk = tmp_path / "junk.pdf"
@@ -1181,3 +1210,22 @@ def test_verify_build_runs_the_copy_checks_on_a_searchable_copy(tmp_path: Path):
     unflattened = add_layer(signed, tmp_path / "unflattened.pdf", {0: lines_at([SAMPLE])})
     failed = {c.name for c in verify.verify_build(_ctx(signed, unflattened, original_sha256=ORIGINAL_SHA)) if not c.ok}
     assert {"no_signature_material", "derived_from_present"} <= failed
+
+
+@pytest.mark.parametrize("warning, category", [
+    ("WARNING:  object stream #, object # # at offset #: this widget annotation is not reachable from /AcroForm in "
+     "the document catalog", "form fields"),
+    ("WARNING: : shared object # length mismatch: hint table = #; computed = #", "linearization hints"),
+    ("WARNING: : page #: shared object #: in hint table but not computed list", "linearization hints"),
+    ("WARNING:  (offset #): xref not found", "cross-reference table"),
+    ("WARNING: : Attempting to reconstruct cross-reference table", "cross-reference table"),
+    ("WARNING: page object # # stream # # (content, offset #): EOF while reading token", "content stream"),
+    ("WARNING: page object # # stream # # (content, offset #): parse error while reading object", "content stream"),
+    ("WARNING:  (object # #, offset #): expected endstream", "stream data"),
+    ("WARNING: : file is damaged", "object syntax"),
+])
+def test_qpdfs_warnings_get_the_category_they_are_about(warning, category):
+    """The masked shapes of real qpdf warnings (2026-12-09: the papers 0.3.0 left alone)."""
+    from pdfintake.pdf import verify
+
+    assert verify._syntax_category(warning) == category

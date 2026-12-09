@@ -4,7 +4,7 @@ import os as _os
 import warnings as _warnings
 
 # The only version source: hatchling reads it, and scripts/release.sh greps this exact line.
-__version__ = "0.5.4"
+__version__ = "0.5.5"
 
 # onnxruntime's official builds (macOS, Linux and Windows) send usage telemetry to Microsoft by
 # default, and keep a device id and an event queue under the user's home, from the moment

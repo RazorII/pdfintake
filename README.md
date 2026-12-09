@@ -29,13 +29,13 @@ Scanned paperwork piles up as PDFs you can't search, phone photos you can't sear
 You need Python 3.11 to 3.14 and [uv](https://docs.astral.sh/uv/).
 
 ```
-uv tool install --python 3.14 https://github.com/RazorII/pdfintake/releases/download/v0.5.4/pdfintake-0.5.4-py3-none-any.whl
+uv tool install --python 3.14 https://github.com/RazorII/pdfintake/releases/download/v0.5.5/pdfintake-0.5.5-py3-none-any.whl
 pdfintake doctor
 ```
 
 `pdfintake doctor` checks that the OCR engines, the English data and the cache work, and says what's wrong if they don't. If the shell says `pdfintake` isn't found, uv put it in `~/.local/bin`, which isn't on your PATH yet: `uv tool update-shell` fixes that.
 
-Each release attaches this wheel to its GitHub release, and the Claude plugin's skill checks it against a SHA-256 before installing it. pipx and pip work too, with an explicit Python 3.11 to 3.14 (`pipx install --python python3.12 https://github.com/RazorII/pdfintake/releases/download/v0.5.4/pdfintake-0.5.4-py3-none-any.whl`). To update later, install the next release's wheel the same way: `uv tool upgrade` keeps an install on the wheel it came from.
+Each release attaches this wheel to its GitHub release, and the Claude plugin's skill checks it against a SHA-256 before installing it. pipx and pip work too, with an explicit Python 3.11 to 3.14 (`pipx install --python python3.12 https://github.com/RazorII/pdfintake/releases/download/v0.5.5/pdfintake-0.5.5-py3-none-any.whl`). To update later, install the next release's wheel the same way: `uv tool upgrade` keeps an install on the wheel it came from.
 
 ### Platforms
 
@@ -170,7 +170,7 @@ On a Mac with Apple silicon, pdfintake can also read every OCR page with [dots.m
 It's off until you turn it on:
 
 ```
-uv tool install --reinstall --python 3.14 'pdfintake[thorough] @ https://github.com/RazorII/pdfintake/releases/download/v0.5.4/pdfintake-0.5.4-py3-none-any.whl'
+uv tool install --reinstall --python 3.14 'pdfintake[thorough] @ https://github.com/RazorII/pdfintake/releases/download/v0.5.5/pdfintake-0.5.5-py3-none-any.whl'
 pdfintake thorough enable          # downloads and checks the model, reads a test page, turns it on
 pdfintake thorough disable         # off again; --remove also deletes the model
 pdfintake thorough decline         # "no thanks": records stop offering it (enable still works)

@@ -52,7 +52,7 @@ dependencies = [
 [project.optional-dependencies]
 test = [
   "jsonschema",
-  "pyhanko>=0.29,<0.30",
+  "pyhanko>=0.38,<0.39",
   "pytest>=7",
   "uharfbuzz==0.57.0",
 ]

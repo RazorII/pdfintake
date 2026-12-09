@@ -940,8 +940,6 @@ def _process(d: _Doc) -> None:
     d.step = "mode"
     d.copy_reasons = _copy_reasons(d.reports, opts.provenance, adds_layer or mapped)
     copy = bool(d.copy_reasons)
-    if copy and opts.overwrite and d.replaces is None:
-        raise record.usage_error("copy_never_overwrites")
     _step(d, "mode", "changed" if copy else "ok", kind="searchable_copy" if copy else "searchable",
           copy_reasons=d.copy_reasons)
     if opts.plan_only and not adds_layer:
@@ -2187,13 +2185,16 @@ def _guard_dest(d: _Doc, dest: Path, copy: bool) -> None:
 
 # --------------------------------------------------------------------------- commit: the one writer
 
+    if copy and d.opts.overwrite and os.path.lexists(dest):
+        raise record.usage_error("copy_never_overwrites")      # a copy never replaces a file
 def commit(built: Path, dest: Path, seal: InputSeal, report: RefusalReport | Sequence[RefusalReport] | None,
            provenance: str, *, adds_layer: bool, inputs: Sequence[Path], overwrite: bool,
            replaces: FileRef | None = None, journal: int | None = None) -> FileRef:
     """Write ``built`` to ``dest`` in the user's folder: the only writer besides ``apply``.
 
     In order: the refusal re-check (a hard code in any report refuses, exit 4; with copy reasons,
-    ``overwrite`` is the usage error ``copy_never_overwrites``), the seal check (InputChanged, exit
+    ``overwrite`` is the usage error ``copy_never_overwrites`` when a file is already at ``dest``,
+    and otherwise ignored, since a copy never replaces a file; decided 2026-12-09), the seal check (InputChanged, exit
     5), ``fsutil.guard_output`` (the output is never an input, never in the cache, never an existing
     file without ``overwrite``), then ``fsutil.atomic_write`` and a hash check of what landed.
     ``atomic_write`` gets the same ``overwrite``, so without it a file that takes the name after the
@@ -2220,7 +2221,9 @@ def commit(built: Path, dest: Path, seal: InputSeal, report: RefusalReport | Seq
             raise Refused(hard[0], hard[1])
     reasons = _copy_reasons(reports, provenance, adds_layer)
     if reasons and overwrite and replaces is None:
-        raise record.usage_error("copy_never_overwrites")
+        if os.path.lexists(dest):
+            raise record.usage_error("copy_never_overwrites")
+        overwrite = False
     seal.check()
     dest = Path(dest)
     if replaces is not None:

@@ -89,7 +89,7 @@ A file from the other side, an evidence original, or a signed, certified, PDF/A,
 - `original.name` is the original's file name only, never its folder (`record.validate` refuses a name with `/` or `\` in it); `original.sha256` is its SHA-256 as sealed.
 - `copy_reasons` holds at least one code from `refusals.COPYABLE`: `signed`, `certified`, `usage_rights`, `timestamped`, `pdfa`, `pdfua_needs_layer`, `encrypted`, `provenance_counterparty`, `provenance_evidence`. Each appears once, in the order of `refusals.CODES`. `record.validate` reads `COPYABLE` from `refusals` when it runs, so the two can't drift, and it never accepts a hard code (`xfa`, `xmp_unreadable`, `detectors_disagree`, `damaged`): those still refuse the file (exit 4).
 - Only a `searchable_copy` carries `original` and `copy_reasons`.
-- A copy never replaces a file: `--overwrite` with a copy is the usage error `copy_never_overwrites` (exit 2). No smaller copy is offered for a copy.
+- A copy never replaces a file: `--overwrite` changes nothing for a copy, and when a file is already where the copy goes it is the usage error `copy_never_overwrites` (exit 2). No smaller copy is offered for a copy.
 - A file that needs a password to open and isn't opened by any saved password is skipped, not copied (below).
 - Its notes say what the copy doesn't carry: `signature_not_carried`, `conformance_claim_dropped` and `copy_unlocked`.
 
@@ -142,7 +142,7 @@ pdfintake never asks for a password. It tries the passwords the user saved once 
 |---|---|
 | 0 | done; read the warnings and the offers. A file skipped because no saved password opened it is exit 0 too (`skipped_no_password`) |
 | 1 | failed (the record says why) |
-| 2 | usage: bad arguments, an input that is missing (`input_missing`), isn't a regular file (`input_not_file`: a folder, a pipe or a device) or isn't a PDF or an image pdfintake reads (`unsupported_input`), each in that input's own record; an unknown record id, a flag that doesn't fit the offer, `--overwrite` with a searchable copy (`copy_never_overwrites`), an output that is open in another program on Windows (`output_in_use`), a saved passwords file pdfintake won't use (`passwords_file_unsafe`) |
+| 2 | usage: bad arguments, an input that is missing (`input_missing`), isn't a regular file (`input_not_file`: a folder, a pipe or a device) or isn't a PDF or an image pdfintake reads (`unsupported_input`), each in that input's own record; an unknown record id, a flag that doesn't fit the offer, `--overwrite` where a searchable copy is already in the way (`copy_never_overwrites`), an output that is open in another program on Windows (`output_in_use`), a saved passwords file pdfintake won't use (`passwords_file_unsafe`) |
 | 3 | setup: base pack missing or broken, unsupported platform, broken model install; for `apply --choice thorough`, thorough mode not set up here yet (`thorough_not_ready`, the message names `pdfintake thorough enable`) |
 | 4 | refused; nothing written. For `run`: a hard refusal code (below); signed, certified, PDF/A, encrypted, counterparty and evidence files get a searchable copy instead, exit 0. For `apply --choice smaller`: the original, read again, has a hard code, or it is kept as a searchable copy, which never gets a smaller version (`no_smaller_for_a_copy`) |
 | 5 | stale: an input, output or candidate changed since the record; run again |
@@ -207,7 +207,7 @@ A note is information, reported in one summary line:
 
 These usage errors (exit 2) have codes of their own, with core's wording in `USAGE_MESSAGES` in `record.py`. In a record the code is in the failed step's `detail.code`, with the message beside it:
 
-- `copy_never_overwrites`: `--overwrite` was given for a searchable copy. A copy never replaces an existing file.
+- `copy_never_overwrites`: `--overwrite` was given and a file is already where a searchable copy goes. A copy never replaces an existing file; with nothing in its way, `--overwrite` changes nothing for it.
 - `output_in_use` (Windows): the output to be replaced (`--overwrite`, or `apply` replacing its own output) is open in another program, and still was after pdfintake retried for two seconds. The message names the file. Nothing was written; close the file there and run again.
 - `passwords_file_unsafe`: pdfintake won't use the saved passwords file as it is. The message names the file and the one reason it was turned down, never a password. The reasons `passwords.py` reports:
   - it doesn't exist (a `--passwords-file` that isn't there; a missing default file just means there are no saved passwords);

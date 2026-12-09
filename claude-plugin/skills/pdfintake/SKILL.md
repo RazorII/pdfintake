@@ -41,7 +41,7 @@ Every flag comes from what the user said. When they didn't say, leave it out: th
 - **`--smaller`.** Only when the user asks for smaller files: "make these small enough to email", "shrink them", "as small as you can". It saves `<name> (smaller).pdf` beside the full-quality file wherever a smaller copy saves at least 30% and still looks the same. Without the flag, only the full-quality file is written.
 - **`--outdir 'DIR'`.** When the user names a folder. In a sandbox (claude.ai, Cowork in the cloud), pass the folder the environment hands to the user; claude.ai downloads are limited to 30 MB per file, so mention the size when a file is bigger. Without it, each new file goes next to its original.
 - **`--fetch never`.** When the user says to stay offline or download nothing. Pages whose pack isn't installed are then read with English, with a warning.
-- **`--overwrite`.** Only when the user said to replace files pdfintake made before. Never for a searchable copy, which never replaces anything.
+- **`--overwrite`.** Only when the user said to replace files pdfintake made before. It changes nothing for a searchable copy, which never replaces anything, so a batch with copies in it can still pass it.
 - **`--thorough` / `--no-thorough`.** Only when the user asks for it for this batch ("read these as carefully as you can" → `--thorough`; "quickly, skip the slow reader" → `--no-thorough`). Otherwise leave it out: the user's saved choice (section 5) decides.
 
 How to pass the files:
@@ -86,7 +86,7 @@ Tell the user once, in a few words, that a password typed in the chat stays in t
 |---|---|---|
 | 0 | Done, including a file skipped because no saved password opened it (`skipped_no_password`) | Add it to the summary (section 5). |
 | 1 | A file failed, including a failed check or an input pdfintake can't place without losing data | List it in the summary with the record's error. Nothing was written for it. |
-| 2 | Bad arguments, an output that already exists or would hit an input, mixed PDFs and images, an input that is missing, isn't a regular file or isn't a PDF or an image (`input_missing`, `input_not_file`, `unsupported_input`, each in that input's own record), `--overwrite` for a searchable copy (`copy_never_overwrites`), an output open in another program on Windows (`output_in_use`), a saved passwords file pdfintake won't use (`passwords_file_unsafe`); for `apply`, an unknown record id or a flag that doesn't fit | Fix the command and run again, or list it in the summary (below). |
+| 2 | Bad arguments, an output that already exists or would hit an input, mixed PDFs and images, an input that is missing, isn't a regular file or isn't a PDF or an image (`input_missing`, `input_not_file`, `unsupported_input`, each in that input's own record), `--overwrite` where a searchable copy is already in the way (`copy_never_overwrites`), an output open in another program on Windows (`output_in_use`), a saved passwords file pdfintake won't use (`passwords_file_unsafe`); for `apply`, an unknown record id or a flag that doesn't fit | Fix the command and run again, or list it in the summary (below). |
 | 3 | Setup: a missing or broken base pack, an unsupported platform, a broken model | Explain in plain words, as in section 1. |
 | 4 | Refused: nothing written, the original untouched. From `run`, a hard refusal code (section 6). From `apply --choice smaller`, the original failed its checks again, or it's kept as a searchable copy, which never gets a smaller version (`no_smaller_for_a_copy`) | List it in the summary with `refusal.message` (for `apply`, the top-level `refusal`; no record is written). |
 | 5 | Stale: the file changed during the run, or since the record | Run that file again. |
@@ -245,7 +245,7 @@ One closing line for all of them, except `copy_unlocked`, `signature_not_carried
 
 The code is in the failed step of that file's record, or in `error.code` when the whole command stopped.
 
-- `copy_never_overwrites`: a searchable copy never replaces an existing file, so `--overwrite` can't be used for it.
+- `copy_never_overwrites`: a searchable copy never replaces an existing file, so `--overwrite` couldn't help: a `(searchable copy).pdf` was already in the way.
 - `output_in_use`: on Windows, the output to be replaced is open in another program and stayed open for the two seconds pdfintake waited. The message names the file.
 - `passwords_file_unsafe`: the passwords file is missing, isn't a regular file, can't be read, isn't UTF-8 text, belongs to another user, can be read or changed by other users, lies outside the user's folder (Windows only), is larger than 128 KB, holds more than 100 passwords, or (for `passwords add`) already holds 100. The message names the file and the reason, never a password.
 - `input_missing`: an input doesn't exist or can't be read.

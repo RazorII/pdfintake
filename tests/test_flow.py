@@ -627,7 +627,8 @@ def test_a_copy_never_overwrites(env: Env, tmp_path: Path, untouched):
     assert_record_ok(rec)
     assert (rec.status, rec.exit, rec.output) == ("failed", 2, None)
     assert rec.steps[-1]["detail"]["code"] == "copy_never_overwrites"
-    assert sorted(p.name for p in tmp_path.glob("*.pdf")) == ["Exhibit.pdf"]
+    assert copy.read_bytes() == before
+    assert sorted(p.name for p in tmp_path.glob("*.pdf")) == ["Exhibit (searchable copy).pdf", "Exhibit.pdf"]
 
 
 def test_a_signed_born_digital_pdf_writes_nothing(env: Env, tmp_path: Path, untouched):
@@ -640,8 +641,16 @@ def test_a_signed_born_digital_pdf_writes_nothing(env: Env, tmp_path: Path, unto
     rec = flow.run([src])[0]
     assert_record_ok(rec)
     assert (rec.exit, rec.output) == (0, None)
+    """--overwrite changes nothing for a copy while nothing is in its way (a batch that replaces
+    pdfintake's earlier files may hold a PDF/A or evidence); a copy already there is never replaced."""
     assert {n.code for n in rec.notes} >= {"nothing_written"}
 
+    first = flow.run([src], flow.RunOptions(provenance="evidence", overwrite=True))[0]
+    assert_record_ok(first)
+    assert first.exit == 0, first.steps
+    copy = Path(first.output["path"])
+    assert copy.name == "Exhibit (searchable copy).pdf"
+    before = copy.read_bytes()
 
 def test_a_signed_scan_gets_a_copy_without_the_signature(env: Env, tmp_path: Path, untouched):
     pytest.importorskip("pyhanko")
@@ -1718,7 +1727,11 @@ def test_commit_rechecks_refusals_and_the_seal(env: Env, tmp_path: Path):
     with pytest.raises(UsageError) as info:
         flow.commit(built, tmp_path / "Out3.pdf", seal, refusals.read(src), "evidence", adds_layer=True,
                     inputs=[src], overwrite=True)
-    assert info.value.code == "copy_never_overwrites"
+    assert info.value.code == "copy_never_overwrites" and (tmp_path / "Out3.pdf").read_bytes() == b"kept"
+    (tmp_path / "Out3.pdf").unlink()
+    ok = flow.commit(built, tmp_path / "Out5.pdf", seal, refusals.read(src), "evidence", adds_layer=True,
+                     inputs=[src], overwrite=True)                    # nothing in the way: written
+    assert ok.path.read_bytes() == built.read_bytes()
     with open(src, "ab") as fh:
         fh.write(b"%")
     with pytest.raises(InputChanged):
@@ -1734,6 +1747,7 @@ def _lock_notes(env: Env) -> bytes:
     return b"".join(p.read_bytes() for p in sorted((env.cache / "work").glob(f"*/{flow.LOCK_NAME}")))
 
 
+    (tmp_path / "Out3.pdf").write_bytes(b"kept")
 @pytest.mark.skipif(sys.platform == "win32", reason="the work-folder lock is POSIX only")
 def test_commit_without_a_journal_notes_its_dest_itself(env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                         untouched):

@@ -214,8 +214,8 @@ NOTE_MESSAGES: Mapping[str, str] = {
 # names the file (the per-file input codes by flow and integrity, passwords_file_unsafe by
 # passwords.py); for those this is core's fallback, true whatever the case.
 USAGE_MESSAGES: Mapping[str, str] = {
-    "copy_never_overwrites": ("A searchable copy never replaces an existing file, so --overwrite can't be used for it. "
-                              "Move or rename the file in the way, or choose another --outdir."),
+    "copy_never_overwrites": ("A searchable copy never replaces an existing file, even with --overwrite, and a file is "
+                              "already where the copy goes. Move or rename the file in the way, or choose another --outdir."),
     # §12.1. passwords.py raises this code with its own message naming the file and the one reason
     # it failed (not private, not a regular file, too large, too many passwords, outside the user
     # folder, …), so that is the wording a user sees. This is core's fallback for the code, and it

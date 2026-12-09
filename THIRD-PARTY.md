@@ -1,6 +1,6 @@
 # Third-party software and data
 
-pdfintake's own code is MIT licensed. Nothing below is copied into this repository except the code listed under *Code ported from elsewhere*: the libraries are installed from PyPI when you install pdfintake, the models and fonts come in data wheels built from their pinned upstream files, and thorough mode's model is downloaded from Hugging Face when you turn the mode on. Licence ids are SPDX identifiers, read from each package's metadata.
+pdfintake's own code is MIT licensed. Nothing below is copied into this repository except the code listed under *Code ported from elsewhere* and the table listed under *Data derived from elsewhere*: the libraries are installed from PyPI when you install pdfintake, the models and fonts come in data wheels built from their pinned upstream files, and thorough mode's model is downloaded from Hugging Face when you turn the mode on. Licence ids are SPDX identifiers, read from each package's metadata.
 
 ## Runtime dependencies
 
@@ -88,6 +88,16 @@ Each pack's `corpus.json` names the Wikipedia article revisions (CC-BY-SA-4.0) a
   It also refuses images under 8 × 8 px, as `tools/ssimulacra2_main.cc` does; no code is taken from that file.
 
 - `src/pdfintake/ocr/engines/dotsmlx/` runs dots.mocr for thorough mode on plain `mlx`. Its model code is ported from [mlx-vlm](https://github.com/Blaizzy/mlx-vlm) 0.7.4, MIT, Copyright (c) 2025 Prince Canuma; the package's `__init__.py` carries mlx-vlm's licence text, and each module's header names the files it ports. `preprocess.py` ports the Qwen2-VL image processor's resize and patching from [transformers](https://github.com/huggingface/transformers) 5.18, Apache-2.0, Copyright 2024 The Qwen team, Alibaba Group and the HuggingFace Inc. team, and carries that licence's header. The model's architecture, its chat template and the layout prompt in `ocr/engines/dots.py` are [dots.ocr](https://github.com/rednote-hilab/dots.ocr)'s, MIT, Copyright (c) 2025 rednote-hilab.
+
+## Data derived from elsewhere
+
+- `src/pdfintake/pdf/glyphnames.json` says what the private glyph names of math symbol fonts draw (`H11005` in MathematicalPi is `=`, `afii9825` in MathPack is `α`, `C20` in AdvP4C4E74 is `≤`). `tools/build_glyphnames.py` builds it from four open tables, keeping a name only where at least two of them agree and none disagrees (DESIGN §15.2). Each source is pinned to a commit and every file to its SHA-256, and the table carries each source's licence notice:
+  - [docling-parse](https://github.com/docling-project/docling-parse) at `843d4ee7213d5504e1cf62ae0131471bb44b066d`, MIT: `docling_parse/pdf_resources/glyphs/custom/MathematicalPi/MathematicalPi.dat`. Its licence's copyright line was never filled in ("Copyright (c) [year] [fullname]").
+  - [pdf2svg](https://github.com/ContentMine/pdf2svg) at `30f0bf8a0c39bfa65e30c2eb3ed4f96b9fdd744d`, Apache-2.0, Copyright (C) 2012 pm286: the codepoint files `defacto/mathpi1.xml` to `mathpi6.xml` and ten files in `misc/` (MathPack and the Adv fonts).
+  - [evidence-mcp](https://github.com/forever-healthy/evidence-mcp) at `b68b4c9c578a352046c9622354494419e90fc04e`, MIT, Copyright (c) 2026 Forever Healthy Foundation: `src/glyph-names.ts`.
+  - [open-paleo corpus](https://github.com/open-paleo/corpus) at `a730a7e1e5e46418a8eb398291f7c3736657bf68`, MIT, Copyright (c) 2026 Open Paleo contributors: `src/corpus/repair/symbols.py`.
+
+  No code is taken from any of them, and nothing from them runs: the builder reads the Python file with `ast` and the TypeScript one with regular expressions.
 
 ## Thorough mode
 

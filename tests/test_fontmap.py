@@ -243,6 +243,41 @@ def test_the_program_s_own_names_decide(tmp_path: Path):
     assert res.codes.get("program", 0) >= 20 and not a.open_codes()
 
 
+PI_NAMES = {"=": "H11005", "<": "H11021", "\u03b1": "H9251", "\u2212": "H11002"}   # H11002 is disputed
+
+
+def _pi_pdf(tmp_path: Path, base: str) -> Path:
+    prog = G.shape_font("ab=<\u03b1\u2212 ", cmap=False, names=True, glyph_names=PI_NAMES)
+    lines = ["a=b", "b<a", "\u03b1\u2212a"]
+    return G.garbled_pdf(tmp_path / "in.pdf", [G.Page(G.lines_of(lines))], [G.FontSpec(prog, base=base)])
+
+
+def test_a_math_pi_font_s_names_decide_through_the_table(tmp_path: Path):
+    """0.5.5: MathematicalPi names its glyphs H11005, H9251, ...; the sourced table decides the ones two
+    sources agree on, exactly (no twins), and leaves a disputed one to OCR or U+FFFD."""
+    src = _pi_pdf(tmp_path, "ABCDEF+MathematicalPi-One")
+    res, a = fontmap.repair(src, tmp_path / "w", references=None)
+    assert res.codes.get("name_table") == 3
+    assert {d.text for d in a.decided.values() if d.evidence == "name_table"} == {"=", "<", "\u03b1"}
+    assert len(a.open_codes()) == 1 and res.codes.get("unproven") == 1
+    text = _text(_apply(src, res, tmp_path / "out.pdf"))
+    assert "a=b" in text and "b<a" in text and "\u03b1\ufffda" in text
+
+
+def test_a_font_the_table_doesn_t_name_gets_nothing_from_it(tmp_path: Path):
+    src = _pi_pdf(tmp_path, "ABCDEF+ExampleSerif-Regular")
+    res, a = fontmap.repair(src, tmp_path / "w", references=None)
+    assert res.codes.get("name_table", 0) == 0 and len(a.open_codes()) == 4
+
+
+@pytest.mark.parametrize("base, decided", [("ABCDEF+AdvP4C4E74", "\u2264"), ("ABCDEF+AdvP4C4E59", None)])
+def test_an_adv_font_s_c_numbers_count_only_in_their_own_font(tmp_path: Path, base: str, decided: str | None):
+    prog = G.shape_font("ab\u2264 ", cmap=False, names=True, glyph_names={"\u2264": "C20"})
+    src = G.garbled_pdf(tmp_path / "in.pdf", [G.Page(G.lines_of(["a\u2264b"]))], [G.FontSpec(prog, base=base)])
+    res, a = fontmap.repair(src, tmp_path / "w", references=None)
+    assert [d.text for d in a.decided.values() if d.evidence == "name_table"] == ([decided] if decided else [])
+
+
 # --------------------------------------------------------------------------- lookalikes
 
 LOOK = "abdбдгаrst "

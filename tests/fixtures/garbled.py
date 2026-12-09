@@ -37,7 +37,8 @@ class ShapeFont:
 
 def shape_font(chars: str, *, family: str = "Example Serif", style: str = "Regular", order: str | None = None,
                cmap: bool = True, names: bool = True, same_shape: Mapping[str, str] | None = None,
-               ligatures: Mapping[str, str] | None = None, encoded_variants: Mapping[str, str] | None = None) -> ShapeFont:
+               ligatures: Mapping[str, str] | None = None, encoded_variants: Mapping[str, str] | None = None,
+               glyph_names: Mapping[str, str] | None = None) -> ShapeFont:
     """A TrueType font whose every letter has its own outline.
 
     ``order`` fixes the glyph order (default: ``chars``), so a test can renumber a "subset".
@@ -46,13 +47,19 @@ def shape_font(chars: str, *, family: str = "Example Serif", style: str = "Regul
     copies (a Cyrillic а drawn exactly like Latin a). ``ligatures`` adds a glyph per ligature text
     (``{"fi": "f_i"}``) with a GSUB ligature lookup; ``encoded_variants`` adds a single substitution
     from one encoded letter to another (``{"i": "ı"}``, as Times New Roman's ``dtls`` does).
-    A space draws nothing.
+    ``glyph_names`` names chosen glyphs the way a math symbol font does (``{"=": "H11005"}``); the
+    others are ``uniXXXX``. A space draws nothing.
     """
     from fontTools.fontBuilder import FontBuilder
     from fontTools.pens.ttGlyphPen import TTGlyphPen
 
     same_shape = dict(same_shape or {})
     ligatures = dict(ligatures or {})
+    named = dict(glyph_names or {})
+
+    def _glyph_name(cp: int) -> str:
+        return named.get(chr(cp)) or f"uni{cp:04X}"
+
     seq = list(dict.fromkeys(order if order is not None else chars))
     for ch in chars:
         if ch not in seq:

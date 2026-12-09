@@ -121,6 +121,36 @@ def agl_text(name: str | None) -> str | None:
     return text if usable_text(text) else None
 
 
+_TABLE_LOCK = threading.Lock()
+_TABLE: dict[str, Mapping[str, str]] | None = None
+
+
+def _glyph_table() -> dict[str, Mapping[str, str]]:
+    """Font name (subset tag stripped) -> glyph name -> text, read once from ``glyphnames.json``."""
+    global _TABLE
+    with _TABLE_LOCK:
+        if _TABLE is None:
+            import json
+            from importlib import resources
+
+            doc = json.loads(resources.files(__package__).joinpath("glyphnames.json").read_text(encoding="utf-8"))
+            _TABLE = {font: group["names"] for group in doc["groups"].values() for font in group["fonts"]}
+        return _TABLE
+
+
+def table_text(base: str, name: str | None) -> str | None:
+    """What a math symbol font's private glyph name draws (``H11005`` in MathematicalPi-One is ``=``),
+    from the table ``tools/build_glyphnames.py`` builds out of four open sources, keeping a name only
+    where two of them agree and none disagrees (DESIGN §15.2). None unless ``base`` is a font the
+    table covers and ``name`` is in its part of it: Advent's ``C`` numbers mean different glyphs in
+    different fonts, so nothing carries over to a font the table doesn't name."""
+    if not name:
+        return None
+    names = _glyph_table().get(strip_subset_tag(base))
+    text = names.get(name) if names is not None else None
+    return text if text and usable_text(text) else None
+
+
 # --------------------------------------------------------------------------- outlines
 
 def _hash_recording(value: Sequence[tuple[str, Sequence[Any]]]) -> str | None:

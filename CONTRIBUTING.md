@@ -39,7 +39,7 @@ These keep the repo publishable and every user's files safe. CI enforces most of
 - **No document text in records.** Records hold counts, hashes, scores and paths.
 - **Imports that only exist on one OS** (Apple Vision) **or in an extra** (`uharfbuzz`, `pythainlp`) go inside the function that needs them, so every module imports everywhere.
 - Open text files with `encoding="utf-8"`.
-- **Generated files aren't edited by hand.** `src/pdfintake/langpacks/index.json` comes from `tools/build_index.py`, `tools/published-packs.json` from `scripts/release.sh` (through `tools/build_index.py --record-release`), and `src/pdfintake/ocr/calibration.json` from the maintainer's kit measurement. `tools/canary-env.txt` is maintainer-owned: it pins the exact library versions every pack's canary is drawn with.
+- **Generated files aren't edited by hand.** `src/pdfintake/langpacks/index.json` comes from `tools/build_index.py`, `tools/published-packs.json` from `scripts/release.sh` (through `tools/build_index.py --record-release`), `src/pdfintake/ocr/calibration.json` from the maintainer's kit measurement, and `src/pdfintake/pdf/glyphnames.json` from `tools/build_glyphnames.py` (`--sources DIR --fetch` downloads its pinned sources; `--check` compares a rebuild with the file). `tools/canary-env.txt` is maintainer-owned: it pins the exact library versions every pack's canary is drawn with.
 
 ## Pull requests
 

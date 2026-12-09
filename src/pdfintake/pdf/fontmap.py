@@ -19,8 +19,9 @@ The steps (``analyse``, then ``decide``, then ``write``):
    there today (``Glyph.baseline``), joined by box.
 3. **Evidence, strongest first** (``Evidence``): the program's own cmap or glyph names; an installed
    font of the same family (outline hash, GID when the subset kept the numbering, GSUB read
-   backwards); another mapped font of the same family in the document; then OCR on chosen pages
-   (``ocr_pages`` and ``add_reads``), aligned per line and voted per code.
+   backwards); another mapped font of the same family in the document; a math symbol font's private
+   glyph name through pdfintake's sourced table (``fontprog.table_text``, 0.5.5); then OCR on chosen
+   pages (``ocr_pages`` and ``add_reads``), aligned per line and voted per code.
 4. **Lookalikes** (§15.3) are widened with their twins in Latin, Greek and Cyrillic and decided by
    the script of the other letters in their words; a code with no deciding context stays open.
 5. **Decide and write.** A code is written only when proven; a used code still open in a font that
@@ -68,8 +69,8 @@ BAND = 12                         # the alignment's band around the diagonal, in
 KNOWN_COLLECTIONS = frozenset({"Japan1", "GB1", "CNS1", "Korea1", "KR"})
 UNPROVEN = "�"
 
-Evidence = Literal["existing", "program", "installed", "document", "context", "ocr", "space"]
-EVIDENCE_COUNTED: tuple[str, ...] = ("program", "installed", "document", "ocr")
+Evidence = Literal["existing", "program", "installed", "document", "name_table", "context", "ocr", "space"]
+EVIDENCE_COUNTED: tuple[str, ...] = ("program", "installed", "document", "name_table", "ocr")
 
 
 # --------------------------------------------------------------------------- fonts
@@ -721,7 +722,8 @@ def _preserved(f: Font, codes: Sequence[int], ref: Reference) -> bool:
 
 
 def gather_evidence(a: Analysis, references: ReferenceIndex | None) -> None:
-    """Evidence 1-3 for every used code that needs a map, then the lookalike rule (§15.2, §15.3)."""
+    """Evidence 1-3 and the name table for every used code that needs a map, then the lookalike rule
+    (§15.2, §15.3)."""
     refs = _References(references)
     docs = _document_texts(a)
     used: dict[int, list[int]] = defaultdict(list)
@@ -760,6 +762,10 @@ def gather_evidence(a: Analysis, references: ReferenceIndex | None) -> None:
                     evidence = "installed"
             if not cands and h in docs.get(f.family, {}):
                 cands, evidence = set(docs[f.family][h]), "document"
+            if not cands:
+                named = fontprog.table_text(f.base, f.program.glyph_name(f.code_gid[code]) if f.program else None)
+                if named:
+                    cands, evidence, by_gid = {named}, "name_table", True    # the exact character: no twins
             if not cands or evidence is None:
                 continue
             _offer(a, key, cands, evidence, widen=not by_gid)

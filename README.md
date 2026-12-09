@@ -202,7 +202,7 @@ claude plugin marketplace add RazorII/claude-plugins
 claude plugin install pdfintake@razorii
 ```
 
-The plugin installs pdfintake on first use if it isn't there yet, pinned to the release the plugin belongs to. What it runs and downloads is listed in [claude-plugin/README.md](claude-plugin/README.md).
+The plugin installs pdfintake on first use if it isn't there yet, pinned to the release the plugin belongs to. What it runs and downloads, and the five commands to allow in Claude Code so a batch never stops on a permission prompt, are listed in [claude-plugin/README.md](claude-plugin/README.md).
 
 Claude Code doesn't update plugins from this marketplace on its own until you let it: in `/plugin`, open **Marketplaces**, pick **razorii** and choose **Enable auto-update**. Without that, update by hand with `claude plugin update pdfintake@razorii`.
 

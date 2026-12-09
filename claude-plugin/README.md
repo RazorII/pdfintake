@@ -52,4 +52,29 @@ claude plugin marketplace add RazorII/claude-plugins
 claude plugin install pdfintake@razorii
 ```
 
+## Permissions
+
+Claude Code asks before each new command it runs. So that a batch doesn't stop on a permission request for every file, allow the five commands the skill runs on its own, in both forms it uses, in your Claude Code permission settings (`permissions.allow` in `~/.claude/settings.json`). The second form is how Claude runs pdfintake while `~/.local/bin` isn't on your shell's PATH, as it often isn't right after the first install:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(pdfintake --version:*)",
+      "Bash(pdfintake doctor:*)",
+      "Bash(pdfintake run:*)",
+      "Bash(pdfintake apply:*)",
+      "Bash(pdfintake text:*)",
+      "Bash(~/.local/bin/pdfintake --version:*)",
+      "Bash(~/.local/bin/pdfintake doctor:*)",
+      "Bash(~/.local/bin/pdfintake run:*)",
+      "Bash(~/.local/bin/pdfintake apply:*)",
+      "Bash(~/.local/bin/pdfintake text:*)"
+    ]
+  }
+}
+```
+
+`pdfintake --version` and `pdfintake doctor` only report what's installed and whether it works. `pdfintake run` and `pdfintake apply` never change an input: they write new files next to each original or into the folder you name, download a language pack a document needs (as described above), and replace a file only when pdfintake made it before and you said to replace it. `pdfintake text` only reads a PDF's existing text layer. Every other command stays on ask: Claude Code shows its permission prompt before Claude installs pdfintake, sets up thorough mode (a 4.4 GB download), saves a password, or makes a copy to share (`pdfintake export`).
+
 Source, issues and the full documentation: [github.com/RazorII/pdfintake](https://github.com/RazorII/pdfintake). MIT licensed.

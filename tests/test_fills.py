@@ -77,6 +77,16 @@ def test_digit_groups() -> None:
     assert "123" in digit_groups("١٢٣")                     # any decimal digits
 
 
+DASHES = ["-", "\u2012", "\u2013", "\u2014", "\u2212"]      # hyphen, figure dash, en dash, em dash, minus
+
+
+@pytest.mark.parametrize("dash", DASHES)
+def test_digit_groups_every_dash(dash: str) -> None:
+    # every dash between digits joins the groups like the hyphen: "kl. 08-16" is the number 0816
+    assert digit_groups(f"kl. 08{dash}16") == digit_groups("kl. 08-16")
+    assert "0816" in digit_groups(f"kl. 08{dash}16")
+
+
 def test_digit_groups_cap() -> None:
     g = digit_groups(" ".join(["1234567890"] * 6))
     assert max(len(x) for x in g) <= 40
@@ -143,6 +153,22 @@ def test_numbers_whole_groups(page) -> None:
     assert step("numbers", [L("x")], checker(L("4521", 10)), page, already=earlier) == []
     # Thai digits in the checker read compare as ASCII digits
     assert step("numbers", [L("ยอด 4521")], checker(L("ยอด ๔๕๒๑", 10)), page) == []
+
+
+def test_numbers_en_dash_in_chosen_is_not_added_again(page) -> None:
+    # "kl. 08\u201316" in the chosen read and "kl. 08-16" in the checker's are the same number
+    fills = step("numbers", [L("Åpent kl. 08\u201316")], checker(L("Åpent kl. 08-16", 10, 0.9)), page)
+    assert fills == []
+
+
+@pytest.mark.parametrize("dash", DASHES)
+def test_numbers_every_dash_splits_like_the_hyphen(page, dash: str) -> None:
+    # a dash in the chosen read, or in the checker's, joins the groups as the hyphen does
+    assert step("numbers", [L(f"Åpent kl. 08{dash}16")], checker(L("Åpent kl. 08-16", 10, 0.9)), page) == []
+    assert step("numbers", [L("Åpent kl. 08-16")], checker(L(f"Åpent kl. 08{dash}16", 10, 0.9)), page) == []
+    # a different number is still added, as the checker wrote it
+    fills = step("numbers", [L(f"Åpent kl. 08{dash}16")], checker(L(f"Åpent kl. 09{dash}17", 10, 0.9)), page)
+    assert [f.text for f in fills] == [f"09{dash}17"]
 
 
 def test_numbers_params(page) -> None:

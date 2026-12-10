@@ -67,8 +67,10 @@ for _cp in range(0x10000):
         _DIGITS[_cp] = ord("0") + unicodedata.decimal(_ch)
 del _cp, _ch
 
-_NUM_RUN = re.compile(r"[0-9]+(?:[ ,./:\-]{1,3}[0-9]+)*")   # a number in the chosen read (spaced groups too)
-_NUM = re.compile(r"[0-9]+(?:[-./,:][0-9]+)*")               # a number in the checker's read
+# Every dash between digits is the hyphen: figure dash, en dash, em dash and minus sign too, so the chosen
+# read and the checker's split a number the same way.
+_NUM_RUN = re.compile(r"[0-9]+(?:[ ,./:\-\u2012\u2013\u2014\u2212]{1,3}[0-9]+)*")   # a number in the chosen read (spaced groups too)
+_NUM = re.compile(r"[0-9]+(?:[-\u2012\u2013\u2014\u2212./,:][0-9]+)*")                # a number in the checker's read
 _GROUP_CAP = 32
 _ID = re.compile(r"[A-Za-z0-9]+(?:[-./][A-Za-z0-9]+)*")
 _WORD = re.compile(r"[^\W\d_]+")

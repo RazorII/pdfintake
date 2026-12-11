@@ -120,10 +120,10 @@ def test_unknown_rule_and_version(en: manifest.Manifest) -> None:
 
 def test_unknown_step_names_and_versions(en: manifest.Manifest) -> None:
     d = raw("hu")
-    d["fills"] = [{"name": "numbers", "version": 2}]
+    d["fills"] = [{"name": "numbers", "version": 9}]
     d["repairs"] = [{"name": "magic", "version": 1}]
     found = problems(d, en)
-    assert has(found, "$.fills[0].version", "no version 2")
+    assert has(found, "$.fills[0].version", "no version 9")
     assert has(found, "$.repairs[0].name", "magic")
 
 

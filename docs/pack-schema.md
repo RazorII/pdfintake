@@ -198,6 +198,13 @@ The authoritative tables are each member's `PARAMS` in the code (`ParamTable.des
 | `min_digits` | int | no | `3` | ≥ 1; ≤ 32 |
 | `min_score` | float | no | `0.5` | ≥ 0.0; ≤ 1.0 |
 
+**`numbers` v`2`**. v1, with every dash between digits joining a number's groups like the hyphen: the figure dash (U+2012), en dash (U+2013), em dash (U+2014) and minus sign (U+2212), in the picked lines and the checker's read alike. A picked `kl. 08` en dash `16` then holds 0816, so the checker's `kl. 08-16` isn't added again, which v1 does.
+
+| Parameter | Kind | Required | Default | Allowed |
+|---|---|---|---|---|
+| `min_digits` | int | no | `3` | ≥ 1; ≤ 32 |
+| `min_score` | float | no | `0.5` | ≥ 0.0; ≤ 1.0 |
+
 **`ids` v`1`**.
 
 | Parameter | Kind | Required | Default | Allowed |

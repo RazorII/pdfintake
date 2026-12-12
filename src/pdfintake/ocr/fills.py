@@ -69,6 +69,10 @@ del _cp, _ch
 
 _NUM_RUN = re.compile(r"[0-9]+(?:[ ,./:\-]{1,3}[0-9]+)*")   # a number in the chosen read (spaced groups too)
 _NUM = re.compile(r"[0-9]+(?:[-./,:][0-9]+)*")               # a number in the checker's read
+# numbers v2's: every dash between digits is the hyphen, the figure dash, en dash, em dash and minus sign too,
+# so the chosen read and the checker's split a number the same way.
+_NUM_RUN_V2 = re.compile(r"[0-9]+(?:[ ,./:\-\u2012\u2013\u2014\u2212]{1,3}[0-9]+)*")
+_NUM_V2 = re.compile(r"[0-9]+(?:[-\u2012\u2013\u2014\u2212./,:][0-9]+)*")
 _GROUP_CAP = 32
 _ID = re.compile(r"[A-Za-z0-9]+(?:[-./][A-Za-z0-9]+)*")
 _WORD = re.compile(r"[^\W\d_]+")
@@ -81,12 +85,13 @@ def _ascii_digits(text: str) -> str:
     return (text or "").translate(_DIGITS)
 
 
-def digit_groups(text: str) -> set[str]:
+def digit_groups(text: str, run: re.Pattern[str] = _NUM_RUN) -> set[str]:
     """Every digit string a number in ``text`` can stand for: consecutive digit groups of one
     number, run together. "14/03/2026" gives 14032026, 032026 and 2026; "250.00" gives 250, 25000
-    and 00 but never 2500; a run stops growing past 32 digits."""
+    and 00 but never 2500; a run stops growing past 32 digits. ``run`` is what one number looks
+    like: numbers v2 passes its own, which joins groups at every dash."""
     out: set[str] = set()
-    for m in _NUM_RUN.finditer(_ascii_digits(text)):
+    for m in run.finditer(_ascii_digits(text)):
         groups = re.findall(r"[0-9]+", m.group())
         for i in range(len(groups)):
             acc = ""
@@ -338,6 +343,36 @@ class _NumbersV1:
         return out
 
 
+class _NumbersV2:
+    """v1, with every dash between digits (figure dash, en dash, em dash, minus sign) joining a number's
+    groups like the hyphen, in the chosen read and the checker's: a chosen "kl. 08\u201316" holds 0816, so
+    the checker's "kl. 08-16" isn't added again, and a number the checker wrote with an en dash is one number."""
+    name: ClassVar[str] = "numbers"
+    version: ClassVar[int] = 2
+    scripts_ok: ClassVar[frozenset[str] | None] = None
+    PARAMS: ClassVar[ParamTable] = ParamTable(
+        Param("min_digits", "int", default=3, min=1, max=_GROUP_CAP),
+        Param("min_score", "float", default=0.5, min=0.0, max=1.0),
+    )
+
+    def fill(self, chosen: Sequence[Line], checker: EngineRead, page: PageImage,
+             params: Mapping[str, Any], already: Sequence[Fill]) -> list[Fill]:
+        min_digits, min_score = params["min_digits"], params["min_score"]
+        have = digit_groups("\n".join([ln.text for ln in chosen] + [f.text for f in already]), _NUM_RUN_V2)
+        out: list[Fill] = []
+        seen: set[str] = set()
+        for ln in _confident(checker, min_score):
+            for m in _NUM_V2.finditer(_ascii_digits(ln.text)):
+                raw = m.group(0)
+                d = re.sub(r"[^0-9]", "", raw)
+                if len(d) < min_digits or d in have or d in seen:
+                    continue
+                seen.add(d)
+                text = f"{d} {raw}" if len(d) >= 8 and raw != d else raw
+                out.append(Fill("number", text, ln.conf, ln.box, checker.use_id))
+        return out
+
+
 class _IdsV1:
     name: ClassVar[str] = "ids"
     version: ClassVar[int] = 1
@@ -399,7 +434,7 @@ class _LinksV1:
 
 
 FILLS: Mapping[tuple[str, int], FillStep] = MappingProxyType({
-    (s.name, s.version): s for s in (_LinesV1(), _WordsV1(), _NumbersV1(), _IdsV1(), _LinksV1())
+    (s.name, s.version): s for s in (_LinesV1(), _WordsV1(), _NumbersV1(), _NumbersV2(), _IdsV1(), _LinksV1())
 })
 
 

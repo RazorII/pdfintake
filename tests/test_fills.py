@@ -44,22 +44,23 @@ def page(tmp_path_factory) -> PageImage:
     return build.page_image(tmp_path_factory.mktemp("page"), image=build.blank(1000, 1400), dpi=200)
 
 
-def step(name: str, chosen, chk, page, already=(), **params) -> list[Fill]:
-    s = FILLS[(name, 1)]
+def step(name: str, chosen, chk, page, already=(), version: int = 1, **params) -> list[Fill]:
+    s = FILLS[(name, version)]
     return s.fill(chosen, chk, page, s.PARAMS.validate(params, CTX), tuple(already))
 
 
 # --------------------------------------------------------------------------- the registry
 
 def test_registry() -> None:
-    assert set(FILLS) == {(n, 1) for n in ORDER}
+    assert set(FILLS) == {(n, 1) for n in ORDER} | {("numbers", 2)}
     assert ORDER == ("lines", "words", "numbers", "ids", "links")
     for (name, version), s in FILLS.items():
         assert isinstance(s, FillStep) and (s.name, s.version) == (name, version)
     assert FILLS[("words", 1)].scripts_ok == frozenset({"Latin"})
-    assert FILLS[("numbers", 1)].scripts_ok is None
+    assert FILLS[("numbers", 1)].scripts_ok is None and FILLS[("numbers", 2)].scripts_ok is None
     defaults = {n: FILLS[(n, 1)].PARAMS.validate({}, CTX) for n in ORDER}
     assert defaults["numbers"] == {"min_digits": 3, "min_score": 0.5}
+    assert FILLS[("numbers", 2)].PARAMS.validate({}, CTX) == defaults["numbers"]
     assert defaults["ids"] == {"min_len": 6, "max_len": 16, "min_score": 0.9, "near_edits": 3}
     assert defaults["lines"] == {"min_score": 0.9, "min_alnum": 8, "ratio": 0.45}
 
@@ -75,6 +76,22 @@ def test_digit_groups() -> None:
     assert {"250", "25000"} <= digit_groups("250.00")
     assert "350" not in digit_groups("1350")                # no match inside a longer group
     assert "123" in digit_groups("١٢٣")                     # any decimal digits
+
+
+DASHES = ["-", "\u2012", "\u2013", "\u2014", "\u2212"]      # hyphen, figure dash, en dash, em dash, minus
+
+
+def test_digit_groups_join_at_the_hyphen_only() -> None:
+    # numbers v1's number, as the published packs measured it: an en dash ends a number
+    assert "0816" in digit_groups("kl. 08-16")
+    assert "0816" not in digit_groups("kl. 08\u201316")
+
+
+@pytest.mark.parametrize("dash", DASHES)
+def test_digit_groups_v2_join_at_every_dash(dash: str) -> None:
+    # numbers v2's number joins the groups at every dash like the hyphen: "kl. 08-16" is the number 0816
+    assert digit_groups(f"kl. 08{dash}16", fills._NUM_RUN_V2) == digit_groups("kl. 08-16")
+    assert "0816" in digit_groups(f"kl. 08{dash}16", fills._NUM_RUN_V2)
 
 
 def test_digit_groups_cap() -> None:
@@ -117,38 +134,69 @@ def test_fold_and_flatten() -> None:
 
 # --------------------------------------------------------------------------- numbers
 
-def test_numbers(page) -> None:
+@pytest.mark.parametrize("version", [1, 2])
+def test_numbers(page, version: int) -> None:
     chosen = [L("Total 2,740.00", 10), L("Number 4242", 40)]
     chk = checker(L("Total 2,740.00", 10, 0.95),                 # present: nothing added
                   L("Number 4242-42424-24242", 40, 0.93),         # the later groups missing
                   L("REF:4111111111-111", 70, 0.91),              # a long number with a separator
                   L("Tel 202-555-0143", 100, 0.30),               # under the score floor
                   L("Room 12", 130, 0.99))                        # under 3 digits
-    fills = step("numbers", chosen, chk, page)
+    fills = step("numbers", chosen, chk, page, version=version)
     texts = [f.text for f in fills]
     assert texts == ["42424242424242 4242-42424-24242", "4111111111111 4111111111-111"]
     assert all(f.kind == "number" and f.source == "rapidocr" and f.near is None for f in fills)
     assert fills[0].box == chk.lines[1].box and fills[0].conf == 0.93
 
 
-def test_numbers_whole_groups(page) -> None:
+@pytest.mark.parametrize("version", [1, 2])
+def test_numbers_whole_groups(page, version: int) -> None:
     # 250.00 never counts as 2500, and 350 doesn't match inside 1350
-    fills = step("numbers", [L("Amount 250.00 and 1350")], checker(L("2500 350 25000", 10, 0.9)), page)
+    fills = step("numbers", [L("Amount 250.00 and 1350")], checker(L("2500 350 25000", 10, 0.9)), page, version=version)
     assert [f.text for f in fills] == ["2500", "350"]
     # the same number read twice goes in once
-    fills = step("numbers", [L("x")], checker(L("4521", 10), L("4521", 40)), page)
+    fills = step("numbers", [L("x")], checker(L("4521", 10), L("4521", 40)), page, version=version)
     assert [f.text for f in fills] == ["4521"]
     # a number already in an earlier fill isn't added again
     earlier = [Fill("line", "Invoice 4521", 0.95, box(10, 10), "rapidocr")]
-    assert step("numbers", [L("x")], checker(L("4521", 10)), page, already=earlier) == []
+    assert step("numbers", [L("x")], checker(L("4521", 10)), page, already=earlier, version=version) == []
     # Thai digits in the checker read compare as ASCII digits
-    assert step("numbers", [L("ยอด 4521")], checker(L("ยอด ๔๕๒๑", 10)), page) == []
+    assert step("numbers", [L("ยอด 4521")], checker(L("ยอด ๔๕๒๑", 10)), page, version=version) == []
 
 
-def test_numbers_params(page) -> None:
-    fills = step("numbers", [L("x")], checker(L("12 345", 10, 0.6)), page, min_digits=2, min_score=0.7)
+def test_numbers_v1_still_adds_the_08_16_line(page) -> None:
+    # v1 stays what the published packs measured: the chosen "kl. 08\u201316" holds 08 and 16 but not 0816,
+    # so the checker's "kl. 08-16" goes in again
+    fills = step("numbers", [L("Åpent kl. 08\u201316")], checker(L("Åpent kl. 08-16", 10, 0.9)), page)
+    assert [f.text for f in fills] == ["08-16"]
+
+
+def test_numbers_v2_en_dash_in_chosen_is_not_added_again(page) -> None:
+    # "kl. 08\u201316" in the chosen read and "kl. 08-16" in the checker's are the same number
+    fills = step("numbers", [L("Åpent kl. 08\u201316")], checker(L("Åpent kl. 08-16", 10, 0.9)), page, version=2)
     assert fills == []
-    fills = step("numbers", [L("x")], checker(L("12 345", 10, 0.8)), page, min_digits=2, min_score=0.7)
+
+
+@pytest.mark.parametrize("dash", DASHES)
+def test_numbers_v2_every_dash_splits_like_the_hyphen(page, dash: str) -> None:
+    # a dash in the chosen read, or in the checker's, joins the groups as the hyphen does
+    assert step("numbers", [L(f"Åpent kl. 08{dash}16")], checker(L("Åpent kl. 08-16", 10, 0.9)), page,
+                version=2) == []
+    assert step("numbers", [L("Åpent kl. 08-16")], checker(L(f"Åpent kl. 08{dash}16", 10, 0.9)), page,
+                version=2) == []
+    # a different number is still added, as the checker wrote it
+    fills = step("numbers", [L(f"Åpent kl. 08{dash}16")], checker(L(f"Åpent kl. 09{dash}17", 10, 0.9)), page,
+                 version=2)
+    assert [f.text for f in fills] == [f"09{dash}17"]
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_numbers_params(page, version: int) -> None:
+    fills = step("numbers", [L("x")], checker(L("12 345", 10, 0.6)), page, version=version, min_digits=2,
+                 min_score=0.7)
+    assert fills == []
+    fills = step("numbers", [L("x")], checker(L("12 345", 10, 0.8)), page, version=version, min_digits=2,
+                 min_score=0.7)
     assert [f.text for f in fills] == ["12", "345"]
 
 
@@ -305,6 +353,12 @@ def test_run_fills_without_a_checker(page) -> None:
     assert run_fills([], [L("x")], checker(L("4521", 10)), page, "Latin") == []
 
 
+def test_run_fills_runs_the_numbers_version_the_pack_lists(page) -> None:
+    chosen, chk = [L("Åpent kl. 08\u201316")], checker(L("Åpent kl. 08-16", 10, 0.9))
+    assert [f.text for f in run_fills([Use("numbers")], chosen, chk, page, "Latin")] == ["08-16"]
+    assert run_fills([Use("numbers", version=2)], chosen, chk, page, "Latin") == []
+
+
 def test_run_fills_params_and_unknown_steps(page) -> None:
     chk = checker(L("12 345", 10, 0.8))
     assert [f.text for f in run_fills([Use("numbers", params={"min_digits": 2})], [L("x")], chk, page, "Thai")] \
@@ -312,7 +366,7 @@ def test_run_fills_params_and_unknown_steps(page) -> None:
     with pytest.raises(PackError):
         run_fills([Use("numbers", params={"min_digits": 0})], [L("x")], chk, page, "Thai")
     with pytest.raises(PackError) as err:
-        run_fills([Use("numbers", version=2)], [L("x")], chk, page, "Thai")
+        run_fills([Use("numbers", version=9)], [L("x")], chk, page, "Thai")
     assert err.value.code == "unknown_fill"
     with pytest.raises(PackError):
         run_fills([Use("dots")], [L("x")], None, page, "Thai")

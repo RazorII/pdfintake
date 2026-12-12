@@ -291,7 +291,7 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
            "languages": languages, "scripts": [script] if latin else [script, "Latin"],
            "detect": {"osd_scripts": [script], "langid": {"codes": [tag]}},
            "readers": {"default": default}, "normalize": ["nfc"], "repairs": [],
-           "fills": [{"name": "numbers", "version": 1}, {"name": "ids", "version": 1}],
+           "fills": [{"name": "numbers", "version": 2}, {"name": "ids", "version": 1}],
            "models": [model], "fonts": fonts, "must_survive": _parse_must(args.must_survive),
            "bench": {"kit": B.KIT_VERSION, "corpus": "none", "platforms": {}}}
     problems = M.check(raw, base=B.base_manifest(packs, pack_id))

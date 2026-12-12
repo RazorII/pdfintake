@@ -82,6 +82,21 @@ def test_init_writes_a_notice_naming_only_the_packs_own_model(tmp_path: Path, mo
     assert set(V._NOTICE_MODEL_RE.findall(text)) == {"vie.traineddata"}
 
 
+def test_init_drafts_a_new_pack_with_numbers_v2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                               capsys: pytest.CaptureFixture[str]):
+    """A new pack starts with the number fill that treats every dash between digits like the hyphen;
+    published packs keep numbers v1 until their next version moves them."""
+    packs = _packs(tmp_path)
+    url = cli.TESSDATA_URL.format(commit=cli.TESSDATA_BEST_COMMIT, name="vie")
+    monkeypatch.setattr(C, "_http_get", FakeWeb({url: b"made-up vie model"}))
+    code, out, _err = _run(capsys, "kit", "init", "vi", "--script", "Latin", "--packs", str(packs),
+                           "--must-survive", "letters=ăâđ:word:0.9")
+    assert code == 0, out
+    draft = json.loads((packs / "vi" / B.DRAFT_FILE).read_text(encoding="utf-8"))
+    assert draft["fills"] == [{"name": "numbers", "version": 2}, {"name": "ids", "version": 1}]
+    assert M.check(draft, base=M.parse((packs / "en" / "manifest.json").read_bytes())) == []
+
+
 def test_the_notice_follows_the_models_kit_choose_keeps(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     """kit choose dropped a model and left its notice behind (es, fr, it and pt got a stray copy)."""
     packs = _packs(tmp_path)
@@ -248,6 +263,7 @@ def test_init_from_manifest_rebuilds_the_draft_and_repins_the_dropped_model(tmp_
     draft = json.loads((pdir / B.DRAFT_FILE).read_text(encoding="utf-8"))
     assert [m["file"] for m in draft["models"]] == ["hun.traineddata"] and "canary" not in draft
     assert draft["readers"] == raw["readers"] and draft["must_survive"] == raw["must_survive"]
+    assert draft["fills"] == raw["fills"] == [{"name": "numbers", "version": 1}, {"name": "ids", "version": 1}]
     assert draft["bench"] == {"kit": B.KIT_VERSION, "corpus": "none", "platforms": {}}
     assert (pdir / "manifest.json").read_text(encoding="utf-8") == before        # manifest.json is untouched
     assert out["notice"] == "none" and not (pdir / CH.NOTICE_TESSDATA).exists()   # it follows manifest.json

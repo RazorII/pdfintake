@@ -10,7 +10,9 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 import random
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -584,3 +586,43 @@ def test_backfill_takes_a_candidate_in_turn_with_the_published_releases(tmp_path
     with pytest.raises(br.BenchError, match="9.9.0"):
         br.backfill(_bf_args(tmp_path, inputs, vs, candidate=[str(_candidate(tmp_path / "b2", "9.9.0"))]),
                     runners=_fleet(tmp_path, vs, []), log=lambda s: None)
+
+
+# --------------------------------------------------------------------------- a command prefix (--wrap)
+
+
+def _real_runner(tmp_path: Path, wrap: list[str]) -> br.Runner:
+    r = br.Runner(tmp_path / "scratch", "9.8.7", "thorough")
+    r.root.mkdir(parents=True)
+    r.py = sys.executable
+    r.wrap = wrap
+    return r
+
+
+def test_a_wrapped_read_is_timed_without_the_prefixs_own_wait(tmp_path: Path):
+    slow_prefix = [sys.executable, "-I", "-c",
+                   "import subprocess, sys, time; time.sleep(0.6); sys.exit(subprocess.call(sys.argv[1:]))"]
+    r = _real_runner(tmp_path, slow_prefix)
+    rc, out, _err, secs = r.read([sys.executable, "-I", "-c", "print('read'); raise SystemExit(4)"], dict(os.environ))
+    assert rc == 4 and out.strip() == "read"
+    assert secs < 0.5                                        # the prefix's 0.6 s isn't counted
+
+
+def test_a_prefix_that_never_runs_the_read_is_refused(tmp_path: Path):
+    r = _real_runner(tmp_path, [sys.executable, "-I", "-c", "raise SystemExit(5)"])
+    with pytest.raises(br.BenchError, match="--wrap"):
+        r.read([sys.executable, "-I", "-c", "print('read')"], dict(os.environ))
+
+
+def test_the_run_file_says_a_prefix_was_used_but_not_what_it_was(tmp_path: Path, no_network):
+    inputs = _inputs(tmp_path / "inputs")
+
+    class Wrapped(FakeRunner):
+        def read(self, cmd, env):
+            assert self.wrap == ["/some/where/hold.py", "--role", "bench", "--"]
+            return self.call(cmd, env)
+
+    runner = Wrapped(tmp_path / "scratch", "9.8.7", "standard")
+    result = br.measure(_args(tmp_path, inputs, wrap="/some/where/hold.py --role bench --"), runner=runner,
+                        text_of=lambda p: TRUTHS[p.stem], log=lambda s: None)
+    assert "wrapped" in result["method"] and "/some/where" not in json.dumps(result)

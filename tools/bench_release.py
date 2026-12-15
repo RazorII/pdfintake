@@ -468,8 +468,20 @@ def _clone_tree(src: Path, dst: Path) -> None:
         shutil.copytree(src, dst)
 
 
+# Run under a --wrap prefix, a page's own command is timed from inside, so a wait the prefix adds (for a lock,
+# say) isn't counted: this runs the command, then writes its wall time to stderr on a line of its own.
+_TIMER = ("import subprocess, sys, time\n"
+          "t = time.perf_counter()\n"
+          "rc = subprocess.call(sys.argv[1:])\n"
+          "sys.stderr.write('\\nbench-seconds %.6f\\n' % (time.perf_counter() - t))\n"
+          "sys.exit(rc)\n")
+_TIMED = re.compile(r"^bench-seconds ([0-9]+\.[0-9]+)$", re.M)
+
+
 class Runner:
     """Runs one installed version; tests replace ``call`` to run nothing."""
+
+    wrap: Sequence[str] = ()
 
     def __init__(self, scratch: Path, version: str, variant: str) -> None:
         self.root = scratch / f"v{version}" / variant
@@ -485,6 +497,16 @@ class Runner:
         proc = subprocess.run(list(cmd), env=dict(env), capture_output=True, text=True, timeout=timeout,
                               cwd=str(self.root))
         return proc.returncode, proc.stdout, proc.stderr, time.perf_counter() - t0
+
+    def read(self, cmd: Sequence[str], env: Mapping[str, str]) -> tuple[int, str, str, float]:
+        """A pdfintake run: under the ``wrap`` prefix when there is one, timed without the prefix's own wait."""
+        if not self.wrap:
+            return self.call(cmd, env)
+        rc, out, err, _ = self.call([*self.wrap, self.py, "-I", "-c", _TIMER, *cmd], env)
+        found = _TIMED.findall(err)
+        if not found:
+            raise BenchError(f"the --wrap command didn't run pdfintake (exit {rc}): {err.strip()[-300:]}")
+        return rc, out, err, float(found[-1])
 
 
 def _record(stdout: str) -> dict[str, Any]:
@@ -561,7 +583,7 @@ def prepare(version: str, inputs: Mapping[str, Any], pages: Sequence[Mapping[str
     for pid in packs:
         first = next(p for p in pages if p["pack"] == pid)
         log(f"v{version}: setting up {pid}")
-        rc, out, err, _ = r.call(page_command(r.py, first["path"], warm / f"{pid}.pdf", pid, variant, flags,
+        rc, out, err, _ = r.read(page_command(r.py, first["path"], warm / f"{pid}.pdf", pid, variant, flags,
                                               fetch="auto"), env_setup)
         if rc != 0:
             raise BenchError(f"v{version}: the set-up run for {pid} failed (exit {rc}): {(err or out).strip()[-600:]}")
@@ -589,7 +611,7 @@ def read_page(r: Runner, setup: Mapping[str, Any], page: Mapping[str, Any], *,
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists():
         dest.unlink()
-    rc, out, _err, secs = r.call(page_command(r.py, page["path"], dest, page["pack"], variant, flags, fetch="never"),
+    rc, out, _err, secs = r.read(page_command(r.py, page["path"], dest, page["pack"], variant, flags, fetch="never"),
                                  tool_env(r.home, cache))
     rec = _record(out)
     ok = rc == 0 and dest.is_file() and rec.get("status") in (None, "done")
@@ -617,6 +639,17 @@ def finish(setup: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], engines:
             **summarize(rows), "pages": list(rows)}
 
 
+def _wrap(args: argparse.Namespace) -> list[str]:
+    import shlex
+
+    return shlex.split(getattr(args, "wrap", None) or "")
+
+
+def _wrap_note(r: Runner) -> dict[str, Any]:
+    # The prefix itself can hold a path, so the run file only says there was one.
+    return {"wrapped": "each read ran under a command prefix; its own wait isn't counted"} if r.wrap else {}
+
+
 def measure(args: argparse.Namespace, *, runner: Runner | None = None,
             text_of: Callable[[Path], str] = page_text, log: Callable[[str], None] = lambda s: print(s, file=sys.stderr)) -> dict[str, Any]:
     """One version, page after page (``run``)."""
@@ -628,6 +661,7 @@ def measure(args: argparse.Namespace, *, runner: Runner | None = None,
     if set(cand) - {version}:
         raise BenchError(f"--candidate is for {', '.join(sorted(cand))}, not {version}")
     r = runner or Runner(Path(args.scratch).resolve(), version, args.variant)
+    r.wrap = _wrap(args)
     setup = prepare(version, inputs, pages, r, variant=args.variant, deps=args.deps,
                     thorough_from=getattr(args, "thorough_from", None), date=args.date,
                     candidate=cand.get(version), log=log)
@@ -641,7 +675,7 @@ def measure(args: argparse.Namespace, *, runner: Runner | None = None,
         rows.append(row)
         log(f"[{n}/{len(pages)}] {p['pack']}/{p['id']}: {row['seconds']:.1f} s, char errors "
             f"{row['char_errors']}/{row['chars']}" + ("" if row["ok"] else f", FAILED exit {row['exit']}"))
-    return finish(setup, rows, engines, mac_description(), order="one version")
+    return finish(setup, rows, engines, mac_description(), order="one version", **_wrap_note(r))
 
 
 # --------------------------------------------------------------------------- several versions, interleaved
@@ -699,6 +733,8 @@ def backfill(args: argparse.Namespace, *, runners: Mapping[str, Runner] | None =
                                                                 "failed": 0} for v in versions}}
     _write_json(progress_path, progress)
     run = {v: (runners or {}).get(v) or Runner(scratch, v, args.variant) for v in versions}
+    for r in run.values():
+        r.wrap = _wrap(args)
     setups: dict[str, dict[str, Any]] = {}
     for v in versions:
         progress["versions"][v]["state"] = "installing"
@@ -751,7 +787,7 @@ def backfill(args: argparse.Namespace, *, runners: Mapping[str, Runner] | None =
         rows = [done[v][(p["pack"], p["id"])] for p in pages if (p["pack"], p["id"]) in done[v]]
         files[v] = finish(setups[v], rows, setups[v].get("engines", {}), mac,
                           order=f"interleaved with {', '.join(x for x in live if x != v) or 'nothing'}, page by page, "
-                                "the first version moving on by one each page")
+                                "the first version moving on by one each page", **_wrap_note(run[v]))
         _write_json(out_dir / f"run-{v}-{args.variant}-{setups[v]['date']}.json", files[v])
         progress["versions"][v]["state"] = "no run" if "no_run" in setups[v] else "done"
     progress.update(state="done", updated=_stamp(clock()), out_dir=str(out_dir))
@@ -987,6 +1023,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--out", help="the run file (default docs/benchmarks/run-<version>-<variant>-<date>.json)")
     p.add_argument("--candidate", action="append", metavar="WHEEL",
                    help="measure this unpublished release wheel (pdfintake-X.Y.Z-py3-none-any.whl) for its version")
+    p.add_argument("--wrap", metavar="PREFIX",
+                   help="run each pdfintake read under this command prefix (a lock, say); the prefix's own wait "
+                        "isn't counted in the seconds")
     p.set_defaults(func=cmd_run)
     p = sub.add_parser("backfill", help="several releases on the same pages, interleaved page by page; resumable")
     p.add_argument("--versions", nargs="+", required=True)
@@ -1000,6 +1039,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--date", help="the runs' date (default the day each version was set up)")
     p.add_argument("--candidate", action="append", metavar="WHEEL",
                    help="an unpublished release wheel (pdfintake-X.Y.Z-py3-none-any.whl), measured for its version")
+    p.add_argument("--wrap", metavar="PREFIX",
+                   help="run each pdfintake read under this command prefix (a lock, say); the prefix's own wait "
+                        "isn't counted in the seconds")
     p.set_defaults(func=cmd_backfill)
     p = sub.add_parser("record", help="add a run to history.json")
     p.add_argument("--run", required=True)

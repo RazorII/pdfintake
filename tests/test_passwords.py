@@ -250,13 +250,15 @@ def test_not_utf8_is_refused_without_quoting_bytes(tmp_path):
     assert excinfo.value.__cause__ is None and excinfo.value.__context__ is None
 
 
-@pytest.mark.parametrize("case", ["not_utf8", "too_many"])
+@pytest.mark.parametrize("case", ["not_utf8", "too_many", "nul"])
 def test_a_refusal_keeps_no_line_of_the_file(tmp_path, case):
     """A run keeps this error for its whole batch, so neither it, anything chained to it, nor any frame
     of its traceback may hold a line of the file (DESIGN §12.1, decided 2026-11-06)."""
     body = "\n".join(ALL_SECRETS) + "\n"
     if case == "too_many":
         body += "".join(f"invented-{i:03d}\n" for i in range(100))
+    if case == "nul":
+        body = f"{DECOYS[0]}\n{DECOYS[1]}\x00{DECOYS[2]}\n{USER_PW}\n"
     data = body.encode() + (b"\xff\xfe\n" if case == "not_utf8" else b"")
     f = _write(tmp_path / "pw", data)
     with pytest.raises(UsageError) as excinfo:
@@ -265,6 +267,28 @@ def test_a_refusal_keeps_no_line_of_the_file(tmp_path, case):
     err = excinfo.value
     assert err.__context__ is None and err.__cause__ is None
     _no_secret_in_frames(err)
+
+
+def test_a_nul_line_is_refused_with_its_number_only(tmp_path):
+    # pikepdf can't take a password holding a NUL (a ValueError, not a wrong password), so such a line
+    # would stop every password after it. The file is refused when it's read, naming the line's number.
+    f = _write(tmp_path / "pw", f"{DECOYS[0]}\n\n{DECOYS[1]}\x00\n{USER_PW}\n")
+    with pytest.raises(UsageError) as excinfo:
+        passwords.candidates(f)
+    _assert_unsafe(excinfo, "nul")
+    err = excinfo.value
+    assert err.detail["line"] == 3                       # the empty line counts: it's the file's line 3
+    assert "line 3 " in err.message and "NUL" in err.message
+    assert "\x00" not in err.message
+    _no_secret_in_frames(err)
+
+
+def test_a_nul_line_after_a_crlf_file_is_numbered_as_the_file_reads(tmp_path):
+    f = _write(tmp_path / "pw", f"{DECOYS[0]}\r\n{USER_PW}\r\n\x00\r\n")
+    with pytest.raises(UsageError) as excinfo:
+        passwords.candidates(f)
+    _assert_unsafe(excinfo, "nul")
+    assert excinfo.value.detail["line"] == 3
 
 
 @posix_only
@@ -297,6 +321,7 @@ def _check_cases(tmp_path: Path) -> dict[str, tuple[Path, str | None]]:
         "too_many": (_write(tmp_path / "many", hundred + "invented-100\n"), "too_many"),
         "too_large": (_write(tmp_path / "large", b"a" * (passwords.MAX_BYTES + 1)), "too_large"),
         "not_utf8": (_write(tmp_path / "bytes", USER_PW.encode() + b"\xff\xfe\n"), "not_utf8"),
+        "nul": (_write(tmp_path / "nul", f"{DECOYS[0]}\n{DECOYS[1]}\x00\n{USER_PW}\n"), "nul"),
         "missing": (tmp_path / "nope", "missing"),
         "folder": (folder, "not_a_file" if sys.platform != "win32" else "unreadable"),
     }
@@ -459,6 +484,44 @@ def test_empty_candidates_are_skipped(user_pdf):
     pdf.close()
 
 
+@pytest.mark.parametrize("fixture", ["user_pdf", "r4_pdf"])
+def test_a_nul_candidate_never_stops_the_rest(request, fixture):
+    # pikepdf 10.18 raises ValueError for a password with a NUL in it. open_with takes any iterable,
+    # so the line ``candidates`` refuses can still arrive here: it's passed over like a wrong one,
+    # and the right password after it still opens the file.
+    pdf_path = request.getfixturevalue(fixture)
+    for bad in ("\x00", f"{DECOYS[1]}\x00", f"\x00{USER_PW}", f"{USER_PW}\x00"):
+        pdf = passwords.open_with(pdf_path, [DECOYS[0], bad, USER_PW])
+        assert pdf is not None, repr(bad)
+        assert len(pdf.pages) == 1
+        pdf.close()
+    assert passwords.open_with(pdf_path, [DECOYS[0], f"{USER_PW}\x00"]) is None
+
+
+def test_a_passwords_file_with_a_nul_line_before_the_right_one(tmp_path, user_pdf):
+    # The file as a run reads it: refused as a whole with the line's number (never a ValueError from
+    # pikepdf part-way down the list), and once the line is gone the right password opens the file.
+    f = _write(tmp_path / "pw", f"{DECOYS[0]}\n{DECOYS[1]}\x00\n{USER_PW}\n")
+    with pytest.raises(UsageError) as excinfo:
+        passwords.open_with(user_pdf, _Lazy(f))
+    _assert_unsafe(excinfo, "nul")
+    assert excinfo.value.detail["line"] == 2
+    _write(tmp_path / "pw", f"{DECOYS[0]}\n{USER_PW}\n")
+    pdf = passwords.open_with(user_pdf, _Lazy(f))
+    assert pdf is not None
+    pdf.close()
+
+
+class _Lazy:
+    """Reads the passwords file only when open_with first iterates, as a run's batch does."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def __iter__(self):
+        return iter(passwords.candidates(self.path))
+
+
 def test_a_non_string_candidate_is_a_type_error_without_the_value(user_pdf):
     with pytest.raises(TypeError) as excinfo:
         passwords.open_with(user_pdf, [DECOYS[0], USER_PW.encode()])
@@ -608,6 +671,14 @@ def test_add_refuses_an_unsafe_list_and_writes_nothing(home, tmp_path):
         passwords.add(_from(tmp_path, USER_PW))
     _assert_unsafe(excinfo, "mode")
     assert target.read_text("utf-8") == DECOYS[0] + "\n"
+
+
+def test_add_refuses_a_password_with_a_nul_and_writes_nothing(home, tmp_path):
+    with pytest.raises(UsageError) as excinfo:
+        passwords.add(_from(tmp_path, f"{DECOYS[0]}\n{USER_PW}\x00\n"))
+    _assert_unsafe(excinfo, "nul")
+    assert excinfo.value.detail["line"] == 2
+    assert not passwords.default_path().exists()
 
 
 def test_add_refuses_past_100(home, tmp_path):

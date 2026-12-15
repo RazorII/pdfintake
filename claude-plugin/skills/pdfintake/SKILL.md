@@ -237,7 +237,7 @@ The code is in the failed step of that file's record, or in `error.code` when th
 
 - `copy_never_overwrites`: a searchable copy never replaces an existing file, so `--overwrite` couldn't help: a `(searchable copy).pdf` was already in the way.
 - `output_in_use`: on Windows, the output to be replaced is open in another program and stayed open for the two seconds pdfintake waited. The message names the file.
-- `passwords_file_unsafe`: the passwords file is missing, isn't a regular file, can't be read, isn't UTF-8 text, belongs to another user, can be read or changed by other users, lies outside the user's folder (Windows only), is larger than 128 KB, holds more than 100 passwords, or (for `passwords add`) already holds 100. The message names the file and the reason, never a password.
+- `passwords_file_unsafe`: the passwords file is missing, isn't a regular file, can't be read, isn't UTF-8 text, belongs to another user, can be read or changed by other users, lies outside the user's folder (Windows only), is larger than 128 KB, holds more than 100 passwords, has a line holding a NUL character (the message gives the line's number), or (for `passwords add`) already holds 100. The message names the file and the reason, never a password.
 - `input_missing`: an input doesn't exist or can't be read.
 - `input_not_file`: an input isn't a regular file: a folder, a pipe or a device such as `/dev/stdin`. pdfintake never opens one, because reading it would make the run wait.
 - `unsupported_input`: an input isn't a PDF or an image pdfintake can read.

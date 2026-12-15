@@ -9,7 +9,9 @@ carries on.
 The file.
   * One password per line, UTF-8 (a leading byte-order mark is ignored). Only the line break is
     removed: spaces at either end are part of the password. Empty lines are skipped, and a password
-    listed twice is tried once.
+    listed twice is tried once. A line holding a NUL character is refused with the file (reason
+    ``nul``, naming the line's number): no PDF password can hold one, and a list with one in it is
+    most likely not a passwords file at all, so no password in it is tried.
   * At most ``MAX_ENTRIES`` (100) different passwords (a repeated line counts once, in ``candidates``
     and ``add`` alike) and ``MAX_BYTES`` bytes; a larger file is refused.
   * POSIX: it must be a regular file owned by the user running pdfintake, with no access for group
@@ -63,6 +65,7 @@ _REASONS = {
     "too_many": f"it holds more than {MAX_ENTRIES} passwords, the most pdfintake tries",
     "full": f"it already holds {MAX_ENTRIES} passwords, the most pdfintake tries",
     "not_utf8": "it isn't UTF-8 text",
+    "nul": "line {line} holds a NUL character, which no password can contain",
 }
 
 
@@ -129,9 +132,11 @@ def default_path() -> Path:
 
 # --------------------------------------------------------------------------------- reading
 
-def _unsafe(path: Path, reason: str) -> UsageError:
-    return UsageError(UNSAFE, f"pdfintake won't use the passwords file {path}: {_REASONS[reason]}.",
-                      path=str(path), reason=reason)
+def _unsafe(path: Path, reason: str, **detail: int) -> UsageError:
+    """The refusal, naming the file and the reason. ``detail`` holds only numbers (a line's number,
+    never its text), which fill the reason's wording and go into the error's detail."""
+    return UsageError(UNSAFE, f"pdfintake won't use the passwords file {path}: {_REASONS[reason].format(**detail)}.",
+                      path=str(path), reason=reason, **detail)
 
 
 def _is_windows() -> bool:
@@ -202,6 +207,14 @@ def _read(path: Path, *, private: bool) -> tuple[list[str], bool]:
         del raw
         raise _unsafe(path, "not_utf8")
     entries = [line[:-1] if line.endswith("\r") else line for line in text.split("\n")]
+    nul = next((n for n, e in enumerate(entries, 1) if "\x00" in e), None)
+    if nul is not None:
+        # pikepdf can't take a password with a NUL in it (a ValueError, not a wrong password), so a
+        # run would stop at that line. Refused here like a file that isn't UTF-8, with only the
+        # line's number; the lines are dropped first, so no frame of the traceback holds one.
+        entries.clear()
+        del text, raw
+        raise _unsafe(path, "nul", line=nul)
     return [e for e in entries if e], (not raw or raw.endswith(b"\n"))
 
 
@@ -265,7 +278,7 @@ def check(path: Path | None) -> str | None:
     The same open, ``fstat`` (regular file, owner and mode, or the profile folder on Windows), size,
     UTF-8 and entry-count checks as ``candidates``, through the same code. The answer is one of the
     reason codes ``passwords_file_unsafe`` carries (``missing``, ``not_a_file``, ``unreadable``,
-    ``mode``, ``owner``, ``outside_profile``, ``too_large``, ``too_many``, ``not_utf8``). No password
+    ``mode``, ``owner``, ``outside_profile``, ``too_large``, ``too_many``, ``not_utf8``, ``nul``). No password
     is returned or kept: what was read is dropped before this returns, so ``doctor`` can judge the
     file without ever holding a password (decided 2026-11-06). ``None`` as ``path`` checks
     ``default_path()``, and gives None when that file doesn't exist, as ``candidates(None)`` then
@@ -292,8 +305,11 @@ def open_with(pdf: Path, candidates: Iterable[str]) -> pikepdf.Pdf | None:
     A file that needs no password to open (not encrypted, or an edit lock only) opens on the first
     try, before any saved password is used: an edit-locked file refuses a wrong password, so trying
     the saved ones first would skip it. Then each candidate is tried in order. Which one worked is
-    never recorded or returned. Only a wrong password moves on to the next; any other error (no
-    such file, a damaged file) is raised, and its message never holds a password. The caller closes
+    never recorded or returned. A wrong password moves on to the next, and so does one that can't
+    be a password (empty, or holding a NUL character, which pikepdf refuses with a ValueError):
+    ``candidates`` refuses a file with such a line, but any iterable may come here, and one bad
+    entry must never stop the rest being tried. Any other error (no such file, a damaged file) is
+    raised, and its message never holds a password. The caller closes
     the returned ``Pdf`` (see the module docstring about ``pdf.encryption``).
     """
     import pikepdf
@@ -306,7 +322,7 @@ def open_with(pdf: Path, candidates: Iterable[str]) -> pikepdf.Pdf | None:
             if not isinstance(password, str):
                 error = TypeError("each saved password must be a str")
                 break
-            if not password:
+            if not password or "\x00" in password:
                 continue
             tried.append(password)
             opened, error = _try_open(pikepdf, pdf, password)

@@ -221,7 +221,8 @@ These usage errors (exit 2) have codes of their own, with core's wording in `USA
   - it is larger than 128 KB;
   - it holds more than 100 different passwords, the most pdfintake tries;
   - it already holds 100, so `passwords add` can't append another;
-  - it isn't UTF-8 text.
+  - it isn't UTF-8 text;
+  - a line holds a NUL character, which no password can contain (the message gives the line's number, never its text).
 
   `passwords.py` words each reason; `USAGE_MESSAGES` holds core's fallback wording for the code, true whatever the reason.
 - `input_missing`: an input doesn't exist or can't be read. That input gets its own record with exit 2, and the rest of the batch carries on.

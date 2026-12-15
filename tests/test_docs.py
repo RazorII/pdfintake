@@ -563,6 +563,7 @@ PASSWORD_REASON_WORDS = {
     "too_many": ("more than 100",),
     "full": ("already holds 100",),
     "not_utf8": ("UTF-8",),
+    "nul": ("NUL character",),
 }
 
 

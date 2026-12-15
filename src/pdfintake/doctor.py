@@ -47,6 +47,8 @@ _PASSWORDS_PROBLEMS = {
                 "password-protected file will fail with exit 2 until some are removed.",
     "unreadable": "The saved passwords file can't be read, so every password-protected file will fail with exit 2 "
                   "until it can (chmod 600 on macOS and Linux).",
+    "nul": "A line of the saved passwords file holds a NUL character, which no password can contain, so every "
+           "password-protected file will fail with exit 2 until that line is removed; run one to see its number.",
 }
 NETWORK_TIMEOUT_S = 15.0
 VISION_REVISION = 3

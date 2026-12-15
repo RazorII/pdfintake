@@ -786,6 +786,26 @@ def test_an_unsafe_passwords_file_fails_only_the_files_that_need_it(env: Env, tm
     assert PASSWORD not in json.dumps(record.to_json(recs[0]))
 
 
+def test_a_nul_line_in_the_passwords_file_is_named_by_its_number(env: Env, tmp_path: Path, untouched):
+    # pikepdf can't take a password holding a NUL, so the file is refused when it's read (exit 2, the
+    # line's number in the message), never a ValueError part-way down the list.
+    from fixtures import refusal_shells as shells
+
+    locked = tmp_path / "Locked.pdf"
+    locked.write_bytes(shells.encrypt(build.pdf_bytes([build.PageSpec(images=(build.ImageSpec(page_image()),))]),
+                                      user=PASSWORD))
+    pw = tmp_path / "saved-passwords"
+    pw.write_bytes(b"Invented-Decoy-1\nInvented\x00Decoy-2\n" + PASSWORD.encode() + b"\n")
+    os.chmod(pw, 0o600)
+    untouched(locked, pw)
+    recs = flow.run([locked], flow.RunOptions(passwords_file=pw))
+    assert [r.exit for r in recs] == [2]
+    detail = recs[0].steps[-1]["detail"]
+    assert detail["code"] == "passwords_file_unsafe" and "line 2 holds a NUL character" in detail["message"]
+    text = json.dumps(record.to_json(recs[0]))
+    assert PASSWORD not in text and "Decoy" not in text
+
+
 def test_an_xfa_form_is_refused(env: Env, tmp_path: Path, untouched):
     from fixtures import refusal_shells as shells
 
@@ -1910,7 +1930,7 @@ def test_apply_lang_keeps_an_output_saved_over_during_its_write(env: Env, tmp_pa
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
-@pytest.mark.parametrize("case", ["not_utf8", "too_many"])
+@pytest.mark.parametrize("case", ["not_utf8", "too_many", "nul"])
 def test_a_refused_passwords_file_leaves_no_password_in_the_batch(tmp_path: Path, case: str):
     """The error a batch keeps for every file holds none of the file's lines (DESIGN §12.1, decided 2026-11-06)."""
     import gc
@@ -1918,7 +1938,8 @@ def test_a_refused_passwords_file_leaves_no_password_in_the_batch(tmp_path: Path
     secret = "Invented-Batch-Secret-" + os.urandom(4).hex()
     digest = hashlib.sha256(secret.encode()).hexdigest()
     lines = [secret] + ([f"Invented-{i:03d}" for i in range(120)] if case == "too_many" else [])
-    data = "\n".join(lines).encode() + b"\n" + (b"\xff\xfe made up\n" if case == "not_utf8" else b"")
+    tail = {"not_utf8": b"\xff\xfe made up\n", "nul": b"made\x00up\n"}.get(case, b"")
+    data = "\n".join(lines).encode() + b"\n" + tail
     del secret, lines
     pw = tmp_path / "pw"
     pw.write_bytes(data)

@@ -186,6 +186,17 @@ It identifies a glyph from, in order: the font's own data; a font of the same fa
 
 It covers embedded TrueType and CFF fonts drawn as Type0 (Identity) fonts, and simple CFF and symbolic TrueType fonts. Fonts that aren't embedded, Type3 fonts, Type1 programs and simple TrueType fonts with an encoding are left as they are, as is a map that's complete but wrong. OCR evidence covers any language pack's script whose glyphs are stored in reading order (Latin and Thai today); a glyph that draws several letters (a ligature) is mapped only from font data.
 
+## Benchmarks
+
+![pdfintake benchmarks across releases](docs/benchmarks/history.svg)
+
+| 0.5.6 on a MacBook Pro with Apple M5 Pro | Character accuracy | Digit accuracy | Seconds per page | Size per page |
+|---|---|---|---|---|
+| Standard | 95.63% | 97.16% | 9.2 s | 1019 KB |
+| Thorough mode | 95.24% | 96.09% | 21.8 s | 1019 KB |
+
+Every release from 0.1.0 on reads the same 261 test pages in ten languages, installed the way you'd install it. Per-language numbers, the data and how to rerun them: [docs/benchmarks.md](docs/benchmarks.md).
+
 ## What it doesn't do (yet)
 
 - Hold 16-bit colour images with transparency, 16-bit colour TIFF, or 12-bit and lossless JPEG exactly. Those fail with a clear message rather than lose data.

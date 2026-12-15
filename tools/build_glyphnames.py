@@ -25,8 +25,9 @@ another (DESIGN §15.2, decided 2026-12-09):
   private-use character) never goes in, and open-paleo's accents and skipped logos count as values
   that dissent;
 - a name no paper settled, whose sources disagree only on how to write one sign, goes in when every
-  value they give maps to the same character in Unicode's confusables data (UTS #39) and that
-  character is one a source itself gives: ``∼`` against ``~`` is ``~``. It never touches a name in
+  value they give maps to the same character in Unicode's confusables data (UTS #39) and at least
+  two sources give that exact character: ``∼`` against ``~``, ``~``, ``~`` is ``~``. Confusables pairs
+  look-alikes, not signs that mean the same (``′`` with ``'``), so the two-source rule still holds. It never touches a name in
   ``PROVEN`` or ``DECIDED``, and a dispute between different signs stays out;
 - every name in ``PROVEN`` or ``DECIDED`` must come out with its value, or nothing is written.
 
@@ -348,13 +349,14 @@ def _settled(by_source: dict[str, set[str]], value: str) -> dict[str, str] | Non
     return {s: " / ".join(sorted(v)) for s, v in sorted(by_source.items()) if s not in agree}
 
 
-def _same_sign(values: set[str], exact: set[str], confusable: dict[str, str]) -> str | None:
-    """The one character every value maps to in the confusables data, when a source gives it itself."""
+def _same_sign(values: set[str], by_source: dict[str, set[str]], confusable: dict[str, str]) -> str | None:
+    """The one character every value maps to in the confusables data, when two sources give it exactly."""
     targets = {confusable.get(v, v) if len(v) == 1 else v for v in values}
     if len(targets) != 1:
         return None
     target = next(iter(targets))
-    return target if len(target) == 1 and target in exact else None
+    givers = [s for s, v in by_source.items() if v == {target}]
+    return target if len(target) == 1 and len(givers) >= 2 else None
 
 
 def combine(votes: Votes, settled: dict[tuple[str, str], str] | None = None,
@@ -382,7 +384,7 @@ def combine(votes: Votes, settled: dict[tuple[str, str], str] | None = None,
         exact = {next(iter(v)) for v in by_source.values()}
         values = {unicodedata.normalize("NFKC", v) if not v.startswith("<") else v for v in exact}
         if len(values) > 1:
-            sign = None if proof is not None or confusable is None else _same_sign(values, exact, confusable)
+            sign = None if proof is not None or confusable is None else _same_sign(values, by_source, confusable)
             if sign is not None and _showable(sign):
                 table[group][name] = sign
                 same_sign[key] = {"text": sign, "values": {s: next(iter(v)) for s, v in sorted(by_source.items())}}
@@ -430,7 +432,7 @@ def build(root: Path) -> tuple[dict, dict[str, list[str]], dict[str, dict], dict
         "rule": "A name is here only when at least two sources give it the same character, compared in NFKC, "
                 "and no source gives it another, unless a real paper settled a dispute between the sources' "
                 "own values, or every value they give is the same sign in Unicode's confusables data and "
-                "a source gives that character itself; H and afii names are compared across their font family, C names per Adv font. "
+                "two sources give that exact character; H and afii names are compared across their font family, C names per Adv font. "
                 "The exact character is kept when every source gives the same one.",
         "sources": [{"id": s["id"], "licence": s["licence"], "repo": s["repo"], "commit": s["commit"],
                      "files": [{"path": p, "sha256": h} for p, _u, h in s["files"]],

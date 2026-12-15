@@ -157,9 +157,13 @@ SIGNS = {"Q": "P", "U": "P", "S": "PP", "T": "R"}
 
 
 @pytest.mark.parametrize("votes, settled, kept, reason", [
-    # sources disagree only on how to write one sign, and a source gives the target: written as the target
+    # sources disagree only on how to write one sign, and two sources give the target: written as the target
     ({"a": {"Q"}, "b": {"P"}, "c": {"P"}}, None, "P", None),
-    ({"a": {"Q"}, "b": {"P"}}, None, "P", None),
+    ({"a": {"Q"}, "b": {"U"}, "c": {"P"}, "d": {"P"}}, None, "P", None),
+    # every value is one sign, but only one source gives the target: stays out (look-alikes aren't proof)
+    ({"a": {"Q"}, "b": {"P"}}, None, None, "sources disagree"),
+    ({"a": {"Q"}, "b": {"Q"}, "c": {"P"}}, None, None, "sources disagree"),
+    ({"a": {"Q"}, "b": {"U"}, "c": {"P"}}, None, None, "sources disagree"),
     # the target is one no source gives: stays out
     ({"a": {"Q"}, "b": {"U"}, "c": {"U"}}, None, None, "sources disagree"),
     # different signs: stays out
@@ -167,7 +171,7 @@ SIGNS = {"Q": "P", "U": "P", "S": "PP", "T": "R"}
     ({"a": {"P"}, "b": {"Q"}, "c": {"R"}}, None, None, "sources disagree"),
     ({"a": {"T"}, "b": {"Q"}}, None, None, "sources disagree"),
     # a target of two characters: stays out
-    ({"a": {"S"}, "b": {"PP"}}, None, None, "sources disagree"),
+    ({"a": {"S"}, "b": {"PP"}, "c": {"PP"}}, None, None, "sources disagree"),
     # a source that contradicts itself is refused before this step
     ({"a": {"Q", "R"}, "b": {"P"}}, None, None, "a source contradicts itself"),
     # a paper's value wins over the same-sign target, and a failed settlement isn't rescued by it

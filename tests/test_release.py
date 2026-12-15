@@ -776,6 +776,8 @@ class FakeRelease:
         shutil.copy(SCRIPTS / "dev-install.sh", self.root / "scripts/dev-install.sh")   # the real rebuild
         shutil.copy(CANARY_ENV, self.root / "tools/canary-env.txt")
         (self.root / "tools/pin_wheel.py").write_text(FAKE_PIN_WHEEL, encoding="utf-8")
+        shutil.copy(SCRIPTS / "bench_history.py", self.root / "scripts/bench_history.py")
+        self.write_bench_history([{"version": self.VERSION, "date": "2026-01-02", "no_run": "made-up reason"}])
         self.write_pins()
         _shell(self.root / "scripts/vision-local.sh", 'echo "vision-local" >> "$FAKE_LOG"\nexit "${FAKE_VISION_RC:-0}"\n')
         _shell(self.root / "scripts/thorough-local.sh",
@@ -804,6 +806,20 @@ class FakeRelease:
                  "reviewers": [{"type": "User", "reviewer": {"login": "RazorII"}}]}]},
         }
         self.state["ci_assets"] = self.correct_assets()
+
+    def write_bench_history(self, entries: list[dict[str, Any]], *, render: bool = True) -> None:
+        """docs/benchmarks/history.json with ``entries``, and the page and chart drawn from it."""
+        bench = self.root / "docs/benchmarks"
+        bench.mkdir(parents=True, exist_ok=True)
+        (bench / "history.json").write_text(json.dumps({"schema": 1, "tool": "pdfintake", "entries": entries}),
+                                            encoding="utf-8")
+        page = self.root / "docs/benchmarks.md"
+        if not page.exists():
+            page.write_text("# Benchmarks\n\n<!-- bench-history:start -->\n<!-- bench-history:end -->\n",
+                            encoding="utf-8")
+        if render:
+            subprocess.run([sys.executable, "scripts/bench_history.py", "render"], cwd=self.root, check=True,
+                           capture_output=True)
 
     def code(self, *, salt: str = "") -> tuple[str, str, int]:
         """The pdfintake wheel the fake pin_wheel.py builds: name, sha256, bytes."""
@@ -1037,6 +1053,24 @@ def test_release_refuses_to_tag_when_the_vision_gate_fails(rel: FakeRelease):
     proc = rel.run(FAKE_VISION_RC="1")
     assert proc.returncode != 0 and not rel.tagged()
     assert not any(c.startswith("gh ") for c in rel.calls())
+
+
+@posix
+def test_release_refuses_to_tag_without_a_benchmark_entry_for_the_version(rel: FakeRelease):
+    rel.write_bench_history([{"version": "0.1.0", "date": "2026-01-02", "no_run": "made-up reason"}])
+    proc = rel.run()
+    assert proc.returncode != 0 and "0.2.0" in proc.stderr
+    assert not rel.tagged() and "vision-local" not in rel.calls()
+    assert not any(c.startswith("gh ") for c in rel.calls())
+
+
+@posix
+def test_release_refuses_to_tag_when_the_benchmark_page_is_stale(rel: FakeRelease):
+    rel.write_bench_history([{"version": "0.1.0", "date": "2026-01-02", "no_run": "made-up reason"},
+                             {"version": "0.2.0", "date": "2026-01-03", "no_run": "made-up reason"}], render=False)
+    proc = rel.run()
+    assert proc.returncode != 0
+    assert not rel.tagged() and "vision-local" not in rel.calls()
 
 
 @posix

@@ -74,6 +74,11 @@ publisher="RazorII"
 names="$( { git log --format='%an%n%cn'; git config user.name; } | sort -u)"
 [ "$names" = "$publisher" ] || { echo "commits and the tag must be by $publisher (git config user.name $publisher); found: $(echo $names)" >&2; exit 1; }
 
+# The benchmark history: this version has an entry (a run, or no_run with the reason) and the chart
+# and table in docs/benchmarks.md are drawn from history.json as it stands.
+"$py" scripts/bench_history.py check --version "$v" || exit 1
+"$py" scripts/bench_history.py render --check || exit 1
+
 cat > "$work/helper.py" <<'PY'
 """release.sh's helper: what the index pins, and whether GitHub holds exactly that."""
 import hashlib

@@ -91,13 +91,14 @@ Each pack's `corpus.json` names the Wikipedia article revisions (CC-BY-SA-4.0) a
 
 ## Data derived from elsewhere
 
-- `src/pdfintake/pdf/glyphnames.json` says what the private glyph names of math symbol fonts draw (`H11005` in MathematicalPi is `=`, `afii9825` in MathPack is `α`, `C20` in AdvP4C4E74 is `≤`). `tools/build_glyphnames.py` builds it from four open tables, keeping a name only where at least two of them agree and none disagrees (DESIGN §15.2). Each source is pinned to a commit and every file to its SHA-256, and the table carries each source's licence notice:
+- `src/pdfintake/pdf/glyphnames.json` says what the private glyph names of math symbol fonts draw (`H11005` in MathematicalPi is `=`, `afii9825` in MathPack is `α`, `C20` in AdvP4C4E74 is `≤`). `tools/build_glyphnames.py` builds it from five open tables, keeping a name only where at least two of them agree and none disagrees, or where a real paper settled a dispute between values two of them give (DESIGN §15.2). Each source is pinned to a commit and every file to its SHA-256, and the table carries each source's licence notice:
   - [docling-parse](https://github.com/docling-project/docling-parse) at `843d4ee7213d5504e1cf62ae0131471bb44b066d`, MIT: `docling_parse/pdf_resources/glyphs/custom/MathematicalPi/MathematicalPi.dat`. Its licence's copyright line was never filled in ("Copyright (c) [year] [fullname]").
   - [pdf2svg](https://github.com/ContentMine/pdf2svg) at `30f0bf8a0c39bfa65e30c2eb3ed4f96b9fdd744d`, Apache-2.0, Copyright (C) 2012 pm286: the codepoint files `defacto/mathpi1.xml` to `mathpi6.xml` and ten files in `misc/` (MathPack and the Adv fonts).
   - [evidence-mcp](https://github.com/forever-healthy/evidence-mcp) at `b68b4c9c578a352046c9622354494419e90fc04e`, MIT, Copyright (c) 2026 Forever Healthy Foundation: `src/glyph-names.ts`.
   - [open-paleo corpus](https://github.com/open-paleo/corpus) at `a730a7e1e5e46418a8eb398291f7c3736657bf68`, MIT, Copyright (c) 2026 Open Paleo contributors: `src/corpus/repair/symbols.py`.
+  - [documents.js](https://github.com/ExaDev/documents.js) at `5035258dfcf015268ef3f52ff333229ea51cd32d`, MIT, Copyright (c) 2026 Joseph Mearman: `packages/pdf-codec/src/verified-glyph-tables-advent.ts` (the Adv fonts, each glyph read off its outline).
 
-  No code is taken from any of them, and nothing from them runs: the builder reads the Python file with `ast` and the TypeScript one with regular expressions.
+  No code is taken from any of them, and nothing from them runs: the builder reads the Python file with `ast` and the TypeScript ones with regular expressions.
 
 ## Thorough mode
 

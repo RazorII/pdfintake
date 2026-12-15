@@ -243,12 +243,12 @@ def test_the_program_s_own_names_decide(tmp_path: Path):
     assert res.codes.get("program", 0) >= 20 and not a.open_codes()
 
 
-PI_NAMES = {"=": "H11005", "<": "H11021", "\u03b1": "H9251", "\u2212": "H11002"}   # H11002 is disputed
+PI_NAMES = {"=": "H11005", "<": "H11021", "\u03b1": "H9251", "~": "H11011"}   # H11011 is disputed
 
 
 def _pi_pdf(tmp_path: Path, base: str) -> Path:
-    prog = G.shape_font("ab=<\u03b1\u2212 ", cmap=False, names=True, glyph_names=PI_NAMES)
-    lines = ["a=b", "b<a", "\u03b1\u2212a"]
+    prog = G.shape_font("ab=<\u03b1~ ", cmap=False, names=True, glyph_names=PI_NAMES)
+    lines = ["a=b", "b<a", "\u03b1~a"]
     return G.garbled_pdf(tmp_path / "in.pdf", [G.Page(G.lines_of(lines))], [G.FontSpec(prog, base=base)])
 
 

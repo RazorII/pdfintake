@@ -32,10 +32,19 @@ def _doc() -> dict[str, Any]:
     return json.loads(TABLE.read_text(encoding="utf-8"))
 
 
-def test_the_table_holds_what_ocr_proved_on_real_papers():
+def test_the_table_holds_what_real_papers_proved_or_settled():
     b, doc = _builder(), _doc()
-    for (group, name), text in b.PROVEN.items():
+    for (group, name), text in {**b.DECIDED, **b.PROVEN}.items():
         assert doc["groups"][group]["names"][name] == text, (group, name)
+
+
+def test_a_settled_name_is_one_the_sources_dispute_and_two_of_them_give():
+    """DECIDED only chooses between the sources' own values; it never adds a name the sources agree on
+    or one they don't give."""
+    b = _builder()
+    assert not set(b.DECIDED) & set(b.PROVEN)
+    for (group, name), text in b.DECIDED.items():
+        assert re.fullmatch(b.GROUPS[group][1], name) and fontprog.usable_text(text), (group, name)
 
 
 def test_every_entry_is_a_name_of_its_group_and_a_character_a_page_shows():
@@ -72,7 +81,9 @@ def test_every_source_is_pinned_licensed_and_credited():
     ("AdvP4C4E59", "C20", None),                     # an accent there, and its sources disagree on which
     ("AdvP4C4E46", "C20", None),                     # a font the table doesn't name: C numbers don't carry over
     ("ExampleSerif-Regular", "H11005", None),
-    ("MathematicalPi-One", "H11002", None),          # disputed: figure dash, hyphen or minus
+    ("MathematicalPi-One", "H11002", "\u2212"),      # disputed (figure dash, hyphen, minus), settled by its outline
+    ("AdvP4C4E74", "C0", "\u2212"),                  # disputed (hyphen, en dash, minus), settled by its outline
+    ("MathematicalPi-One", "H11011", None),          # disputed (tilde or tilde operator), nothing settles it
     ("MathematicalPi-One", "C20", None),
     ("MathematicalPi-One", None, None),
 ])
@@ -93,8 +104,29 @@ def test_a_font_finds_only_its_own_part(base: str, name: str | None, text: str |
 ])
 def test_a_name_goes_in_only_when_two_sources_agree_and_none_disagrees(votes: dict[str, set[str]], kept: str | None,
                                                                       reason: str | None):
-    table, left = _builder().combine({("G", "N1"): votes})
+    table, left, overruled = _builder().combine({("G", "N1"): votes})
     assert table.get("G", {}).get("N1") == kept
+    assert left == ({} if reason is None else {reason: ["G N1"]})
+    assert overruled == {}
+
+
+@pytest.mark.parametrize("votes, settled, kept, overruled, reason", [
+    # a paper settles a dispute for a value two sources give; the others are reported as overruled
+    ({"a": {"−"}, "b": {"-"}, "c": {"−"}}, "−", "−", {"b": "-"}, None),
+    ({"a": {"−"}, "b": {"-"}, "c": {"−"}, "d": {"‒"}}, "−", "−", {"b": "-", "d": "‒"}, None),
+    ({"a": {"\U0001d6c2"}, "b": {"β"}, "c": {"α"}}, "α", "α", {"b": "β"}, None),   # compared in NFKC
+    # only one source gives the settled value: the dispute stands
+    ({"a": {"−"}, "b": {"-"}, "c": {"-"}}, "−", None, None, "sources disagree"),
+    # no source gives it: never added
+    ({"a": {"~"}, "b": {"∼"}}, "≈", None, None, "sources disagree"),
+    # a source that contradicts itself doesn't count towards the two
+    ({"a": {"−", "-"}, "b": {"−"}, "c": {"-"}}, "−", None, None, "a source contradicts itself"),
+])
+def test_a_disputed_name_goes_in_only_when_a_paper_settled_it_and_two_sources_give_it(
+        votes: dict[str, set[str]], settled: str, kept: str | None, overruled: dict | None, reason: str | None):
+    table, left, done = _builder().combine({("G", "N1"): votes}, {("G", "N1"): settled})
+    assert table.get("G", {}).get("N1") == kept
+    assert done == ({} if overruled is None else {"G N1": {"text": settled, "overruled": overruled}})
     assert left == ({} if reason is None else {reason: ["G N1"]})
 
 
@@ -104,5 +136,5 @@ def test_the_table_is_what_the_builder_makes_from_its_pinned_sources():
     folder = os.environ.get("PDFINTAKE_GLYPH_SOURCES")
     if not folder:
         pytest.skip("PDFINTAKE_GLYPH_SOURCES isn't set (a folder of the pinned sources)")
-    doc, _left = _builder().build(Path(folder))
+    doc, _left, _overruled = _builder().build(Path(folder))
     assert json.dumps(doc, ensure_ascii=False, indent=1) + "\n" == TABLE.read_text(encoding="utf-8")

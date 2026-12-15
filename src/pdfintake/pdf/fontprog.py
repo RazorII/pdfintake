@@ -140,8 +140,8 @@ def _glyph_table() -> dict[str, Mapping[str, str]]:
 
 def table_text(base: str, name: str | None) -> str | None:
     """What a math symbol font's private glyph name draws (``H11005`` in MathematicalPi-One is ``=``),
-    from the table ``tools/build_glyphnames.py`` builds out of four open sources, keeping a name only
-    where two of them agree and none disagrees (DESIGN §15.2). None unless ``base`` is a font the
+    from the table ``tools/build_glyphnames.py`` builds out of five open sources, keeping a name only
+    where two of them agree and none disagrees, or a real paper settled the dispute (DESIGN §15.2). None unless ``base`` is a font the
     table covers and ``name`` is in its part of it: Advent's ``C`` numbers mean different glyphs in
     different fonts, so nothing carries over to a font the table doesn't name."""
     if not name:

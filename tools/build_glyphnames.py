@@ -4,9 +4,14 @@ Symbol fonts from the 1990s and 2000s name their glyphs with a private numbering
 Adobe's MathematicalPi, ``afii9825`` in MathPack, ``C2`` in Advent's ``Adv`` fonts) that the Adobe
 Glyph List doesn't know, so a PDF that has no ``/ToUnicode`` for them reads as garbage. No vendor
 table exists (Adobe's own Miguel Sousa, 2012: "I don't think there's an official correspondence
-table"). Four open tables do, each made by reading glyphs off pages. This script takes a name only
-where at least two of them give it the same character and none gives another (DESIGN §15.2, decided
-2026-12-09):
+table"). Five open tables do, each made by reading glyphs off pages or off the fonts' own outlines.
+This script takes a name only where at least two of them give it the same character and none gives
+another (DESIGN §15.2, decided 2026-12-09):
+
+- a name the sources dispute goes in only when a real paper settled it (``PROVEN``: read by OCR in
+  its sentence; ``DECIDED``: its outline read in the paper's embedded font, against a glyph of the
+  same font the table already holds), and then only with a character at least two sources give;
+  every other value a source gives is reported as overruled;
 
 - every value is compared in NFKC, which folds docling-parse's bold mathematical Greek to plain Greek;
   the table holds the exact character when every source gives the same one (″ stays ″), and the NFKC
@@ -19,8 +24,7 @@ where at least two of them give it the same character and none gives another (DE
 - a value that isn't a character a page could show (a lone combining mark, a control, a format or
   private-use character) never goes in, and open-paleo's accents and skipped logos count as values
   that dissent;
-- every name OCR proved on real papers (``PROVEN``) must come out with its proven value, or nothing
-  is written.
+- every name in ``PROVEN`` or ``DECIDED`` must come out with its value, or nothing is written.
 
 usage: build_glyphnames.py --sources DIR [--fetch] [--out FILE] [--report FILE] [--check]
   --fetch    download the pinned files into DIR first (the only step that uses the network)
@@ -48,6 +52,7 @@ DOCLING = "843d4ee7213d5504e1cf62ae0131471bb44b066d"
 PDF2SVG = "30f0bf8a0c39bfa65e30c2eb3ed4f96b9fdd744d"
 EVIDENCE_MCP = "b68b4c9c578a352046c9622354494419e90fc04e"
 OPEN_PALEO = "a730a7e1e5e46418a8eb398291f7c3736657bf68"
+DOCUMENTS_JS = "5035258dfcf015268ef3f52ff333229ea51cd32d"
 P2S = f"{RAW}/ContentMine/pdf2svg/{PDF2SVG}/src/main/resources/org/xmlcml/pdf2svg/codepoints"
 
 SOURCES = [
@@ -90,6 +95,13 @@ SOURCES = [
           "ec3328e4afd670e9fc85efe7314e7f0f20013a0b5883243a669df12914756312"),
          ("LICENSE", f"{RAW}/open-paleo/corpus/{OPEN_PALEO}/LICENSE",
           "ab363adbd1ab2d79bfbcbbafa6e189eb86b3e38af92b265172948a5a13bb69ee")]},
+    {"id": "documents.js", "licence": "MIT", "repo": "https://github.com/ExaDev/documents.js",
+     "commit": DOCUMENTS_JS, "files": [
+         ("packages/pdf-codec/src/verified-glyph-tables-advent.ts",
+          f"{RAW}/ExaDev/documents.js/{DOCUMENTS_JS}/packages/pdf-codec/src/verified-glyph-tables-advent.ts",
+          "e397509b0441bf325ef32c5fbc29dca4616a53f5b9a1327afe14d0c12d073958"),
+         ("LICENSE", f"{RAW}/ExaDev/documents.js/{DOCUMENTS_JS}/LICENSE",
+          "cf7829eff583e4a1d96ea6621f9ae62fdf60d653e0d36e99b18758fcae26ab00")]},
 ]
 
 # pdf2svg has no LICENSE file; each codepoint file carries this header (its author's address left out)
@@ -128,6 +140,16 @@ PROVEN = {("MathematicalPi", "H11005"): "=", ("MathematicalPi", "H11021"): "<",
           ("MathematicalPi", "H11022"): ">", ("AdvP4C4E74", "C2"): "×", ("AdvP4C4E74", "C14"): "°",
           ("AdvP4C4E74", "C15"): "•", ("AdvP4C4E74", "C20"): "≤", ("AdvP4C4E74", "C21"): "≥",
           ("AdvPSSym", "C176"): "°"}
+
+# Disputed names settled by the glyph's outline in a real paper's embedded font program, read against
+# a glyph of the same program the table already holds (2026-12-15). The value must still be one at
+# least two sources give; the outline only chooses between the sources' values.
+DECIDED = {
+    # the bar is the crossbar of the same font's H11001 (+): same extent, same axis, same advance
+    ("MathematicalPi", "H11002"): "−",
+    # the bar sits on the axis of the same font's C2 (×), with its advance
+    ("AdvP4C4E74", "C0"): "−",
+}
 
 Votes = dict[tuple[str, str], dict[str, set[str]]]   # (group, name) -> source -> values
 
@@ -249,6 +271,14 @@ def from_open_paleo(root: Path, votes: Votes) -> None:
             add(strs(a[0]), a[1].value, a[2].id, a[3].value)
 
 
+def from_documents_js(root: Path, votes: Votes) -> None:
+    src = SOURCES[4]
+    text = read(root, src, src["files"][0][0])
+    for family, body in re.findall(r'family:\s*"(\w+)",\s*glyphs:\s*\{([^}]*)\}', text):
+        for name, value in re.findall(r'(\w+):\s*"((?:[^"\\]|\\.)*)"', body):
+            _vote(votes, FONT_GROUP.get(family), name, "documents.js", _text(json.loads(f'"{value}"')))
+
+
 def _showable(text: str) -> bool:
     if not text or text.startswith("<") and text.endswith(">") and len(text) > 2:
         return False
@@ -257,12 +287,31 @@ def _showable(text: str) -> bool:
     return all(unicodedata.category(ch) not in ("Cc", "Cf", "Co", "Cs", "Cn") and ch != "�" for ch in text)
 
 
-def combine(votes: Votes) -> tuple[dict[str, dict[str, str]], dict[str, list[str]]]:
-    """(group -> name -> text, reason -> sorted 'group name' keys left out)."""
+def _settled(by_source: dict[str, set[str]], value: str) -> dict[str, str] | None:
+    """The values ``value`` overrules, by source, when at least two sources give it; else None."""
+    norm = unicodedata.normalize("NFKC", value)
+    agree = [s for s, v in by_source.items() if len(v) == 1 and unicodedata.normalize("NFKC", next(iter(v))) == norm]
+    if len(agree) < 2:
+        return None
+    return {s: " / ".join(sorted(v)) for s, v in sorted(by_source.items()) if s not in agree}
+
+
+def combine(votes: Votes, settled: dict[tuple[str, str], str] | None = None
+            ) -> tuple[dict[str, dict[str, str]], dict[str, list[str]], dict[str, dict]]:
+    """(group -> name -> text, reason -> sorted 'group name' keys left out,
+    'group name' -> {"text", "overruled": source -> value} for disputed names a real paper settled)."""
     table: dict[str, dict[str, str]] = defaultdict(dict)
     left: dict[str, list[str]] = defaultdict(list)
+    overruled: dict[str, dict] = {}
     for (group, name), by_source in sorted(votes.items()):
         key = f"{group} {name}"
+        proof = (settled or {}).get((group, name))
+        if proof is not None:
+            others = _settled(by_source, proof)
+            if others and _showable(proof):
+                table[group][name] = proof
+                overruled[key] = {"text": proof, "overruled": others}
+                continue
         if any(len(v) > 1 for v in by_source.values()):
             left["a source contradicts itself"].append(key)
             continue
@@ -278,7 +327,8 @@ def combine(votes: Votes) -> tuple[dict[str, dict[str, str]], dict[str, list[str
                 table[group][name] = text
             else:
                 left["not a character a page shows"].append(key)
-    return {g: dict(sorted(n.items(), key=lambda kv: _order(kv[0]))) for g, n in sorted(table.items())}, dict(left)
+    return ({g: dict(sorted(n.items(), key=lambda kv: _order(kv[0]))) for g, n in sorted(table.items())},
+            dict(left), overruled)
 
 
 def _order(name: str) -> tuple[str, int]:
@@ -286,12 +336,13 @@ def _order(name: str) -> tuple[str, int]:
     return (m.group(1), int(m.group(2))) if m else (name, 0)
 
 
-def build(root: Path) -> tuple[dict, dict[str, list[str]]]:
+def build(root: Path) -> tuple[dict, dict[str, list[str]], dict[str, dict]]:
     votes: Votes = defaultdict(dict)
     from_docling(root, votes)
     from_pdf2svg(root, votes)
     from_evidence_mcp(root, votes)
     from_open_paleo(root, votes)
+    from_documents_js(root, votes)
     notices = {}
     for src in SOURCES:                                   # every file is read and checked, licences too
         for path, _u, _s in src["files"]:
@@ -299,23 +350,24 @@ def build(root: Path) -> tuple[dict, dict[str, list[str]]]:
             if path == "LICENSE":
                 notices[src["id"]] = text.strip()
     notices["pdf2svg"] = PDF2SVG_NOTICE
-    table, left = combine(votes)
-    wrong = {k: (table.get(k[0], {}).get(k[1]), v) for k, v in PROVEN.items()
-             if k[1] in table.get(k[0], {}) and table[k[0]][k[1]] != v}
+    table, left, overruled = combine(votes, {**DECIDED, **PROVEN})
+    wrong = {k: (table.get(k[0], {}).get(k[1]), v) for k, v in {**DECIDED, **PROVEN}.items()
+             if table.get(k[0], {}).get(k[1]) != v}
     if wrong:
-        sys.exit(f"the table contradicts what OCR proved: {wrong}")
+        sys.exit(f"the table doesn't hold what real papers proved: {wrong}")
     doc = {
         "about": "What the private glyph names of math Pi fonts draw. Generated by tools/build_glyphnames.py "
                  "from the sources below; don't edit it by hand (DESIGN §15.2).",
         "rule": "A name is here only when at least two sources give it the same character, compared in NFKC, "
-                "and no source gives it another; H and afii names are compared across their font family, "
-                "C names per Adv font. The exact character is kept when every source gives the same one.",
+                "and no source gives it another, unless a real paper settled a dispute between the sources' "
+                "own values; H and afii names are compared across their font family, C names per Adv font. "
+                "The exact character is kept when every source gives the same one.",
         "sources": [{"id": s["id"], "licence": s["licence"], "repo": s["repo"], "commit": s["commit"],
                      "files": [{"path": p, "sha256": h} for p, _u, h in s["files"]],
                      "notice": notices[s["id"]]} for s in SOURCES],
         "groups": {g: {"fonts": list(GROUPS[g][0]), "names": names} for g, names in table.items()},
     }
-    return doc, left
+    return doc, left, overruled
 
 
 def main() -> None:
@@ -328,11 +380,12 @@ def main() -> None:
     args = ap.parse_args()
     if args.fetch:
         fetch(args.sources)
-    doc, left = build(args.sources)
+    doc, left, overruled = build(args.sources)
     text = json.dumps(doc, ensure_ascii=False, indent=1) + "\n"
     if args.report:
         args.report.write_text(json.dumps({"kept": sum(len(g["names"]) for g in doc["groups"].values()),
-                                           "left_out": left}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+                                           "settled_by_a_paper": overruled, "left_out": left},
+                                          ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     if args.check:
         same = args.out.exists() and args.out.read_text(encoding="utf-8") == text
         print("glyphnames.json is current" if same else "glyphnames.json differs from a rebuild")

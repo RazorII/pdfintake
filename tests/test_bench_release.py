@@ -250,10 +250,16 @@ class FakeRunner(br.Runner):
     def __init__(self, scratch: Path, version: str, variant: str, help_text: str = NEW_HELP, fail: str = "") -> None:
         super().__init__(scratch, version, variant)
         self.version, self.help_text, self.fail, self.calls = version, help_text, fail, []
+        self.work_was_empty: list[bool | None] = []
+        self.order: list[tuple[str, str]] | None = None
+        self.stop_after: int | None = None
 
     def call(self, cmd, env, timeout=br.RUN_TIMEOUT_S):
         cmd = list(cmd)
         self.calls.append((cmd, dict(env)))
+        if cmd[1:3] == ["tool", "install"]:
+            Path(self.py).parent.mkdir(parents=True, exist_ok=True)
+            Path(self.py).write_text("")
         if cmd[1:3] == ["tool", "install"] or cmd[1:3] == ["pip", "list"]:
             return 0, "[]", "", 0.1
         if cmd[-1] == "--version":
@@ -261,6 +267,14 @@ class FakeRunner(br.Runner):
         if cmd[-1] == "--help":
             return 0, self.help_text, "", 0.1
         out = Path(cmd[cmd.index("-o") + 1])
+        cache = Path(env["PDFINTAKE_CACHE"])
+        self.work_was_empty.append(not any((cache / "work").iterdir()) if (cache / "work").is_dir() else None)
+        if self.order is not None and "never" in cmd:
+            self.order.append((self.version, Path(cmd[5]).stem))
+        if self.stop_after is not None and "never" in cmd:
+            if self.stop_after == 0:
+                raise KeyboardInterrupt
+            self.stop_after -= 1
         if self.fail and self.fail in cmd[5]:
             return 3, "", "made-up failure", 0.5
         out.write_bytes(b"%PDF " + b"x" * 1019)
@@ -301,7 +315,8 @@ def test_a_run_installs_sets_up_then_reads_every_page_alone(tmp_path: Path, no_n
     for cmd, env in measured:
         assert cmd[cmd.index("--fetch") + 1] == "never" and "--no-thorough" in cmd
         assert env["PDFINTAKE_CACHE"] == str(runner.cache) and env["HOME"] == str(runner.home)
-    assert (runner.cache / "work").is_dir() and not any((runner.cache / "work").iterdir())
+    assert runner.work_was_empty[1:] == [True, True, True] and not runner.cache.exists()
+    assert not any(runner.out.rglob("*.pdf"))   # scored, measured, then deleted
     s = result["summary"]
     assert result["dataset"]["id"] == "public-v1" and result["engines"] == {"fake": "1.0"}
     assert s["pages"] == 3 and s["failed"] == 0 and s["sec_per_page"] == pytest.approx(1.5)
@@ -348,6 +363,106 @@ def test_the_installed_version_must_be_the_one_asked_for(tmp_path: Path, no_netw
     runner.root = tmp_path / "scratch" / "v9.8.7" / "standard"
     with pytest.raises(br.BenchError, match="not 9.8.7"):
         br.measure(_args(tmp_path, inputs), runner=runner, log=lambda s: None)
+
+
+# --------------------------------------------------------------------------- backfill
+
+def test_rotation_moves_the_first_version_on_by_one_each_page():
+    vs = ["1.0.0", "1.1.0", "2.0.0"]
+    assert [br.rotation(vs, n) for n in range(4)] == [
+        ["1.0.0", "1.1.0", "2.0.0"], ["1.1.0", "2.0.0", "1.0.0"], ["2.0.0", "1.0.0", "1.1.0"], ["1.0.0", "1.1.0", "2.0.0"]]
+
+
+def _bf_args(tmp_path: Path, inputs: Path, versions: list[str], **kw: Any) -> argparse.Namespace:
+    base = {"versions": versions, "inputs": str(inputs), "scratch": str(tmp_path / "scratch"),
+            "out_dir": str(tmp_path / "runs"), "pack": None, "variant": "standard", "deps": "release-day",
+            "thorough_from": None, "date": "2030-01-03"}
+    return argparse.Namespace(**{**base, **kw})
+
+
+def _fleet(tmp_path: Path, versions: list[str], order: list, **help_by_version: str) -> dict[str, FakeRunner]:
+    fleet = {}
+    for v in versions:
+        r = FakeRunner(tmp_path / "scratch", v, "standard", help_text=help_by_version.get(v.replace(".", "_"), NEW_HELP))
+        r.order = order
+        fleet[v] = r
+    return fleet
+
+
+def test_backfill_installs_everything_first_then_interleaves_page_by_page(tmp_path: Path, no_network):
+    inputs = _inputs(tmp_path / "inputs")
+    vs = ["9.8.5", "9.8.6", "9.8.7"]
+    order: list = []
+    fleet = _fleet(tmp_path, vs, order)
+    files = br.backfill(_bf_args(tmp_path, inputs, vs), runners=fleet, text_of=lambda p: TRUTHS[p.stem], log=lambda s: None)
+    pages = [p["id"] for p in json.loads((inputs / "inputs.json").read_text())["pages"]]
+    assert len(order) == len(vs) * len(pages)
+    for n, page in enumerate(pages):
+        block = order[n * len(vs):(n + 1) * len(vs)]
+        assert {pg for _v, pg in block} == {page}                     # every version reads it back to back
+        assert [v for v, _pg in block] == br.rotation(vs, n)          # starting one version later each page
+    for v, r in fleet.items():
+        assert all(r.work_was_empty[len(pages) - 2:])                 # each measured page saw an empty work/
+        run = files[v]
+        assert run["version"] == v and run["summary"]["pages"] == len(pages) and run["summary"]["char_acc"] == 1.0
+        assert "interleaved" in run["method"]["order"]
+        assert (tmp_path / "runs" / f"run-{v}-standard-2030-01-03.json").is_file()
+    progress = json.loads((tmp_path / "scratch" / "progress.json").read_text())
+    assert progress["state"] == "done" and progress["done"] == progress["total"] == len(vs) * len(pages)
+    assert {v: (x["done"], x["total"], x["state"]) for v, x in progress["versions"].items()} == \
+        {v: (len(pages), len(pages), "done") for v in vs}
+
+
+def test_backfill_resumes_without_rereading_or_reinstalling(tmp_path: Path, no_network):
+    inputs = _inputs(tmp_path / "inputs")
+    vs = ["9.8.6", "9.8.7"]
+    order: list = []
+    fleet = _fleet(tmp_path, vs, order)
+    fleet["9.8.7"].stop_after = 1                                     # stops partway, as a restart would
+    with pytest.raises(KeyboardInterrupt):
+        br.backfill(_bf_args(tmp_path, inputs, vs), runners=fleet, text_of=lambda p: TRUTHS[p.stem], log=lambda s: None)
+    first = list(order)
+    progress = json.loads((tmp_path / "scratch" / "progress.json").read_text())
+    assert progress["state"] == "measuring" and 0 < progress["done"] < progress["total"]
+    assert progress["finish_estimate"]
+    order.clear()
+    again = _fleet(tmp_path, vs, order)
+    files = br.backfill(_bf_args(tmp_path, inputs, vs), runners=again, text_of=lambda p: TRUTHS[p.stem], log=lambda s: None)
+    assert not any(c[1:3] == ["tool", "install"] for r in again.values() for c, _e in r.calls)
+    scored, cut = first[:-1], first[-1]                               # the page the stop cut is read again
+    assert not set(scored) & set(order) and cut in order and len(scored) + len(order) == len(vs) * 3
+    for v in vs:
+        lines = (tmp_path / "scratch" / "results" / f"{v}.jsonl").read_text().splitlines()
+        assert len(lines) == 3 and files[v]["summary"]["pages"] == 3
+
+
+def test_backfill_skips_a_line_cut_short_by_a_stop(tmp_path: Path, no_network):
+    inputs = _inputs(tmp_path / "inputs")
+    results = tmp_path / "scratch" / "results"
+    results.mkdir(parents=True)
+    (results / "9.8.7.jsonl").write_text('{"pack": "xa", "id": "prose-0-sc', encoding="utf-8")
+    files = br.backfill(_bf_args(tmp_path, inputs, ["9.8.7"]), runners=_fleet(tmp_path, ["9.8.7"], []),
+                        text_of=lambda p: TRUTHS[p.stem], log=lambda s: None)
+    assert files["9.8.7"]["summary"]["pages"] == 3
+
+
+def test_backfill_leaves_a_version_that_cant_be_measured_out_of_the_rotation(tmp_path: Path, no_network):
+    inputs = _inputs(tmp_path / "inputs")
+    vs = ["9.8.6", "9.8.7"]
+    order: list = []
+    fleet = _fleet(tmp_path, vs, order, **{"9_8_6": "usage: pdfintake run [-h] [-o OUT] [--json]"})
+    files = br.backfill(_bf_args(tmp_path, inputs, vs), runners=fleet, text_of=lambda p: TRUTHS[p.stem], log=lambda s: None)
+    assert "--force-lang" in files["9.8.6"]["no_run"] and "summary" not in files["9.8.6"]
+    assert files["9.8.7"]["summary"]["pages"] == 3 and {v for v, _ in order} == {"9.8.7"}
+    progress = json.loads((tmp_path / "scratch" / "progress.json").read_text())
+    assert progress["versions"]["9.8.6"]["state"] == "no run"
+
+
+def test_backfill_refuses_repeated_or_malformed_versions(tmp_path: Path, no_network):
+    inputs = _inputs(tmp_path / "inputs")
+    for vs in (["9.8.7", "9.8.7"], ["9.8"]):
+        with pytest.raises(br.BenchError, match="distinct"):
+            br.backfill(_bf_args(tmp_path, inputs, vs), log=lambda s: None)
 
 
 # --------------------------------------------------------------------------- history.json

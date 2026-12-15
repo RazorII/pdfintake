@@ -453,7 +453,7 @@ class Runner:
         self.tools = self.root / "uv-tools"
         self.home = self.root / "home"
         self.base = self.root / "cache-setup"
-        self.cache = self.root / "cache-measured"
+        self.cache = self.root / "cache-page"   # made afresh for each page
         self.out = self.root / "out"
         self.py = str(self.tools / "pdfintake" / "bin" / "python")
 
@@ -472,88 +472,264 @@ def _record(stdout: str) -> dict[str, Any]:
     return recs[0] if recs else {}
 
 
-def measure(args: argparse.Namespace, *, runner: Runner | None = None,
-            text_of: Callable[[Path], str] = page_text, log: Callable[[str], None] = lambda s: print(s, file=sys.stderr)) -> dict[str, Any]:
-    version = args.version.lstrip("v")
-    if not VERSION_RE.fullmatch(version):
-        raise BenchError(f"--version must be X.Y.Z, got {args.version!r}")
-    inputs, pages = load_inputs(Path(args.inputs), args.pack)
-    rel = release_info(version)
-    src = install_source(rel, version)
-    r = runner or Runner(Path(args.scratch).resolve(), version, args.variant)
+def prepare(version: str, inputs: Mapping[str, Any], pages: Sequence[Mapping[str, Any]], r: Runner, *,
+            variant: str = "standard", deps: str = "release-day", thorough_from: str | None = None,
+            date: str | None = None, resume: bool = False, log: Callable[[str], None] = print) -> dict[str, Any]:
+    """Install ``version``, read its flags and set its cache up (untimed): the version's set-up, also
+    written to ``<root>/setup.json``. With ``resume``, a set-up that finished before is used as it is."""
+    saved = r.root / "setup.json"
+    if resume and saved.is_file():
+        setup = json.loads(saved.read_text(encoding="utf-8"))
+        if setup.get("ready") and setup.get("version") == version and (
+                "no_run" in setup or Path(r.py).exists()):
+            return setup
     if r.root.exists():
         shutil.rmtree(r.root)
     for d in (r.home, r.base, r.out):
         d.mkdir(parents=True, exist_ok=True)
+    rel = release_info(version)
+    src = install_source(rel, version)
     published = str(rel.get("published_at") or "")
-    exclude = published if args.deps == "release-day" else None
+    exclude = published if deps == "release-day" else None
     wheel = fetch_wheel(src, r.root / "download") if src["kind"] == "wheel" else None
     uv_env = {k: v for k, v in os.environ.items() if not k.startswith("UV_TOOL")}
     uv_env.update(UV_TOOL_DIR=str(r.tools), UV_TOOL_BIN_DIR=str(r.root / "uv-bin"))
     log(f"installing v{version} from {src['kind']} ({'deps as of ' + exclude if exclude else 'deps as of today'})")
-    rc, out, err, _ = r.call(uv_command(install_spec(src, wheel, args.variant), exclude_newer=exclude), uv_env)
+    rc, out, err, _ = r.call(uv_command(install_spec(src, wheel, variant), exclude_newer=exclude), uv_env)
     if rc != 0:
-        raise BenchError(f"uv tool install failed (exit {rc}): {err.strip()[-600:]}")
+        raise BenchError(f"v{version}: uv tool install failed (exit {rc}): {err.strip()[-600:]}")
     env_setup = tool_env(r.home, r.base)
     rc, out, err, _ = r.call([r.py, "-I", "-m", "pdfintake", "--version"], env_setup, 120)
     if rc != 0 or version not in out:
         raise BenchError(f"the installed command reports {out.strip() or err.strip()[-200:]!r}, not {version}")
     rc, help_text, err, _ = r.call([r.py, "-I", "-m", "pdfintake", "run", "--help"], env_setup, 120)
     flags = run_flags(help_text)
-    base = {"schema": 1, "tool": "pdfintake", "version": version, "variant": args.variant,
-            "date": args.date or _dt.date.today().isoformat(),
-            "dataset": inputs["dataset"], "inputs": {"digest": inputs["digest"], "kit": inputs.get("kit"),
-                                                      "seed": inputs.get("seed"), "corpora": {p: inputs["corpora"][p] for p in sorted({pg["pack"] for pg in pages})}},
-            "install": {"source": src["kind"], "url": src["url"], "sha256": src.get("sha256"), "python": PYTHON,
-                        "deps": args.deps, "exclude_newer": exclude, "packages": _packages(r)}}
-    reason = unfair_reason(flags, args.variant)
+    packs = sorted({pg["pack"] for pg in pages})
+    setup: dict[str, Any] = {
+        "schema": 1, "tool": "pdfintake", "version": version, "variant": variant,
+        "date": date or _dt.date.today().isoformat(), "dataset": dict(inputs["dataset"]),
+        "inputs": {"digest": inputs["digest"], "kit": inputs.get("kit"), "seed": inputs.get("seed"),
+                   "corpora": {p: inputs["corpora"][p] for p in packs}},
+        "install": {"source": src["kind"], "url": src["url"], "sha256": src.get("sha256"), "python": PYTHON,
+                    "deps": deps, "exclude_newer": exclude, "packages": _packages(r)},
+        "flags": sorted(flags)}
+    reason = unfair_reason(flags, variant)
     if reason:
         log(f"v{version} can't be measured the same way: {reason}")
-        return {**base, "no_run": reason}
-    if args.variant == "thorough":
-        _thorough_setup(r, env_setup, getattr(args, "thorough_from", None), log)
+        setup.update(no_run=reason, ready=True)
+        saved.write_text(json.dumps(setup, indent=1) + "\n", encoding="utf-8")
+        return setup
+    if variant == "thorough":
+        _thorough_setup(r, env_setup, thorough_from, log)
     # Untimed: fetch each pack the release's own way and let the first run set the cache up.
-    by_pack: dict[str, list[dict[str, Any]]] = {}
-    for p in pages:
-        by_pack.setdefault(p["pack"], []).append(p)
     warm = r.root / "warmup"
     warm.mkdir(exist_ok=True)
-    for pid, mine in by_pack.items():
-        log(f"setting up {pid}")
-        rc, out, err, _ = r.call(page_command(r.py, mine[0]["path"], warm / f"{pid}.pdf", pid, args.variant, flags,
+    for pid in packs:
+        first = next(p for p in pages if p["pack"] == pid)
+        log(f"v{version}: setting up {pid}")
+        rc, out, err, _ = r.call(page_command(r.py, first["path"], warm / f"{pid}.pdf", pid, variant, flags,
                                               fetch="auto"), env_setup)
         if rc != 0:
-            raise BenchError(f"the set-up run for {pid} failed (exit {rc}): {(err or out).strip()[-600:]}")
-    # The measured cache: what the set-up runs installed, and an empty work/ (no page read from a cache).
-    r.cache.mkdir(parents=True, exist_ok=True)
-    for part in CACHE_PARTS + (("thorough",) if args.variant == "thorough" else ()):
+            raise BenchError(f"v{version}: the set-up run for {pid} failed (exit {rc}): {(err or out).strip()[-600:]}")
+    shutil.rmtree(warm, ignore_errors=True)
+    setup["ready"] = True
+    saved.write_text(json.dumps(setup, indent=1) + "\n", encoding="utf-8")
+    return setup
+
+
+def read_page(r: Runner, setup: Mapping[str, Any], page: Mapping[str, Any], *,
+              text_of: Callable[[Path], str] = page_text) -> tuple[dict[str, Any], dict[str, Any]]:
+    """One page, timed, in a cache of its own: what the set-up installed and an empty ``work/``, so
+    nothing is read from an earlier page. The scored row and the record's engines. The output is
+    deleted once it is scored (its size is kept)."""
+    variant, flags = setup["variant"], set(setup["flags"])
+    cache = r.cache
+    if cache.exists():
+        shutil.rmtree(cache)
+    cache.mkdir(parents=True)
+    for part in CACHE_PARTS + (("thorough",) if variant == "thorough" else ()):
         if (r.base / part).exists():
-            _clone_tree(r.base / part, r.cache / part)
-    (r.cache / "work").mkdir()
-    env = tool_env(r.home, r.cache)
-    results: list[dict[str, Any]] = []
+            _clone_tree(r.base / part, cache / part)
+    (cache / "work").mkdir()
+    dest = r.out / page["pack"] / f"{page['id']}.pdf"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        dest.unlink()
+    rc, out, _err, secs = r.call(page_command(r.py, page["path"], dest, page["pack"], variant, flags, fetch="never"),
+                                 tool_env(r.home, cache))
+    rec = _record(out)
+    ok = rc == 0 and dest.is_file() and rec.get("status") in (None, "done")
+    read = text_of(dest) if ok else ""
+    row = {"pack": page["pack"], "id": page["id"], "cond": page["cond"], "kind": page["kind"], "ok": ok, "exit": rc,
+           "seconds": round(secs, 3), "bytes": dest.stat().st_size if ok else None, **score_page(page["truth"], read)}
+    dest.unlink(missing_ok=True)
+    shutil.rmtree(cache, ignore_errors=True)
+    return row, dict((rec.get("tool") or {}).get("engines") or {})
+
+
+def finish(setup: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], engines: Mapping[str, Any],
+           mac: str, **method: Any) -> dict[str, Any]:
+    """The run file: the set-up's record, the method, the figures and each page's scores."""
+    base = {k: setup[k] for k in ("schema", "tool", "version", "variant", "date", "dataset", "inputs", "install")}
+    if "no_run" in setup:
+        return {**base, "no_run": setup["no_run"]}
+    flags = set(setup["flags"])
+    switch = "--thorough" if setup["variant"] == "thorough" else "--no-thorough" if "--no-thorough" in flags else ""
+    return {**base, "mac": {"description": mac}, "engines": dict(engines),
+            "method": {"command": " ".join(x for x in ("pdfintake run PAGE -o OUT --force-lang PACK --fetch never",
+                                                         switch, "--json") if x),
+                       "pages_at_once": 1, "fresh_cache": "per page",
+                       "text": "pdfium text of the output, scored against the drawn lines", **method},
+            **summarize(rows), "pages": list(rows)}
+
+
+def measure(args: argparse.Namespace, *, runner: Runner | None = None,
+            text_of: Callable[[Path], str] = page_text, log: Callable[[str], None] = lambda s: print(s, file=sys.stderr)) -> dict[str, Any]:
+    """One version, page after page (``run``)."""
+    version = args.version.lstrip("v")
+    if not VERSION_RE.fullmatch(version):
+        raise BenchError(f"--version must be X.Y.Z, got {args.version!r}")
+    inputs, pages = load_inputs(Path(args.inputs), args.pack)
+    r = runner or Runner(Path(args.scratch).resolve(), version, args.variant)
+    setup = prepare(version, inputs, pages, r, variant=args.variant, deps=args.deps,
+                    thorough_from=getattr(args, "thorough_from", None), date=args.date, log=log)
+    if "no_run" in setup:
+        return finish(setup, [], {}, "")
+    rows: list[dict[str, Any]] = []
     engines: dict[str, Any] = {}
     for n, p in enumerate(pages, 1):
-        dest = r.out / p["pack"] / f"{p['id']}.pdf"
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        rc, out, err, secs = r.call(page_command(r.py, p["path"], dest, p["pack"], args.variant, flags, fetch="never"), env)
-        rec = _record(out)
-        engines = engines or dict((rec.get("tool") or {}).get("engines") or {})
-        ok = rc == 0 and dest.is_file() and rec.get("status") in (None, "done")
-        read = text_of(dest) if ok else ""
-        row = {"pack": p["pack"], "id": p["id"], "cond": p["cond"], "kind": p["kind"], "ok": ok, "exit": rc,
-               "seconds": round(secs, 3), "bytes": dest.stat().st_size if ok else None, **score_page(p["truth"], read)}
-        results.append(row)
-        log(f"[{n}/{len(pages)}] {p['pack']}/{p['id']}: {secs:.1f} s, char errors {row['char_errors']}/{row['chars']}"
-            + ("" if ok else f", FAILED exit {rc}"))
-    summary = summarize(results)
-    return {**base, "mac": {"description": mac_description()}, "engines": engines,
-            "method": {"command": "pdfintake run PAGE -o OUT --force-lang PACK --fetch never "
-                                  + ("--thorough" if args.variant == "thorough" else
-                                     "--no-thorough" if "--no-thorough" in flags else "") + " --json",
-                       "pages_at_once": 1, "fresh_cache": True,
-                       "text": "pdfium text of the output, scored against the drawn lines"},
-            **summary, "pages": results}
+        row, eng = read_page(r, setup, p, text_of=text_of)
+        engines = engines or eng
+        rows.append(row)
+        log(f"[{n}/{len(pages)}] {p['pack']}/{p['id']}: {row['seconds']:.1f} s, char errors "
+            f"{row['char_errors']}/{row['chars']}" + ("" if row["ok"] else f", FAILED exit {row['exit']}"))
+    return finish(setup, rows, engines, mac_description(), order="one version")
+
+
+# --------------------------------------------------------------------------- several versions, interleaved
+
+def rotation(versions: Sequence[str], n: int) -> list[str]:
+    """The order the versions read page ``n`` in: each page starts one version later."""
+    k = n % len(versions)
+    return [*versions[k:], *versions[:k]]
+
+
+def _write_json(path: Path, data: Any) -> None:
+    tmp = path.with_name(path.name + ".part")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _rows(path: Path) -> list[dict[str, Any]]:
+    """A version's scored pages so far (a line cut short by a stop is dropped)."""
+    if not path.is_file():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return out
+
+
+def backfill(args: argparse.Namespace, *, runners: Mapping[str, Runner] | None = None,
+             text_of: Callable[[Path], str] = page_text, log: Callable[[str], None] = lambda s: print(s, file=sys.stderr),
+             clock: Callable[[], float] = time.time) -> dict[str, dict[str, Any]]:
+    """Several versions on the same pages, interleaved: every version reads page n, back to back,
+    before any reads page n + 1, and the version that goes first moves on by one each page, so load
+    from anything else on the Mac falls on every version alike. All installs and set-ups come first.
+    Each scored page is appended to ``<scratch>/results/<version>.jsonl`` at once, so a rerun picks up
+    where a stop left off; ``<scratch>/progress.json`` says how far it is. Returns the run files."""
+    versions = [v.lstrip("v") for v in args.versions]
+    bad = [v for v in versions if not VERSION_RE.fullmatch(v)]
+    if bad or len(set(versions)) != len(versions):
+        raise BenchError(f"--versions must be distinct X.Y.Z, got {', '.join(args.versions)}")
+    scratch = Path(args.scratch).resolve()
+    inputs, pages = load_inputs(Path(args.inputs), args.pack)
+    results = scratch / "results"
+    results.mkdir(parents=True, exist_ok=True)
+    progress_path = scratch / "progress.json"
+    started = clock()
+    progress: dict[str, Any] = {"state": "installing", "variant": args.variant, "pages": len(pages),
+                                "total": len(pages) * len(versions), "done": 0, "failed": 0,
+                                "started": _stamp(started), "updated": _stamp(started), "finish_estimate": None,
+                                "last": None, "versions": {v: {"state": "waiting", "done": 0, "total": len(pages),
+                                                                "failed": 0} for v in versions}}
+    _write_json(progress_path, progress)
+    run = {v: (runners or {}).get(v) or Runner(scratch, v, args.variant) for v in versions}
+    setups: dict[str, dict[str, Any]] = {}
+    for v in versions:
+        progress["versions"][v]["state"] = "installing"
+        _write_json(progress_path, progress)
+        setups[v] = prepare(v, inputs, pages, run[v], variant=args.variant, deps=args.deps,
+                            thorough_from=getattr(args, "thorough_from", None), date=args.date, resume=True, log=log)
+        progress["versions"][v]["state"] = "no run" if "no_run" in setups[v] else "ready"
+        progress["updated"] = _stamp(clock())
+        _write_json(progress_path, progress)
+    live = [v for v in versions if "no_run" not in setups[v]]
+    done: dict[str, dict[tuple[str, str], dict[str, Any]]] = {}
+    for v in versions:
+        done[v] = {(row["pack"], row["id"]): row for row in _rows(results / f"{v}.jsonl")}
+        progress["versions"][v].update(done=len(done[v]), failed=sum(1 for x in done[v].values() if not x["ok"]))
+    progress["state"] = "measuring"
+    measured_here, spent = 0, 0.0
+    for n, page in enumerate(pages):
+        for slot, v in enumerate(rotation(live, n)):
+            key = (page["pack"], page["id"])
+            if key in done[v]:
+                continue
+            t0 = clock()
+            row, eng = read_page(run[v], setups[v], page, text_of=text_of)
+            row["slot"] = slot
+            if eng and "engines" not in setups[v]:
+                setups[v]["engines"] = eng
+                _write_json(run[v].root / "setup.json", setups[v])
+            with open(results / f"{v}.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps(row) + "\n")
+            done[v][key] = row
+            measured_here += 1
+            spent += clock() - t0
+            pv = progress["versions"][v]
+            pv.update(state="measuring", done=len(done[v]), failed=pv["failed"] + (0 if row["ok"] else 1))
+            remaining = sum(len(pages) - len(done[x]) for x in live)
+            now = clock()
+            progress.update(done=sum(len(done[x]) for x in versions),
+                            failed=sum(progress["versions"][x]["failed"] for x in versions),
+                            updated=_stamp(now), last=f"v{v} {page['pack']}/{page['id']}",
+                            finish_estimate=_stamp(now + remaining * spent / measured_here) if remaining else _stamp(now))
+            _write_json(progress_path, progress)
+            log(f"[{progress['done']}/{progress['total']}] v{v} {page['pack']}/{page['id']}: {row['seconds']:.1f} s, "
+                f"char errors {row['char_errors']}/{row['chars']}" + ("" if row["ok"] else f", FAILED exit {row['exit']}"))
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    mac = mac_description()
+    files = {}
+    for v in versions:
+        rows = [done[v][(p["pack"], p["id"])] for p in pages if (p["pack"], p["id"]) in done[v]]
+        files[v] = finish(setups[v], rows, setups[v].get("engines", {}), mac,
+                          order=f"interleaved with {', '.join(x for x in live if x != v) or 'nothing'}, page by page, "
+                                "the first version moving on by one each page")
+        _write_json(out_dir / f"run-{v}-{args.variant}-{setups[v]['date']}.json", files[v])
+        progress["versions"][v]["state"] = "no run" if "no_run" in setups[v] else "done"
+    progress.update(state="done", updated=_stamp(clock()), out_dir=str(out_dir))
+    _write_json(progress_path, progress)
+    return files
+
+
+def _stamp(t: float) -> str:
+    return _dt.datetime.fromtimestamp(t).astimezone().isoformat(timespec="seconds")
+
+
+def cmd_backfill(args: argparse.Namespace) -> int:
+    files = backfill(args)
+    for v, run in files.items():
+        s = run.get("summary")
+        print(f"v{v}: " + (f"character accuracy {_pct(s['char_acc'])}, digit accuracy {_pct(s['digit_acc'])}, "
+                           f"{s['sec_per_page']:.2f} s and {s['kb_per_page']:.0f} KB per page, {s['failed']} of "
+                           f"{s['pages']} pages failed" if s else f"no run ({run['no_run']})"))
+    print(f"wrote the run files to {args.out_dir}")
+    return 0
 
 
 def _packages(r: Runner) -> dict[str, str]:
@@ -768,6 +944,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--date", help="the run's date (default today)")
     p.add_argument("--out", help="the run file (default docs/benchmarks/run-<version>-<variant>-<date>.json)")
     p.set_defaults(func=cmd_run)
+    p = sub.add_parser("backfill", help="several releases on the same pages, interleaved page by page; resumable")
+    p.add_argument("--versions", nargs="+", required=True)
+    p.add_argument("--inputs", required=True, help="the folder render wrote")
+    p.add_argument("--scratch", required=True, help="installs, caches, results/ and progress.json go here")
+    p.add_argument("--out-dir", required=True, help="where the run files go when every page is read")
+    p.add_argument("--pack", action="append", help="only this pack (repeatable; default every pack)")
+    p.add_argument("--variant", choices=VARIANTS, default="standard")
+    p.add_argument("--deps", choices=DEPS, default="release-day")
+    p.add_argument("--thorough-from", help="a cache holding a verified thorough/ folder, cloned in")
+    p.add_argument("--date", help="the runs' date (default the day each version was set up)")
+    p.set_defaults(func=cmd_backfill)
     p = sub.add_parser("record", help="add a run to history.json")
     p.add_argument("--run", required=True)
     p.add_argument("--mac-id", required=True, help="short and lowercase; one id always names the same Mac")

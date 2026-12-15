@@ -529,3 +529,58 @@ def test_no_committed_run_file_holds_text_or_a_home_path():
         text = path.read_text(encoding="utf-8")
         assert "/Users/" not in text and "/home/" not in text and str(Path.home()) not in text, path.name
         assert '"truth"' not in text and '"text"' not in text, path.name
+
+
+# --------------------------------------------------------------------------- an unpublished release
+
+
+def _candidate(folder: Path, version: str = "9.8.7") -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    wheel = folder / f"pdfintake-{version}-py3-none-any.whl"
+    wheel.write_bytes(b"made-up wheel " + version.encode())
+    return wheel
+
+
+def test_a_candidate_is_installed_from_its_file_without_asking_github(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    def no_release(v):
+        raise AssertionError("a candidate must not look for a published release")
+    monkeypatch.setattr(br, "release_info", no_release)
+    monkeypatch.setattr(br, "mac_description", lambda: "Made-up Mac, 1 GB")
+    inputs = _inputs(tmp_path / "inputs")
+    wheel = _candidate(tmp_path / "built")
+    runner = FakeRunner(tmp_path / "scratch", "9.8.7", "standard")
+    result = br.measure(_args(tmp_path, inputs, candidate=[str(wheel)]), runner=runner,
+                        text_of=lambda p: TRUTHS[p.stem], log=lambda s: None)
+    install = runner.calls[0][0]
+    assert install[-1] == str(runner.root / "download" / wheel.name) and "--exclude-newer" in install
+    src = result["install"]
+    assert src["source"] == "candidate" and src["sha256"] == br.file_sha256(wheel)
+    assert src["url"] == "https://github.com/RazorII/pdfintake/releases/download/v9.8.7/" + wheel.name
+    assert str(tmp_path) not in json.dumps(result)          # the file's own path stays out of the run file
+
+
+def test_a_candidate_must_be_named_for_its_version(tmp_path: Path, no_network):
+    inputs = _inputs(tmp_path / "inputs")
+    odd = tmp_path / "built" / "pdfintake-latest.whl"
+    odd.parent.mkdir(parents=True)
+    odd.write_bytes(b"x")
+    with pytest.raises(br.BenchError, match="--candidate"):
+        br.measure(_args(tmp_path, inputs, candidate=[str(odd)]), runner=FakeRunner(tmp_path / "s", "9.8.7", "standard"))
+    other = _candidate(tmp_path / "built", "9.9.0")
+    with pytest.raises(br.BenchError, match="not 9.8.7"):
+        br.measure(_args(tmp_path, inputs, candidate=[str(other)]), runner=FakeRunner(tmp_path / "s", "9.8.7", "standard"))
+
+
+def test_backfill_takes_a_candidate_in_turn_with_the_published_releases(tmp_path: Path, no_network):
+    inputs = _inputs(tmp_path / "inputs")
+    vs = ["9.8.6", "9.8.7"]
+    order: list = []
+    fleet = _fleet(tmp_path, vs, order)
+    wheel = _candidate(tmp_path / "built", "9.8.7")
+    files = br.backfill(_bf_args(tmp_path, inputs, vs, candidate=[str(wheel)]), runners=fleet,
+                        text_of=lambda p: TRUTHS[p.stem], log=lambda s: None)
+    assert files["9.8.7"]["install"]["source"] == "candidate" and files["9.8.6"]["install"]["source"] == "git"
+    assert {v for v, _pg in order} == set(vs)
+    with pytest.raises(br.BenchError, match="9.9.0"):
+        br.backfill(_bf_args(tmp_path, inputs, vs, candidate=[str(_candidate(tmp_path / "b2", "9.9.0"))]),
+                    runners=_fleet(tmp_path, vs, []), log=lambda s: None)

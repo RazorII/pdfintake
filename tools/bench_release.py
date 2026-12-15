@@ -353,6 +353,29 @@ def install_source(rel: Mapping[str, Any], version: str) -> dict[str, Any]:
     return {"kind": "git", "url": f"{GIT_URL}@v{version}"}
 
 
+def candidate_source(path: Path, version: str) -> dict[str, Any]:
+    """A wheel built for a release that isn't published yet (``--candidate``), so a release can be measured
+    before it is tagged. It names the URL the release will give it and its own SHA-256; the file's path stays out
+    of the run file."""
+    name = f"pdfintake-{version}-py3-none-any.whl"
+    if path.name != name or not path.is_file():
+        raise BenchError(f"--candidate must be a file named {name}, got {path.name!r}")
+    return {"kind": "candidate", "name": name, "sha256": file_sha256(path),
+            "url": f"https://github.com/{SLUG}/releases/download/v{version}/{name}"}
+
+
+def candidates_by_version(paths: Sequence[str] | None) -> dict[str, Path]:
+    """``--candidate`` files by the version their name carries."""
+    found: dict[str, Path] = {}
+    for raw in paths or []:
+        path = Path(raw).expanduser().resolve()
+        m = re.fullmatch(r"pdfintake-(.+)-py3-none-any\.whl", path.name)
+        if not m or not VERSION_RE.fullmatch(m.group(1)) or m.group(1) in found:
+            raise BenchError(f"--candidate must name one pdfintake-X.Y.Z-py3-none-any.whl per version, got {path.name!r}")
+        found[m.group(1)] = path
+    return found
+
+
 def fetch_wheel(src: Mapping[str, Any], folder: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     dest = folder / src["name"]
@@ -474,7 +497,8 @@ def _record(stdout: str) -> dict[str, Any]:
 
 def prepare(version: str, inputs: Mapping[str, Any], pages: Sequence[Mapping[str, Any]], r: Runner, *,
             variant: str = "standard", deps: str = "release-day", thorough_from: str | None = None,
-            date: str | None = None, resume: bool = False, log: Callable[[str], None] = print) -> dict[str, Any]:
+            date: str | None = None, resume: bool = False, candidate: Path | None = None,
+            log: Callable[[str], None] = print) -> dict[str, Any]:
     """Install ``version``, read its flags and set its cache up (untimed): the version's set-up, also
     written to ``<root>/setup.json``. With ``resume``, a set-up that finished before is used as it is."""
     saved = r.root / "setup.json"
@@ -487,11 +511,21 @@ def prepare(version: str, inputs: Mapping[str, Any], pages: Sequence[Mapping[str
         shutil.rmtree(r.root)
     for d in (r.home, r.base, r.out):
         d.mkdir(parents=True, exist_ok=True)
-    rel = release_info(version)
-    src = install_source(rel, version)
-    published = str(rel.get("published_at") or "")
+    if candidate is not None:
+        # Not published yet: its release day is today, so the dependencies are as they stand now.
+        src = candidate_source(candidate, version)
+        published = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        (r.root / "download").mkdir(parents=True, exist_ok=True)
+        wheel = r.root / "download" / src["name"]
+        shutil.copyfile(candidate, wheel)
+        if file_sha256(wheel) != src["sha256"]:
+            raise BenchError(f"{src['name']} changed while it was copied")
+    else:
+        rel = release_info(version)
+        src = install_source(rel, version)
+        published = str(rel.get("published_at") or "")
+        wheel = fetch_wheel(src, r.root / "download") if src["kind"] == "wheel" else None
     exclude = published if deps == "release-day" else None
-    wheel = fetch_wheel(src, r.root / "download") if src["kind"] == "wheel" else None
     uv_env = {k: v for k, v in os.environ.items() if not k.startswith("UV_TOOL")}
     uv_env.update(UV_TOOL_DIR=str(r.tools), UV_TOOL_BIN_DIR=str(r.root / "uv-bin"))
     log(f"installing v{version} from {src['kind']} ({'deps as of ' + exclude if exclude else 'deps as of today'})")
@@ -590,9 +624,13 @@ def measure(args: argparse.Namespace, *, runner: Runner | None = None,
     if not VERSION_RE.fullmatch(version):
         raise BenchError(f"--version must be X.Y.Z, got {args.version!r}")
     inputs, pages = load_inputs(Path(args.inputs), args.pack)
+    cand = candidates_by_version(getattr(args, "candidate", None))
+    if set(cand) - {version}:
+        raise BenchError(f"--candidate is for {', '.join(sorted(cand))}, not {version}")
     r = runner or Runner(Path(args.scratch).resolve(), version, args.variant)
     setup = prepare(version, inputs, pages, r, variant=args.variant, deps=args.deps,
-                    thorough_from=getattr(args, "thorough_from", None), date=args.date, log=log)
+                    thorough_from=getattr(args, "thorough_from", None), date=args.date,
+                    candidate=cand.get(version), log=log)
     if "no_run" in setup:
         return finish(setup, [], {}, "")
     rows: list[dict[str, Any]] = []
@@ -645,6 +683,9 @@ def backfill(args: argparse.Namespace, *, runners: Mapping[str, Runner] | None =
     bad = [v for v in versions if not VERSION_RE.fullmatch(v)]
     if bad or len(set(versions)) != len(versions):
         raise BenchError(f"--versions must be distinct X.Y.Z, got {', '.join(args.versions)}")
+    cand = candidates_by_version(getattr(args, "candidate", None))
+    if set(cand) - set(versions):
+        raise BenchError(f"--candidate names {', '.join(sorted(set(cand) - set(versions)))}, which --versions doesn't")
     scratch = Path(args.scratch).resolve()
     inputs, pages = load_inputs(Path(args.inputs), args.pack)
     results = scratch / "results"
@@ -663,7 +704,8 @@ def backfill(args: argparse.Namespace, *, runners: Mapping[str, Runner] | None =
         progress["versions"][v]["state"] = "installing"
         _write_json(progress_path, progress)
         setups[v] = prepare(v, inputs, pages, run[v], variant=args.variant, deps=args.deps,
-                            thorough_from=getattr(args, "thorough_from", None), date=args.date, resume=True, log=log)
+                            thorough_from=getattr(args, "thorough_from", None), date=args.date, resume=True,
+                            candidate=cand.get(v), log=log)
         progress["versions"][v]["state"] = "no run" if "no_run" in setups[v] else "ready"
         progress["updated"] = _stamp(clock())
         _write_json(progress_path, progress)
@@ -943,6 +985,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--thorough-from", help="a cache holding a verified thorough/ folder, cloned in")
     p.add_argument("--date", help="the run's date (default today)")
     p.add_argument("--out", help="the run file (default docs/benchmarks/run-<version>-<variant>-<date>.json)")
+    p.add_argument("--candidate", action="append", metavar="WHEEL",
+                   help="measure this unpublished release wheel (pdfintake-X.Y.Z-py3-none-any.whl) for its version")
     p.set_defaults(func=cmd_run)
     p = sub.add_parser("backfill", help="several releases on the same pages, interleaved page by page; resumable")
     p.add_argument("--versions", nargs="+", required=True)
@@ -954,6 +998,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--deps", choices=DEPS, default="release-day")
     p.add_argument("--thorough-from", help="a cache holding a verified thorough/ folder, cloned in")
     p.add_argument("--date", help="the runs' date (default the day each version was set up)")
+    p.add_argument("--candidate", action="append", metavar="WHEEL",
+                   help="an unpublished release wheel (pdfintake-X.Y.Z-py3-none-any.whl), measured for its version")
     p.set_defaults(func=cmd_backfill)
     p = sub.add_parser("record", help="add a run to history.json")
     p.add_argument("--run", required=True)

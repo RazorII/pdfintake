@@ -210,7 +210,10 @@ def test_no_install_anywhere_is_git_or_a_source_archive():
              *sorted(WORKFLOWS.glob("*.yml")), *sorted(SCRIPTS.glob("*.sh")), *sorted((ROOT / "tools").glob("*.py"))]
     hits = [f"{p.relative_to(ROOT)}: {m.group(0)}" for p in files if p.is_file()
             for m in NOT_THE_WHEEL.finditer(p.read_text(encoding="utf-8"))]
-    assert hits == []
+    # The release benchmark installs a release the way it was published; the ones before 0.5.1
+    # carried no wheel, so it takes their tag. That is its one git install (tests/test_bench_release.py
+    # checks it prefers the wheel), and it's no install instruction to anyone.
+    assert hits == ["tools/bench_release.py: git+https://github.com/RazorII/pdfintake"]
 
 
 def _bash_for_the_skill() -> str | None:

@@ -71,6 +71,26 @@ def test_every_source_is_pinned_licensed_and_credited():
         assert source["repo"] in third and source["commit"] in third, source["id"]
 
 
+def test_the_confusables_data_is_pinned_to_a_versioned_path_licensed_and_credited():
+    third = (ROOT / "THIRD-PARTY.md").read_text(encoding="utf-8")
+    same = _doc()["same_sign"]
+    assert same["licence"] == "Unicode-3.0" and same["notice"].startswith("UNICODE LICENSE V3")
+    for f in same["files"]:
+        assert re.fullmatch(rf"https://www\.unicode\.org/Public/{re.escape(same['version'])}/security/confusables\.txt",
+                            f["path"]) and re.fullmatch(r"[0-9a-f]{64}", f["sha256"])
+        assert f["path"] in third and "latest" not in f["path"]
+
+
+def test_the_confusables_reader_takes_single_characters_only(monkeypatch: pytest.MonkeyPatch):
+    b = _builder()
+    sample = ("# made-up lines in the file's format\n"
+              "0041 ;\t0042 ;\tMA\t# ( A → B ) ...\n"
+              "0043 ;\t0044 0045 ;\tMA\t# ( C → DE ) ...\n"
+              "0046 0047 ;\t0048 ;\tMA\t# a sequence is skipped\n\n")
+    monkeypatch.setattr(b, "read", lambda *_a: sample)
+    assert b.confusables(Path("unused")) == {"A": "B", "C": "DE"}
+
+
 @pytest.mark.parametrize("base, name, text", [
     ("ABCDEF+MathematicalPi-One", "H11005", "="),
     ("MathematicalPi-Four", "H9251", "α"),
@@ -83,7 +103,8 @@ def test_every_source_is_pinned_licensed_and_credited():
     ("ExampleSerif-Regular", "H11005", None),
     ("MathematicalPi-One", "H11002", "\u2212"),      # disputed (figure dash, hyphen, minus), settled by its outline
     ("AdvP4C4E74", "C0", "\u2212"),                  # disputed (hyphen, en dash, minus), settled by its outline
-    ("MathematicalPi-One", "H11011", None),          # disputed (tilde or tilde operator), nothing settles it
+    ("MathematicalPi-One", "H11011", "~"),           # tilde against tilde operator: one sign, written as a source gives it
+    ("XYZABC+MathPackThirteen", "afii9828", None),   # gamma against much-less-than: different signs stay out
     ("MathematicalPi-One", "C20", None),
     ("MathematicalPi-One", None, None),
 ])
@@ -104,10 +125,10 @@ def test_a_font_finds_only_its_own_part(base: str, name: str | None, text: str |
 ])
 def test_a_name_goes_in_only_when_two_sources_agree_and_none_disagrees(votes: dict[str, set[str]], kept: str | None,
                                                                       reason: str | None):
-    table, left, overruled = _builder().combine({("G", "N1"): votes})
+    table, left, overruled, same_sign = _builder().combine({("G", "N1"): votes})
     assert table.get("G", {}).get("N1") == kept
     assert left == ({} if reason is None else {reason: ["G N1"]})
-    assert overruled == {}
+    assert overruled == {} and same_sign == {}
 
 
 @pytest.mark.parametrize("votes, settled, kept, overruled, reason", [
@@ -124,10 +145,51 @@ def test_a_name_goes_in_only_when_two_sources_agree_and_none_disagrees(votes: di
 ])
 def test_a_disputed_name_goes_in_only_when_a_paper_settled_it_and_two_sources_give_it(
         votes: dict[str, set[str]], settled: str, kept: str | None, overruled: dict | None, reason: str | None):
-    table, left, done = _builder().combine({("G", "N1"): votes}, {("G", "N1"): settled})
+    table, left, done, same_sign = _builder().combine({("G", "N1"): votes}, {("G", "N1"): settled})
     assert table.get("G", {}).get("N1") == kept
     assert done == ({} if overruled is None else {"G N1": {"text": settled, "overruled": overruled}})
     assert left == ({} if reason is None else {reason: ["G N1"]})
+    assert same_sign == {}
+
+
+# made-up confusables: P, Q and U are one sign written P; R and T are another; S is the two characters PP
+SIGNS = {"Q": "P", "U": "P", "S": "PP", "T": "R"}
+
+
+@pytest.mark.parametrize("votes, settled, kept, reason", [
+    # sources disagree only on how to write one sign, and a source gives the target: written as the target
+    ({"a": {"Q"}, "b": {"P"}, "c": {"P"}}, None, "P", None),
+    ({"a": {"Q"}, "b": {"P"}}, None, "P", None),
+    # the target is one no source gives: stays out
+    ({"a": {"Q"}, "b": {"U"}, "c": {"U"}}, None, None, "sources disagree"),
+    # different signs: stays out
+    ({"a": {"Q"}, "b": {"R"}}, None, None, "sources disagree"),
+    ({"a": {"P"}, "b": {"Q"}, "c": {"R"}}, None, None, "sources disagree"),
+    ({"a": {"T"}, "b": {"Q"}}, None, None, "sources disagree"),
+    # a target of two characters: stays out
+    ({"a": {"S"}, "b": {"PP"}}, None, None, "sources disagree"),
+    # a source that contradicts itself is refused before this step
+    ({"a": {"Q", "R"}, "b": {"P"}}, None, None, "a source contradicts itself"),
+    # a paper's value wins over the same-sign target, and a failed settlement isn't rescued by it
+    ({"a": {"Q"}, "b": {"P"}, "c": {"Q"}}, "Q", "Q", None),
+    ({"a": {"Q"}, "b": {"P"}, "c": {"P"}}, "Q", None, "sources disagree"),
+])
+def test_the_same_sign_step_writes_only_one_sign_a_source_gives_and_never_over_a_paper(
+        votes: dict[str, set[str]], settled: str | None, kept: str | None, reason: str | None):
+    table, left, done, same_sign = _builder().combine(
+        {("G", "N1"): votes}, {("G", "N1"): settled} if settled else None, SIGNS)
+    assert table.get("G", {}).get("N1") == kept
+    assert left == ({} if reason is None else {reason: ["G N1"]})
+    written = kept is not None and settled is None
+    assert same_sign == ({"G N1": {"text": kept, "values": {s: next(iter(v)) for s, v in votes.items()}}}
+                         if written else {})
+    assert bool(done) == (kept is not None and settled is not None)
+
+
+def test_the_same_sign_step_leaves_different_signs_out_of_the_table():
+    """MathPack's afii9828: one source gives two different signs for it (a gamma and a much-less-than)."""
+    doc = _doc()
+    assert "afii9828" not in doc["groups"]["MathPack"]["names"]
 
 
 def test_the_table_is_what_the_builder_makes_from_its_pinned_sources():
@@ -136,5 +198,5 @@ def test_the_table_is_what_the_builder_makes_from_its_pinned_sources():
     folder = os.environ.get("PDFINTAKE_GLYPH_SOURCES")
     if not folder:
         pytest.skip("PDFINTAKE_GLYPH_SOURCES isn't set (a folder of the pinned sources)")
-    doc, _left, _overruled = _builder().build(Path(folder))
+    doc, _left, _overruled, _same_sign = _builder().build(Path(folder))
     assert json.dumps(doc, ensure_ascii=False, indent=1) + "\n" == TABLE.read_text(encoding="utf-8")

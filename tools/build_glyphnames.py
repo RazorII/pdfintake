@@ -24,6 +24,10 @@ another (DESIGN §15.2, decided 2026-12-09):
 - a value that isn't a character a page could show (a lone combining mark, a control, a format or
   private-use character) never goes in, and open-paleo's accents and skipped logos count as values
   that dissent;
+- a name no paper settled, whose sources disagree only on how to write one sign, goes in when every
+  value they give maps to the same character in Unicode's confusables data (UTS #39) and that
+  character is one a source itself gives: ``∼`` against ``~`` is ``~``. It never touches a name in
+  ``PROVEN`` or ``DECIDED``, and a dispute between different signs stays out;
 - every name in ``PROVEN`` or ``DECIDED`` must come out with its value, or nothing is written.
 
 usage: build_glyphnames.py --sources DIR [--fetch] [--out FILE] [--report FILE] [--check]
@@ -53,6 +57,7 @@ PDF2SVG = "30f0bf8a0c39bfa65e30c2eb3ed4f96b9fdd744d"
 EVIDENCE_MCP = "b68b4c9c578a352046c9622354494419e90fc04e"
 OPEN_PALEO = "a730a7e1e5e46418a8eb398291f7c3736657bf68"
 DOCUMENTS_JS = "5035258dfcf015268ef3f52ff333229ea51cd32d"
+UNICODE = "18.0.0"
 P2S = f"{RAW}/ContentMine/pdf2svg/{PDF2SVG}/src/main/resources/org/xmlcml/pdf2svg/codepoints"
 
 SOURCES = [
@@ -103,6 +108,42 @@ SOURCES = [
          ("LICENSE", f"{RAW}/ExaDev/documents.js/{DOCUMENTS_JS}/LICENSE",
           "cf7829eff583e4a1d96ea6621f9ae62fdf60d653e0d36e99b18758fcae26ab00")]},
 ]
+
+# Not a glyph table: Unicode's confusables, which say when two values are the same sign (the same-sign
+# step). Pinned to its versioned path, never ``latest``.
+CONFUSABLES = {"id": "unicode-confusables", "licence": "Unicode-3.0", "version": UNICODE,
+               "repo": "https://www.unicode.org/reports/tr39/", "files": [
+                   ("security/confusables.txt", f"https://www.unicode.org/Public/{UNICODE}/security/confusables.txt",
+                    "6ed3ee967c9dfdf6677d563c9985182fbc50a2efb7d6059cd57b2e2ce18f5b92")]}
+
+# Unicode's data files carry no licence file of their own; this is the Unicode License v3,
+# https://www.unicode.org/license.txt as of 2026-12-15
+UNICODE_NOTICE = "\n\n".join([
+    ('UNICODE LICENSE V3'),
+    ('COPYRIGHT AND PERMISSION NOTICE'),
+    ('Copyright © 1991-2026 Unicode, Inc.'),
+    ('NOTICE TO USER: Carefully read the following legal agreement. BY DOWNLOADING, INSTALLING, COPYING OR '
+     'OTHERWISE USING DATA FILES, AND/OR SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL '
+     'OF THE TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT DOWNLOAD, INSTALL, COPY, '
+     'DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.'),
+    ('Permission is hereby granted, free of charge, to any person obtaining a copy of data files and any '
+     'associated documentation (the "Data Files") or software and any associated documentation (the '
+     '"Software") to deal in the Data Files or Software without restriction, including without limitation '
+     'the rights to use, copy, modify, merge, publish, distribute, and/or sell copies of the Data Files or '
+     'Software, and to permit persons to whom the Data Files or Software are furnished to do so, provided '
+     'that either (a) this copyright and permission notice appear with all copies of the Data Files or '
+     'Software, or (b) this copyright and permission notice appear in associated Documentation.'),
+    ('THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, '
+     'INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND '
+     'NONINFRINGEMENT OF THIRD PARTY RIGHTS.'),
+    ('IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE BE LIABLE FOR ANY CLAIM, '
+     'OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF '
+     'USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING '
+     'OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA FILES OR SOFTWARE.'),
+    ('Except as contained in this notice, the name of a copyright holder shall not be used in advertising '
+     'or otherwise to promote the sale, use or other dealings in these Data Files or Software without '
+     'prior written authorization of the copyright holder.'),
+])
 
 # pdf2svg has no LICENSE file; each codepoint file carries this header (its author's address left out)
 PDF2SVG_NOTICE = ("Copyright (C) 2012 pm286. Licensed under the Apache License, Version 2.0 (the \"License\"); "
@@ -159,7 +200,7 @@ def _local(src: dict, path: str) -> str:
 
 
 def fetch(root: Path) -> None:
-    for src in SOURCES:
+    for src in [*SOURCES, CONFUSABLES]:
         for path, url, _sha in src["files"]:
             dest = root / _local(src, path)
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -174,6 +215,17 @@ def read(root: Path, src: dict, path: str) -> str:
     if got != sha:
         sys.exit(f"{src['id']} {path}: SHA-256 {got}, expected {sha}")
     return data.decode("utf-8")
+
+
+def confusables(root: Path) -> dict[str, str]:
+    """One character -> the character(s) it is confusable with, from UTS #39's ``confusables.txt``."""
+    out: dict[str, str] = {}
+    for line in read(root, CONFUSABLES, CONFUSABLES["files"][0][0]).splitlines():
+        fields = [f.strip() for f in line.split("#", 1)[0].split(";")]
+        if len(fields) < 2 or " " in fields[0]:
+            continue
+        out[chr(int(fields[0], 16))] = "".join(chr(int(c, 16)) for c in fields[1].split())
+    return out
 
 
 def _vote(votes: Votes, group: str | None, name: str, source: str, value: str) -> None:
@@ -296,13 +348,25 @@ def _settled(by_source: dict[str, set[str]], value: str) -> dict[str, str] | Non
     return {s: " / ".join(sorted(v)) for s, v in sorted(by_source.items()) if s not in agree}
 
 
-def combine(votes: Votes, settled: dict[tuple[str, str], str] | None = None
-            ) -> tuple[dict[str, dict[str, str]], dict[str, list[str]], dict[str, dict]]:
+def _same_sign(values: set[str], exact: set[str], confusable: dict[str, str]) -> str | None:
+    """The one character every value maps to in the confusables data, when a source gives it itself."""
+    targets = {confusable.get(v, v) if len(v) == 1 else v for v in values}
+    if len(targets) != 1:
+        return None
+    target = next(iter(targets))
+    return target if len(target) == 1 and target in exact else None
+
+
+def combine(votes: Votes, settled: dict[tuple[str, str], str] | None = None,
+            confusable: dict[str, str] | None = None
+            ) -> tuple[dict[str, dict[str, str]], dict[str, list[str]], dict[str, dict], dict[str, dict]]:
     """(group -> name -> text, reason -> sorted 'group name' keys left out,
-    'group name' -> {"text", "overruled": source -> value} for disputed names a real paper settled)."""
+    'group name' -> {"text", "overruled": source -> value} for disputed names a real paper settled,
+    'group name' -> {"text", "values": source -> value} for disputed names the same-sign step wrote)."""
     table: dict[str, dict[str, str]] = defaultdict(dict)
     left: dict[str, list[str]] = defaultdict(list)
     overruled: dict[str, dict] = {}
+    same_sign: dict[str, dict] = {}
     for (group, name), by_source in sorted(votes.items()):
         key = f"{group} {name}"
         proof = (settled or {}).get((group, name))
@@ -318,7 +382,12 @@ def combine(votes: Votes, settled: dict[tuple[str, str], str] | None = None
         exact = {next(iter(v)) for v in by_source.values()}
         values = {unicodedata.normalize("NFKC", v) if not v.startswith("<") else v for v in exact}
         if len(values) > 1:
-            left["sources disagree"].append(key)
+            sign = None if proof is not None or confusable is None else _same_sign(values, exact, confusable)
+            if sign is not None and _showable(sign):
+                table[group][name] = sign
+                same_sign[key] = {"text": sign, "values": {s: next(iter(v)) for s, v in sorted(by_source.items())}}
+            else:
+                left["sources disagree"].append(key)
         elif len(by_source) < 2:
             left["one source only"].append(key)
         else:
@@ -328,7 +397,7 @@ def combine(votes: Votes, settled: dict[tuple[str, str], str] | None = None
             else:
                 left["not a character a page shows"].append(key)
     return ({g: dict(sorted(n.items(), key=lambda kv: _order(kv[0]))) for g, n in sorted(table.items())},
-            dict(left), overruled)
+            dict(left), overruled, same_sign)
 
 
 def _order(name: str) -> tuple[str, int]:
@@ -336,7 +405,7 @@ def _order(name: str) -> tuple[str, int]:
     return (m.group(1), int(m.group(2))) if m else (name, 0)
 
 
-def build(root: Path) -> tuple[dict, dict[str, list[str]], dict[str, dict]]:
+def build(root: Path) -> tuple[dict, dict[str, list[str]], dict[str, dict], dict[str, dict]]:
     votes: Votes = defaultdict(dict)
     from_docling(root, votes)
     from_pdf2svg(root, votes)
@@ -350,7 +419,7 @@ def build(root: Path) -> tuple[dict, dict[str, list[str]], dict[str, dict]]:
             if path == "LICENSE":
                 notices[src["id"]] = text.strip()
     notices["pdf2svg"] = PDF2SVG_NOTICE
-    table, left, overruled = combine(votes, {**DECIDED, **PROVEN})
+    table, left, overruled, same_sign = combine(votes, {**DECIDED, **PROVEN}, confusables(root))
     wrong = {k: (table.get(k[0], {}).get(k[1]), v) for k, v in {**DECIDED, **PROVEN}.items()
              if table.get(k[0], {}).get(k[1]) != v}
     if wrong:
@@ -360,14 +429,19 @@ def build(root: Path) -> tuple[dict, dict[str, list[str]], dict[str, dict]]:
                  "from the sources below; don't edit it by hand (DESIGN §15.2).",
         "rule": "A name is here only when at least two sources give it the same character, compared in NFKC, "
                 "and no source gives it another, unless a real paper settled a dispute between the sources' "
-                "own values; H and afii names are compared across their font family, C names per Adv font. "
+                "own values, or every value they give is the same sign in Unicode's confusables data and "
+                "a source gives that character itself; H and afii names are compared across their font family, C names per Adv font. "
                 "The exact character is kept when every source gives the same one.",
         "sources": [{"id": s["id"], "licence": s["licence"], "repo": s["repo"], "commit": s["commit"],
                      "files": [{"path": p, "sha256": h} for p, _u, h in s["files"]],
                      "notice": notices[s["id"]]} for s in SOURCES],
+        "same_sign": {"id": CONFUSABLES["id"], "licence": CONFUSABLES["licence"], "repo": CONFUSABLES["repo"],
+                      "version": CONFUSABLES["version"],
+                      "files": [{"path": u, "sha256": h} for _p, u, h in CONFUSABLES["files"]],
+                      "notice": UNICODE_NOTICE},
         "groups": {g: {"fonts": list(GROUPS[g][0]), "names": names} for g, names in table.items()},
     }
-    return doc, left, overruled
+    return doc, left, overruled, same_sign
 
 
 def main() -> None:
@@ -380,11 +454,12 @@ def main() -> None:
     args = ap.parse_args()
     if args.fetch:
         fetch(args.sources)
-    doc, left, overruled = build(args.sources)
+    doc, left, overruled, same_sign = build(args.sources)
     text = json.dumps(doc, ensure_ascii=False, indent=1) + "\n"
     if args.report:
         args.report.write_text(json.dumps({"kept": sum(len(g["names"]) for g in doc["groups"].values()),
-                                           "settled_by_a_paper": overruled, "left_out": left},
+                                           "settled_by_a_paper": overruled, "same_sign": same_sign,
+                                           "left_out": left},
                                           ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     if args.check:
         same = args.out.exists() and args.out.read_text(encoding="utf-8") == text

@@ -27,7 +27,7 @@ classifiers = [
   "Topic :: Text Processing",
 ]
 # pdfintake-data-en is the English data wheel (models, font, canary), pinned by URL and sha256.
-# The v0.1.0 release hosts it; scripts/dev-install.sh overrides this pin for a local checkout.
+# The v0.5.7 release hosts it; scripts/dev-install.sh overrides this pin for a local checkout.
 # Every runtime range stops below the next major, so a new major reaches no install untested.
 # certifi stays open on purpose: its CA roots must stay current.
 dependencies = [
@@ -37,7 +37,7 @@ dependencies = [
   "numpy>=2.0,<3",
   "onnxruntime>=1.31,<2",
   "opencv-python-headless<6",
-  "pdfintake-data-en @ https://github.com/RazorII/pdfintake/releases/download/v0.1.0/pdfintake_data_en-1.0.0-py3-none-any.whl#sha256=25c9bfab9ab7162f41979c665f22601e71f3bee0bac81d3e5f37f3e696be1df6",
+  "pdfintake-data-en @ https://github.com/RazorII/pdfintake/releases/download/v0.5.7/pdfintake_data_en-1.0.1-py3-none-any.whl#sha256=a3bb50bc29acb698c20805bb3570abe5f49dd67aaaf69cea0cb6a308c08f80f3",
   "pikepdf>=10.17,<11",
   "pillow>=13,<14",
   "pillow-heif>=1.8,<2",

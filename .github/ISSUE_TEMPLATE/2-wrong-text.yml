@@ -29,7 +29,7 @@ body:
     attributes:
       label: Language of the page, and the pack it was read with
       description: "The pack is in the record (`pages[].pack`) and `pdfintake packs list` shows the installed ones."
-      placeholder: "Norwegian, read with en 1.0.0"
+      placeholder: "Norwegian, read with en 1.0.1"
     validations:
       required: true
   - type: dropdown

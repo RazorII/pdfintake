@@ -526,11 +526,34 @@ def test_the_committed_history_is_valid_and_the_page_is_current():
     assert br.main(["table", "--check"]) == 0
 
 
+def _text_keys(data: Any, at: tuple[str, ...] = ()) -> list[tuple[str, ...]]:
+    """Where a run file could hold a page's text: any "truth" key, or a "text" key anywhere but the method's
+    description of how pages are scored (method.text, which every run file has)."""
+    found: list[tuple[str, ...]] = []
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k == "truth" or (k == "text" and at + (k,) != ("method", "text")):
+                found.append(at + (k,))
+            found += _text_keys(v, at + (k,))
+    elif isinstance(data, list):
+        for v in data:
+            found += _text_keys(v, at + ("[]",))
+    return found
+
+
+def test_text_keys_allow_the_method_and_find_page_text():
+    run = {"method": {"text": "pdfium text of the output"}, "pages": [{"id": "p", "chars": 3}]}
+    assert _text_keys(run) == []
+    run["pages"][0]["text"] = "made-up page text"
+    run["truth"] = "made-up truth"
+    assert _text_keys(run) == [("pages", "[]", "text"), ("truth",)]
+
+
 def test_no_committed_run_file_holds_text_or_a_home_path():
     for path in sorted((ROOT / "docs" / "benchmarks").glob("*.json")):
         text = path.read_text(encoding="utf-8")
         assert "/Users/" not in text and "/home/" not in text and str(Path.home()) not in text, path.name
-        assert '"truth"' not in text and '"text"' not in text, path.name
+        assert _text_keys(json.loads(text)) == [], path.name
 
 
 # --------------------------------------------------------------------------- an unpublished release

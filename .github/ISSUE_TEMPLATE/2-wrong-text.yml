@@ -1,0 +1,66 @@
+name: Text read wrong
+description: A page came out with wrong, missing or doubled text.
+title: "Text: "
+labels: ["reading"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. This issue is public, so never post the page itself, a screenshot of it, or its words. Make a page that shows the same thing instead: type a few lines in the same language, font and size, print or render it, and run that. A made-up page that shows the problem is the best report there is, and it can become a test.
+
+        Before you write, check SUPPORT.md's [Known and planned](https://github.com/RazorII/pdfintake/blob/main/SUPPORT.md#known-and-planned).
+  - type: input
+    id: version
+    attributes:
+      label: pdfintake version
+      description: "`pdfintake --version`"
+      placeholder: pdfintake X.Y.Z
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and machine
+      description: "For example macOS 15.6 on an M2. On a Mac, Apple's own reader takes part, so the machine matters."
+    validations:
+      required: true
+  - type: input
+    id: language
+    attributes:
+      label: Language of the page, and the pack it was read with
+      description: "The pack is in the record (`pages[].pack`) and `pdfintake packs list` shows the installed ones."
+      placeholder: "Norwegian, read with en 1.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of page
+      options:
+        - a scan
+        - a phone photo
+        - a PDF made on a computer (its own text came out wrong)
+        - a page that mixes printed text and pictures
+    validations:
+      required: true
+  - type: textarea
+    id: lines
+    attributes:
+      label: On the page, and in the text layer
+      description: "From your made-up page only: each line as printed, and as `pdfintake text` gives it back."
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: record
+    attributes:
+      label: What the record says
+      description: "The warning codes, or the output of the jq filter in SUPPORT.md. Never the whole record."
+      render: json
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you post
+      options:
+        - label: The lines above come from a page I made up, not from a real document.
+          required: true

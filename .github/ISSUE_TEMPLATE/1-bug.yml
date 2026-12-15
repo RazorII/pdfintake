@@ -1,0 +1,79 @@
+name: Bug report
+description: Something in pdfintake is broken, from the install to a run.
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. This issue is public, and an edit doesn't take anything back, so read [what never goes in an issue](https://github.com/RazorII/pdfintake/blob/main/SUPPORT.md#what-never-goes-in-an-issue) before you paste: no documents or pages, not even a screenshot, no run records as they are (they hold your file paths), no passwords. Describe a file by its kind instead ("a scanned bank statement, 12 pages"). The title is public too.
+
+        A security or privacy problem, such as text from your documents turning up in a record, a log or an error message, goes [privately](https://github.com/RazorII/pdfintake/security/advisories/new), not here.
+
+        Before you write, check SUPPORT.md's [Known and planned](https://github.com/RazorII/pdfintake/blob/main/SUPPORT.md#known-and-planned): what's there is already on our list.
+  - type: input
+    id: version
+    attributes:
+      label: pdfintake version
+      description: "`pdfintake --version`. From a checkout, add the commit: `git rev-parse --short HEAD`."
+      placeholder: pdfintake X.Y.Z
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and machine
+      description: "For example macOS 15.6 on an M2, Windows 11 on Intel, Ubuntu 24.04 on ARM."
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options:
+        - uv tool install, as the README says
+        - pipx or pip
+        - through the Claude Code plugin
+        - on claude.ai
+        - a checkout of the repository
+    validations:
+      required: true
+  - type: dropdown
+    id: thorough
+    attributes:
+      label: Thorough mode
+      options:
+        - "off, or not set up"
+        - "on (a Mac with Apple silicon)"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: The command
+      description: "What you ran, with every path and file name replaced by a placeholder, such as `pdfintake run '<file>.pdf' --smaller`."
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: record
+    attributes:
+      label: What the record says
+      description: "The exit code, `refusal.code` and the warning codes, or the output of the jq filter in SUPPORT.md. Never the whole record."
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      description: "Describe the file by its kind and the page by what's on it, never by its words."
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you post
+      options:
+        - label: Nothing above holds text from my documents, a path, a file name or a password.
+          required: true

@@ -188,10 +188,22 @@ It covers embedded TrueType and CFF fonts drawn as Type0 (Identity) fonts, and s
 
 ## What it doesn't do (yet)
 
-- **Sign or certify** an exported copy. That's planned for a later version.
-- **Read pictures on pages that also carry printed text** (a photo with a caption, a stamped header). Such pages are left as they are, with a warning.
-- **Perspective-correct or deskew** a phone photo.
 - Hold 16-bit colour images with transparency, 16-bit colour TIFF, or 12-bit and lossless JPEG exactly. Those fail with a clear message rather than lose data.
+
+The limits we plan to fix, with what to do meanwhile, are in SUPPORT.md's [Known and planned](SUPPORT.md#known-and-planned).
+
+## What's planned
+
+The plan release by release is in [What's next for pdfintake](https://github.com/RazorII/pdfintake/issues/1). Nothing here has a date yet.
+
+- Signs like ≈ and − that some older journal PDFs map to the wrong character, read correctly wherever each one can be proven.
+- Every dash between digits read like a hyphen, so a time range such as 08–16 isn't added to the text layer a second time.
+- A newer mlx for thorough mode, once it reads real scans at least as well as the current one.
+- A Scandinavian pack: Norwegian (Bokmål and Nynorsk), Danish and Swedish.
+- Small Thai print read better on Linux and Windows, if the digits stay as accurate as they are now.
+- Pages that mix two languages tested on every change like single-language pages, and a second test set of real scanned pages with checked text, from Wikisource's proofread books.
+- Text inside photos and figures on pages that already carry text.
+- Later, when someone needs it: signing or certifying an exported copy, straightening and cropping phone photos of documents, and installing from PyPI.
 
 ## Use it with Claude
 
@@ -220,7 +232,7 @@ Adding a language, an engine, a pick rule or a platform: [CONTRIBUTING.md](CONTR
 
 ## Questions and bugs
 
-Ask questions in [Discussions](https://github.com/RazorII/pdfintake/discussions/categories/q-a). Report bugs in [Issues](https://github.com/RazorII/pdfintake/issues), with the `--json` record if you can (records hold file paths, counts and hashes, never document text). Security problems: [SECURITY.md](SECURITY.md).
+Ask questions in [Discussions](https://github.com/RazorII/pdfintake/discussions/categories/q-a). Report bugs in [Issues](https://github.com/RazorII/pdfintake/issues/new/choose). Read [SUPPORT.md](SUPPORT.md) first: never post a document, a page or a run record as it is, because records hold your file paths. Security problems: [SECURITY.md](SECURITY.md).
 
 ## Privacy
 

@@ -1,0 +1,36 @@
+name: A language pack
+description: Ask for a language pdfintake doesn't read yet, or offer to help build one.
+title: "Language: "
+labels: ["language"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks. A pack is built and benchmarked with the kit, on public texts only: [docs/add-a-language.md](https://github.com/RazorII/pdfintake/blob/main/docs/add-a-language.md) says how. Check the README's [What's planned](https://github.com/RazorII/pdfintake/blob/main/README.md#whats-planned) first: the Scandinavian languages are already on the list.
+  - type: input
+    id: language
+    attributes:
+      label: Language and writing system
+      placeholder: "Czech, Latin script"
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What pdfintake does with it today
+      description: "The warning it gives and the pack it reads with, from a page you made up. Never a real document."
+  - type: textarea
+    id: texts
+    attributes:
+      label: Public texts in the language
+      description: "Openly licensed sources a test set could be drawn from: Wikipedia, Wikisource's proofread books, public-domain books."
+  - type: dropdown
+    id: help
+    attributes:
+      label: Can you help?
+      multiple: true
+      options:
+        - I can check the text a pack reads
+        - I can test on a Mac
+        - I can test on Linux or Windows
+        - I'd like to build the pack with the kit

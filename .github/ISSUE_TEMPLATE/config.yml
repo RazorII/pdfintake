@@ -1,0 +1,14 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Known and planned
+    url: https://github.com/RazorII/pdfintake/blob/main/SUPPORT.md#known-and-planned
+    about: What we already know about and what's planned. Check it before you write.
+  - name: What's next
+    url: https://github.com/RazorII/pdfintake/issues/1
+    about: The plan release by release.
+  - name: Security or privacy problem
+    url: https://github.com/RazorII/pdfintake/security/advisories/new
+    about: Report it privately, never in an issue. That includes text from your documents turning up in a record, a log or an error message.
+  - name: Question or idea
+    url: https://github.com/RazorII/pdfintake/discussions
+    about: Ask, or suggest something, in Discussions.

@@ -135,7 +135,11 @@ def test_install_smoke_installs_the_tag_and_must_run_the_smoke_test_everywhere()
     runs = "\n".join(str(s.get("run", "")) for s in job["steps"])
     local = '~/.local/bin/"$wheel"'
     assert 'wheel="pdfintake-${TAG#v}-py3-none-any.whl"' in runs
-    assert "claude-plugin/skills/pdfintake/SKILL.md" in runs and "exactly one SHA-256" in runs
+    # The SHA-256 is the one the release lists (its asset digest), never one read from the checkout.
+    assert 'gh api "repos/RazorII/pdfintake/releases/tags/$TAG"' in runs and ".digest" in runs
+    assert "exactly one SHA-256" in runs and "claude-plugin/" not in runs
+    (install_step,) = [s for s in job["steps"] if "uv tool install" in str(s.get("run", ""))]
+    assert install_step.get("env") == {"GH_TOKEN": "${{ github.token }}"}
     curl = f'curl -fsSL -o {local} "https://github.com/RazorII/pdfintake/releases/download/$TAG/$wheel"'
     shasum = ('echo "$pin  $HOME/.local/bin/$wheel" | if command -v sha256sum >/dev/null; then sha256sum -c -; '
               'else shasum -a 256 -c -; fi')

@@ -1,8 +1,8 @@
 """The command, the plugin and the skill carry one version, and a release can only go out whole.
 
-Claude Code only hands out a new copy of a plugin when its version changes, and the skill upgrades
-the command when it's older than the version the skill names. So all three move together on every
-release. pdfintake also pins its data wheels: the pyproject pin of the English wheel must equal the
+Claude Code only hands out a new copy of a plugin when its version changes, so the plugin's version
+moves with the command's on every release. The skill doesn't install the command: it names the
+oldest pdfintake it works with, which never leads the release. pdfintake also pins its data wheels: the pyproject pin of the English wheel must equal the
 index's ``en`` entry, every published pack needs a canary, and ``index.json`` must regenerate
 identically (strictly at release: nothing in packs/ ahead of it).
 
@@ -104,18 +104,35 @@ def test_plugin_version_matches_package():
     assert manifest["version"] == __version__
 
 
-def test_skill_names_the_current_version():
+def _version(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in v.split("."))
+
+
+def test_the_skill_and_the_plugin_readme_name_one_minimum_version():
+    """The plugin doesn't install pdfintake: section 1 of the skill tells the user which pdfintake it
+    needs, and the plugin README says the same. That minimum moves only when the skill needs a newer
+    pdfintake, so it may trail the release, but never lead it."""
     skill = _need(SKILL).read_text(encoding="utf-8")
-    named = set(re.findall(r"pdfintake (\d+\.\d+\.\d+) or newer", skill)) | set(re.findall(r"older than (\d+\.\d+\.\d+)", skill))
-    assert named == {__version__}, named
+    plugin = _need(PLUGIN_README).read_text(encoding="utf-8")
+    find = re.search(r"^## 1\. Find pdfintake\n(.*?)(?=^## 2\. )", skill, flags=re.S | re.M)
+    assert find, "SKILL.md has no '## 1. Find pdfintake' section"
+    older = set(re.findall(r"older than (\d+\.\d+\.\d+)", find.group(1)))
+    newer = set(re.findall(r"(\d+\.\d+\.\d+) or newer", find.group(1)))
+    assert older and newer, (older, newer)
+    in_skill = set(re.findall(r"pdfintake (\d+\.\d+\.\d+) or newer", skill)) | set(
+        re.findall(r"older than (\d+\.\d+\.\d+)", skill))
+    in_plugin = set(re.findall(r"pdfintake (\d+\.\d+\.\d+) or newer", plugin))
+    assert in_plugin, "the plugin README doesn't say which pdfintake it needs"
+    named = older | newer | in_skill | in_plugin
+    assert len(named) == 1, named
+    (minimum,) = named
+    assert _version(minimum) <= _version(__version__), (minimum, __version__)
 
 
 README = ROOT / "README.md"
 PLUGIN_README = PLUGIN / "README.md"
 WHEEL_URL = re.compile(r"https://github\.com/RazorII/pdfintake/releases/download/v(\d+\.\d+\.\d+)/"
                        r"pdfintake-(\d+\.\d+\.\d+)-py3-none-any\.whl")
-WHEEL_SHA = re.compile(r'echo "([0-9a-f]{64})  \$HOME/\.local/bin/(pdfintake-\d+\.\d+\.\d+-py3-none-any\.whl)" '
-                       r"\| if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi")
 HEX64 = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
 NOT_THE_WHEEL = re.compile(r"git\+https?://github\.com/RazorII/pdfintake|github\.com/RazorII/pdfintake/archive/|"
                            r"codeload\.github\.com")
@@ -129,29 +146,17 @@ def _wheel_url() -> str:
     return f"https://github.com/RazorII/pdfintake/releases/download/v{__version__}/{_wheel()}"
 
 
-def _pins(text: str) -> set[str]:
-    """The SHA-256s on the lines that name this version's wheel."""
-    return {h for line in text.splitlines() if _wheel() in line for h in HEX64.findall(line)}
-
-
-def _skill_block(text: str, needle: str) -> str:
-    (block,) = [b for b in re.findall(r"```\n(.*?)```", text, flags=re.S) if _wheel() in b and needle in b]
-    return " ".join(line.strip() for line in block.strip().splitlines())
-
-
 @pytest.mark.parametrize("doc", [SKILL, README, PLUGIN_README], ids=["SKILL", "README", "plugin-README"])
 def test_every_install_line_is_this_releases_wheel(doc: Path):
     text = _need(doc).read_text(encoding="utf-8")
-    assert set(WHEEL_URL.findall(text)) == {(__version__, __version__)}, f"{doc.name}: {WHEEL_URL.findall(text)}"
+    # Only the root README installs pdfintake; the plugin points there (tests/test_plugin_folder.py).
+    want = {(__version__, __version__)} if doc == README else set()
+    assert set(WHEEL_URL.findall(text)) == want, f"{doc.name}: {WHEEL_URL.findall(text)}"
     assert not NOT_THE_WHEEL.search(text), f"{doc.name}: an install from git or a source archive"
 
 
-def test_the_skill_and_the_plugin_readme_pin_the_wheel_by_one_sha256_and_the_readme_by_none():
-    skill, plugin, readme = (_need(p).read_text(encoding="utf-8") for p in (SKILL, PLUGIN_README, README))
-    pins = _pins(skill)
-    assert len(pins) == 1 and _pins(plugin) == pins, (pins, _pins(plugin))
-    assert {name for _sha, name in WHEEL_SHA.findall(skill)} == {_wheel()}
-    assert {sha for sha, _name in WHEEL_SHA.findall(skill)} == pins
+def test_the_readme_installs_the_wheel_and_carries_no_sha256():
+    readme = _need(README).read_text(encoding="utf-8")
     # The wheel's metadata embeds the root README, so it can never hold the wheel's own hash.
     assert f"uv tool install --python 3.14 {_wheel_url()}" in readme
     assert not HEX64.search(readme), "the root README carries a SHA-256"
@@ -179,29 +184,7 @@ def test_every_wheel_install_names_a_python_the_wheel_supports():
                 if ".whl" in cmd or "$wheel" in cmd or "pdfintake[" in cmd:
                     seen += 1
                     assert want in cmd, (path.name, cmd)
-    assert seen == 8, seen
-
-
-@pytest.mark.parametrize("needle, install", [
-    ("pdfintake wasn't installed", "uv tool install --force --python 3.14 ~/.local/bin/{w}"),
-    ("thorough mode's libraries", 'uv tool install --force --python 3.14 "pdfintake[thorough] @ file://$HOME/.local/bin/{w}"'),
-], ids=["install", "thorough"])
-def test_the_skill_checks_the_wheel_before_uv_installs_it(needle: str, install: str):
-    skill = _need(SKILL).read_text(encoding="utf-8")
-    block = _skill_block(skill, needle)
-    local = f"~/.local/bin/{_wheel()}"                   # it keeps its wheel file name, which uv reads
-    assert f"curl -fsSL -o {local} {_wheel_url()}" in block
-    assert block.index("curl ") < block.index("sha256sum -c -") < block.index("uv tool install"), block
-    assert install.format(w=_wheel()) in block
-    assert block.count("uv tool install") == 1
-    _ok, failed = block.split(" || ", 1)
-    assert f"rm -f {local}" in failed and "false" in failed, "a bad download is deleted, and the command fails"
-    assert "A wheel that doesn't match the fingerprint is deleted before anything is installed." in skill
-
-
-def test_the_plugin_readme_shows_the_skills_install_command():
-    block = _skill_block(_need(SKILL).read_text(encoding="utf-8"), "pdfintake wasn't installed")
-    assert block in _need(PLUGIN_README).read_text(encoding="utf-8")
+    assert seen == 5, seen         # the README (2), thorough.py, cli.py and install-smoke.yml
 
 
 def test_no_install_anywhere_is_git_or_a_source_archive():
@@ -214,49 +197,6 @@ def test_no_install_anywhere_is_git_or_a_source_archive():
     # carried no wheel, so it takes their tag. That is its one git install (tests/test_bench_release.py
     # checks it prefers the wheel), and it's no install instruction to anyone.
     assert hits == ["tools/bench_release.py: git+https://github.com/RazorII/pdfintake"]
-
-
-def _bash_for_the_skill() -> str | None:
-    """The shell the skill's command runs in: Git Bash on Windows (never WSL's bash.exe), bash elsewhere."""
-    if sys.platform == "win32":
-        for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramW6432", "")):
-            exe = Path(base) / "Git" / "bin" / "bash.exe"
-            if base and exe.is_file():
-                return str(exe)
-        return None
-    return shutil.which("bash")
-
-
-@pytest.mark.parametrize("fallback", [False, True], ids=["sha256sum", "shasum"])
-@pytest.mark.parametrize("good", [True, False], ids=["match", "mismatch"])
-def test_the_skills_checksum_step_runs_in_this_os_shell(tmp_path: Path, good: bool, fallback: bool):
-    """The skill checks the download with `sha256sum -c -` (`shasum -a 256 -c -` where there's no
-    sha256sum) in the shell tool: Git Bash on Windows, bash on macOS and Linux. CI runs this on all
-    three, so a shell without either fails before a release, not on a user's computer. Git Bash has
-    no shasum: the first version of this check found that on Windows CI."""
-    bash = _bash_for_the_skill()
-    if bash is None:
-        pytest.skip("no Git Bash here")
-    skill = _need(SKILL).read_text(encoding="utf-8")
-    (line,) = {m.group(0) for m in WHEEL_SHA.finditer(skill)}
-    home = tmp_path / "home"
-    (home / ".local" / "bin").mkdir(parents=True)
-    data = b"stand-in wheel bytes"
-    (home / ".local" / "bin" / _wheel()).write_bytes(data)
-    sha = hashlib.sha256(data).hexdigest() if good else "0" * 64
-    cmd = HEX64.sub(sha, line)
-    env = dict(os.environ, HOME=home.as_posix() if sys.platform != "win32" else str(home))
-    if fallback:
-        # A Mac without sha256sum: a PATH that holds only shasum, so the skill's line falls back to it.
-        shasum = shutil.which("shasum")
-        if sys.platform == "win32" or shasum is None:
-            pytest.skip("no shasum here to fall back to")
-        only = tmp_path / "only-shasum"
-        only.mkdir()
-        (only / "shasum").symlink_to(shasum)
-        env["PATH"] = str(only)
-    proc = subprocess.run([bash, "-c", cmd], env=env, capture_output=True, text=True, timeout=60)
-    assert (proc.returncode == 0) is good, (proc.returncode, proc.stdout, proc.stderr)
 
 
 # --- runtime ranges
@@ -667,22 +607,22 @@ else:
     sys.exit(99)
 '''
 
-FAKE_PIN_WHEEL = r'''
-"""A stand-in for tools/pin_wheel.py --check --out DIR: a deterministic wheel for the repo's version."""
+FAKE_BUILD_WHEEL = r'''
+"""A stand-in for tools/build_wheel.py --out DIR: a deterministic wheel for the repo's version."""
 import os, re, sys
 from pathlib import Path
 version = re.search(r'__version__ = "(.+)"', Path("src/pdfintake/__init__.py").read_text()).group(1)
 name = os.environ.get("FAKE_CODE_NAME") or f"pdfintake-{version}-py3-none-any.whl"
 data = f"fake code wheel {version} {os.environ.get('FAKE_CODE_SALT', '')}".encode()
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as log:
-    log.write("pin_wheel " + " ".join(sys.argv[1:2]) + "\n")
-assert sys.argv[1] == "--check" and sys.argv[2] == "--out", sys.argv
-out = Path(sys.argv[3])
+    log.write("build_wheel " + " ".join(sys.argv[1:2]) + "\n")
+assert sys.argv[1] == "--out" and len(sys.argv) == 3, sys.argv
+out = Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 (out / name).write_bytes(data)
 import hashlib
 print(f"{hashlib.sha256(data).hexdigest()}  {name}")
-sys.exit(int(os.environ.get("FAKE_PIN_RC", "0")))
+sys.exit(int(os.environ.get("FAKE_BUILD_RC", "0")))
 '''
 
 FAKE_DATAWHEEL = r'''
@@ -776,10 +716,9 @@ class FakeRelease:
         shutil.copy(SCRIPTS / "release.sh", self.root / "scripts/release.sh")
         shutil.copy(SCRIPTS / "dev-install.sh", self.root / "scripts/dev-install.sh")   # the real rebuild
         shutil.copy(CANARY_ENV, self.root / "tools/canary-env.txt")
-        (self.root / "tools/pin_wheel.py").write_text(FAKE_PIN_WHEEL, encoding="utf-8")
+        (self.root / "tools/build_wheel.py").write_text(FAKE_BUILD_WHEEL, encoding="utf-8")
         shutil.copy(SCRIPTS / "bench_history.py", self.root / "scripts/bench_history.py")
         self.write_bench_history([{"version": self.VERSION, "date": "2026-01-02", "no_run": "made-up reason"}])
-        self.write_pins()
         _shell(self.root / "scripts/vision-local.sh", 'echo "vision-local" >> "$FAKE_LOG"\nexit "${FAKE_VISION_RC:-0}"\n')
         _shell(self.root / "scripts/thorough-local.sh",
                'echo "thorough-local" >> "$FAKE_LOG"\nexit "${FAKE_THOROUGH_RC:-0}"\n')
@@ -823,19 +762,9 @@ class FakeRelease:
                            capture_output=True)
 
     def code(self, *, salt: str = "") -> tuple[str, str, int]:
-        """The pdfintake wheel the fake pin_wheel.py builds: name, sha256, bytes."""
+        """The pdfintake wheel the fake build_wheel.py builds: name, sha256, bytes."""
         data = f"fake code wheel {self.VERSION} {salt}".encode()
         return f"pdfintake-{self.VERSION}-py3-none-any.whl", hashlib.sha256(data).hexdigest(), len(data)
-
-    def write_pins(self, sha: str | None = None, *, only: str | None = None) -> None:
-        name, real, _ = self.code()
-        line = (f'curl -fsSL -o ~/.local/bin/{name} https://github.com/RazorII/pdfintake/releases/download/'
-                f'v{self.VERSION}/{name} && echo "{sha or real}  $HOME/.local/bin/{name}" | shasum -a 256 -c -\n')
-        for doc in ("claude-plugin/skills/pdfintake/SKILL.md", "claude-plugin/README.md"):
-            path = self.root / doc
-            path.parent.mkdir(parents=True, exist_ok=True)
-            pinned = sha if (only is None or only == doc) else None
-            path.write_text("# Install\n\n" + line.replace(sha or real, pinned or real), encoding="utf-8")
 
     def final_assets(self, tag: str = "v0.2.0") -> dict[str, str]:
         """What the published release holds: the data wheels it hosts and the pdfintake wheel."""
@@ -924,7 +853,7 @@ def test_release_happy_path_publishes_an_immutable_release_with_every_pinned_dig
                                        "git push --atomic", "gh release create v0.2.0", "gh workflow run pack-publish.yml",
                                        "gh run watch", "gh release upload v0.2.0", "gh release edit v0.2.0")]
     assert order == sorted(order), rel.calls()
-    assert rel.index_of("pin_wheel --check") < rel.index_of("scanner check") < rel.index_of("git tag -a v0.2.0")
+    assert rel.index_of("build_wheel --out") < rel.index_of("scanner check") < rel.index_of("git tag -a v0.2.0")
     scanned = [c for c in rel.calls() if c.startswith("scanner")][0]
     assert scanned.startswith("scanner check ") and rel.wheel("en")[0] in scanned and rel.wheel("th")[0] in scanned
     assert scanned.endswith(rel.code()[0]), "the pdfintake wheel is scanned with the data wheels"
@@ -1243,19 +1172,10 @@ def test_a_rerun_after_a_partial_upload_uploads_the_rest(rel: FakeRelease):
 
 
 @posix
-def test_a_failed_pin_check_tags_nothing(rel: FakeRelease):
-    proc = rel.run(FAKE_PIN_RC="1")
+def test_a_failed_wheel_build_tags_nothing(rel: FakeRelease):
+    proc = rel.run(FAKE_BUILD_RC="1")
     assert proc.returncode != 0
     assert not rel.tagged() and not any(c.startswith("scanner") for c in rel.calls())
-
-
-@posix
-@pytest.mark.parametrize("doc", ["claude-plugin/skills/pdfintake/SKILL.md", "claude-plugin/README.md"])
-def test_the_built_wheel_is_hashed_again_against_both_pins(rel: FakeRelease, doc: str):
-    rel.write_pins("d" * 64, only=doc)
-    proc = rel.run()
-    assert proc.returncode != 0 and f"{doc} pins" in proc.stderr and "pin_wheel.py --write" in proc.stderr, proc.stderr
-    assert not rel.tagged()
 
 
 @posix

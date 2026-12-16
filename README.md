@@ -35,7 +35,7 @@ pdfintake doctor
 
 `pdfintake doctor` checks that the OCR engines, the English data and the cache work, and says what's wrong if they don't. If the shell says `pdfintake` isn't found, uv put it in `~/.local/bin`, which isn't on your PATH yet: `uv tool update-shell` fixes that.
 
-Each release attaches this wheel to its GitHub release, and the Claude plugin's skill checks it against a SHA-256 before installing it. pipx and pip work too, with an explicit Python 3.11 to 3.14 (`pipx install --python python3.12 https://github.com/RazorII/pdfintake/releases/download/v0.5.6/pdfintake-0.5.6-py3-none-any.whl`). To update later, install the next release's wheel the same way: `uv tool upgrade` keeps an install on the wheel it came from.
+Each release attaches this wheel to its GitHub release, which can't be changed once it's published, and the release page lists the wheel's SHA-256 if you want to check your download. pipx and pip work too, with an explicit Python 3.11 to 3.14 (`pipx install --python python3.12 https://github.com/RazorII/pdfintake/releases/download/v0.5.6/pdfintake-0.5.6-py3-none-any.whl`). To update later, install the next release's wheel the same way: `uv tool upgrade` keeps an install on the wheel it came from.
 
 ### Platforms
 
@@ -227,7 +227,7 @@ claude plugin marketplace add RazorII/claude-plugins
 claude plugin install pdfintake@razorii
 ```
 
-The plugin installs pdfintake on first use if it isn't there yet, pinned to the release the plugin belongs to. What it runs and downloads, and the five commands to allow in Claude Code so a batch never stops on a permission prompt, are listed in [claude-plugin/README.md](claude-plugin/README.md).
+Install pdfintake first, as in [Install](#install): the plugin doesn't install it, and if it's missing, Claude points you back there. What it runs and downloads, and the five commands to allow in Claude Code so a batch never stops on a permission prompt, are listed in [claude-plugin/README.md](claude-plugin/README.md).
 
 Claude Code doesn't update plugins from this marketplace on its own until you let it: in `/plugin`, open **Marketplaces**, pick **razorii** and choose **Enable auto-update**. Without that, update by hand with `claude plugin update pdfintake@razorii`.
 

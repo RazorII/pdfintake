@@ -11,25 +11,23 @@ English is built in, and French, German, Hungarian, Italian, Polish, Portuguese,
 - A place where Claude can run commands: Claude Code on macOS, Windows or Linux, or claude.ai's own sandbox.
 - Python 3.11 to 3.14. uv picks a suitable Python on its own.
 - A Mac with Apple silicon and macOS 15 or newer, 64-bit Windows 10 or newer on an Intel or AMD processor, or 64-bit Linux (x86_64 or ARM). Intel Macs and Windows on ARM aren't supported yet, because two of the libraries pdfintake needs have no build for them.
-- Internet access the first time, to install pdfintake and its libraries, and whenever a document needs a language pack that isn't downloaded yet.
+- pdfintake 0.5.6 or newer, installed as [its README says](https://github.com/RazorII/pdfintake#install). The plugin doesn't install it.
+- Internet access whenever a document needs a language pack that isn't downloaded yet.
 
 ## What the plugin runs and connects to
 
 - **The plugin is one skill**: instructions that tell Claude how to use the `pdfintake` command. It has no hooks, no MCP servers and no background processes.
-- **It runs one command, `pdfintake`**, MIT licensed, source at [github.com/RazorII/pdfintake](https://github.com/RazorII/pdfintake). If it isn't installed, Claude installs the release this plugin belongs to: it downloads that release's wheel from GitHub, checks it against the SHA-256 written into the skill, and only then installs it with uv. A download that doesn't match is deleted before anything is installed:
-
-  ```
-  mkdir -p ~/.local/bin && curl -fsSL -o ~/.local/bin/pdfintake-0.5.6-py3-none-any.whl https://github.com/RazorII/pdfintake/releases/download/v0.5.6/pdfintake-0.5.6-py3-none-any.whl && echo "7b30c2c7e6d7966017f5cd9d909e5ccb3d3ed1764125db3ce103fda3ef168a0f  $HOME/.local/bin/pdfintake-0.5.6-py3-none-any.whl" | if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi && uv tool install --force --python 3.14 ~/.local/bin/pdfintake-0.5.6-py3-none-any.whl && rm ~/.local/bin/pdfintake-0.5.6-py3-none-any.whl || { rm -f ~/.local/bin/pdfintake-0.5.6-py3-none-any.whl; echo "pdfintake wasn't installed"; false; }
-  ```
+- **It runs one command, `pdfintake`**, MIT licensed, source at [github.com/RazorII/pdfintake](https://github.com/RazorII/pdfintake). The plugin doesn't install it: if it's missing, Claude tells you and points you to the install instructions in pdfintake's README.
 - **pdfintake does all its work on your computer.** OCR runs locally with Tesseract, RapidOCR and, on a Mac, Apple Vision. pdfintake never starts another program while it works, so no outside PDF or OCR tool ever touches your files.
 - **It connects to these sites and no others:**
-  - `github.com`: to install the command, and to download the English data and any language pack, which are files attached to pdfintake's own GitHub releases.
+  - `github.com`: where pdfintake is installed from, and where the English data and any language pack come from, as files attached to pdfintake's own GitHub releases.
   - `release-assets.githubusercontent.com`: where GitHub serves those release files from (github.com redirects there).
-  - `pypi.org` and `files.pythonhosted.org`: the Python libraries pdfintake needs (pikepdf, Pillow, Tesseract's Python binding and others), installed once by uv.
+  - `pypi.org` and `files.pythonhosted.org`: the Python libraries pdfintake needs (pikepdf, Pillow, Tesseract's Python binding and others), when you install pdfintake with uv.
+  - `huggingface.co` and its download hosts under `hf.co`: thorough mode's model, downloaded once, and only if you turn thorough mode on (Apple silicon only).
 
   No telemetry, no analytics, no other servers ([privacy policy](https://github.com/RazorII/pdfintake/blob/main/PRIVACY.md)).
 - **Every download is checked.** Each language pack has a SHA-256 fingerprint built into pdfintake, and each file inside it is checked again every time it's used. GitHub's immutable releases mean a published pack can't be swapped later. A pack is data only (models, fonts and a test image) and is never run as code.
-- **A language pack is downloaded only when a document needs it**, without asking, so a batch never stops. Say "don't download anything" and pdfintake stays offline, reading those pages with English instead. A pack is kept in pdfintake's cache, so it's downloaded once per computer. In claude.ai each new chat starts in a fresh sandbox, so pdfintake and its libraries (about 150 to 180 MB) are installed again there.
+- **A language pack is downloaded only when a document needs it**, without asking, so a batch never stops. Say "don't download anything" and pdfintake stays offline, reading those pages with English instead. A pack is kept in pdfintake's cache, so it's downloaded once per computer. In claude.ai each new chat starts in a fresh sandbox, so pdfintake and its libraries (about 150 to 180 MB) have to be installed again in each chat.
 - **It writes only new files**, next to the original or in the folder you name: `<name> (searchable).pdf`, `<name> (compact).pdf`, `<name> (smaller).pdf` if you asked for smaller files, and `<name> (searchable copy).pdf` for originals pdfintake won't change (papers from the other side of a deal, evidence originals, signed, PDF/A and password-protected files). It never replaces an existing file unless you say so, and a searchable copy never replaces one at all.
 - **Password-protected files.** Nobody is asked for a password during a run. pdfintake tries the passwords you saved before, in a file on your computer that only you can read. A file none of them opens is skipped and left exactly as it is, and Claude lists the skipped files once at the end. Give Claude the password then and it saves it for next time: it writes it to a temporary file, never into a command, has pdfintake add it to the saved list, and deletes the temporary file. A password you type in the chat stays in the chat. The searchable copy has no password, so search tools can read it, and so can anyone with the file. The original keeps its protection.
 
@@ -75,6 +73,6 @@ Claude Code asks before each new command it runs. So that a batch doesn't stop o
 }
 ```
 
-`pdfintake --version` and `pdfintake doctor` only report what's installed and whether it works. `pdfintake run` and `pdfintake apply` never change an input: they write new files next to each original or into the folder you name, download a language pack a document needs (as described above), and replace a file only when pdfintake made it before and you said to replace it. `pdfintake text` only reads a PDF's existing text layer. Every other command stays on ask: Claude Code shows its permission prompt before Claude installs pdfintake, sets up thorough mode (a 4.4 GB download), saves a password, or makes a copy to share (`pdfintake export`).
+`pdfintake --version` and `pdfintake doctor` only report what's installed and whether it works. `pdfintake run` and `pdfintake apply` never change an input: they write new files next to each original or into the folder you name, download a language pack a document needs (as described above), and replace a file only when pdfintake made it before and you said to replace it. `pdfintake text` only reads a PDF's existing text layer. Every other command stays on ask: Claude Code shows its permission prompt before Claude sets up thorough mode (a 4.4 GB download), saves a password, or makes a copy to share (`pdfintake export`).
 
 Source, issues and the full documentation: [github.com/RazorII/pdfintake](https://github.com/RazorII/pdfintake). MIT licensed.

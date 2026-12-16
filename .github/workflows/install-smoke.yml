@@ -1,14 +1,15 @@
 name: install-smoke
 
-# Installs a published release the way the plugin's skill tells a user to, on Linux, Windows and
-# macOS: download the wheel attached to the release, check it (`sha256sum -c`, or `shasum -a 256 -c` where there's no sha256sum) against the one
-# SHA-256 the skill pins at that tag, and `uv tool install --python 3.14` that file, as the skill does: uv picks
+# Installs a published release the way the README tells a user to, on Linux, Windows and macOS:
+# download the wheel attached to the release, check it (`sha256sum -c`, or `shasum -a 256 -c` where there's no sha256sum) against the one
+# SHA-256 the release lists for it (GitHub's asset digest, locked once the release is immutable), and
+# `uv tool install --python 3.14` that file, as the README does: uv picks
 # its Python before it reads a local wheel's requires-python, and macOS runners default to a newer one. Then it runs tests/e2e/test_sandbox_smoke.py against that install from a separate
 # environment holding only pytest: the install reports the tag's version, its package data is all
 # there, doctor says ready, an English page is read, and a first run on a page in another language
 # fetches that pack from the release's own assets and reads it. The tag is checked out, without
-# credentials and only after it matches vX.Y.Z, to read the skill's pin and the test file; nothing of
-# the checkout is installed.
+# credentials and only after it matches vX.Y.Z, to read the test file; nothing of the checkout is
+# installed. The release's digest is read with the job's read-only token.
 #
 # Safety: started by hand only (workflow_dispatch), with a read-only token and no stored secrets.
 # The tag and pack id reach the shell only through environment variables, and only after they match
@@ -58,12 +59,14 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: "0.13.5"   # the uv pack-publish.yml installs by digest
-      - name: Install the release wheel, checked against the skill's pin
+      - name: Install the release wheel, checked against the SHA-256 the release lists
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           wheel="pdfintake-${TAG#v}-py3-none-any.whl"
-          pins="$(grep -F "$wheel" claude-plugin/skills/pdfintake/SKILL.md | grep -oE '[0-9a-f]{64}' | sort -u)"
-          [ "$(printf '%s\n' "$pins" | grep -c .)" = 1 ] || { echo "::error::the skill at $TAG must pin exactly one SHA-256 for $wheel"; exit 1; }
+          pins="$(gh api "repos/RazorII/pdfintake/releases/tags/$TAG" --jq ".assets[] | select(.name == \"$wheel\") | .digest" | sed -n 's/^sha256://p' | grep -xE '[0-9a-f]{64}' | sort -u)"
+          [ "$(printf '%s\n' "$pins" | grep -c .)" = 1 ] || { echo "::error::the $TAG release must list exactly one SHA-256 for $wheel"; exit 1; }
           pin="$pins"
           mkdir -p ~/.local/bin
           curl -fsSL -o ~/.local/bin/"$wheel" "https://github.com/RazorII/pdfintake/releases/download/$TAG/$wheel"

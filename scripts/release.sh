@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 # Tag a pdfintake release, push it, publish it as an immutable GitHub release, and prove it.
 #
-# The plugin's skill installs pdfintake from the wheel attached to this version's GitHub release,
-# checked against a SHA-256 written into the skill, so the release must hold exactly the wheel the
-# skill pins: a release without it, or with any other file under that name, breaks every new
-# install. The pin is written before the release exists (tools/pin_wheel.py --write, committed on
-# its own), because the build backend is pinned exactly and one commit builds the same wheel byte
-# for byte. `git push --follow-tags` skips lightweight tags, so a tag can stay local without anyone
-# noticing; this script pushes the tag itself.
+# pdfintake is installed from the wheel attached to this version's GitHub release: the release
+# attaches the wheel built from the tagged commit, and the release page lists its SHA-256. The build
+# backend is pinned exactly, so one commit builds the same wheel byte for byte, and immutable
+# releases lock the wheel once it's published. `git push --follow-tags` skips lightweight tags, so a
+# tag can stay local without anyone noticing; this script pushes the tag itself.
 #
 # pdfintake also hosts its data wheels (English and the language packs) as release assets, and the
 # core pins them by SHA-256. So before anything is tagged this script refuses unless:
@@ -25,9 +23,9 @@
 #     pack's canary before the build; the computer and its uv are this one's), and must match byte
 #     for byte, and the ones an earlier release hosts must already be published there, immutable,
 #     with the same digest;
-#   - the pdfintake wheel built from HEAD (tools/pin_wheel.py --check, which builds it from a clean
-#     export with uv build --wheel) is the one the skill and the plugin README pin, and its SHA-256
-#     is checked again here against both;
+#   - the pdfintake wheel builds from HEAD (tools/build_wheel.py, which builds it from a clean
+#     export with uv build --wheel) under this version's name; that build is the wheel the release
+#     attaches, at the SHA-256 the release page lists;
 #   - the release scan (RELEASE_SCAN, below) finds nothing in the wheels this release hosts,
 #     the pdfintake wheel among them.
 # Then it records every pack version the index pins as published by this release, in
@@ -46,7 +44,7 @@
 #
 # usage: RELEASE_SCAN='<command> [args...]' scripts/release.sh X.Y.Z
 # Environment: PYTHON (default python3) has pdfintake[test] installed; uv is on PATH (or UV names
-# it) for scripts/dev-install.sh's canary environment and tools/pin_wheel.py's build. RELEASE_SCAN is required:
+# it) for scripts/dev-install.sh's canary environment and tools/build_wheel.py's build. RELEASE_SCAN is required:
 # the maintainer's release scan, a command (split on whitespace, never globbed; one line) that is
 # run with the wheels this release hosts as its arguments (a relative command path is taken from
 # where you start the script). A non-zero exit stops the release before anything is tagged.
@@ -106,24 +104,12 @@ def wheel_name(distribution, version):
     return f"{distribution.replace('-', '_')}-{version}-py3-none-any.whl"
 
 
-HEX64 = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
-PINNED = ("claude-plugin/skills/pdfintake/SKILL.md", "claude-plugin/README.md")
-
-
 def code_wheel(folder, name):
-    """The folder holds exactly this release's pdfintake wheel, pinned by the skill and the plugin
-    README; prints its SHA-256."""
+    """The folder holds exactly this release's pdfintake wheel; prints its SHA-256."""
     built = sorted(p.name for p in Path(folder).glob("*.whl"))
     if built != [name]:
-        die(f"tools/pin_wheel.py built {built}, expected [{name!r}]")
-    sha = hashlib.sha256((Path(folder) / name).read_bytes()).hexdigest()
-    for doc in PINNED:
-        text = Path(doc).read_text(encoding="utf-8")
-        found = {h for line in text.splitlines() if name in line for h in HEX64.findall(line)}
-        if found != {sha}:
-            die(f"{doc} pins {sorted(found) or 'nothing'}; the built wheel is {sha} for {name}. "
-                "Run python3 tools/pin_wheel.py --write and commit the pin")
-    print(sha)
+        die(f"tools/build_wheel.py built {built}, expected [{name!r}]")
+    print(hashlib.sha256((Path(folder) / name).read_bytes()).hexdigest())
 
 
 def missing(release_json, expect, tag):
@@ -401,15 +387,15 @@ for host in $older; do
   helper check "$work/release-$host.json" "$work/expect.tsv" "$host" older
 done
 
-# Gate 4c: the pdfintake wheel. pin_wheel.py builds it from a clean export of HEAD and exits 1 when
-# the skill or the plugin README pins anything else; the helper hashes the kept copy against both
-# again. It joins the expected assets of this release, after the data wheels have been planned.
+# Gate 4c: the pdfintake wheel. build_wheel.py builds it from a clean export of HEAD, and that build
+# is the wheel the release attaches; the helper checks its name and hashes it. It joins the expected
+# assets of this release, after the data wheels have been planned.
 name="pdfintake-$v-py3-none-any.whl"
-"$py" tools/pin_wheel.py --check --out "$work/code" > "$work/pin.txt" </dev/null
+"$py" tools/build_wheel.py --out "$work/code" > "$work/build.txt" </dev/null
 code_sha="$(helper code-wheel "$work/code" "$name")"
 code_wheel="$work/code/$name"
 printf 'pdfintake\t%s\t%s\t%s\t%s\n' "$tag" "$name" "$code_sha" "$(wc -c < "$code_wheel" | tr -d ' ')" >> "$work/expect.tsv"
-echo "$name is the wheel the skill pins, sha256:$code_sha"
+echo "$name is the wheel this release attaches, sha256:$code_sha"
 
 # Gate 5: the release scan (RELEASE_SCAN) on the wheels this release will host: the pdfintake
 # wheel, and the data wheels it hosts, if any.
@@ -452,7 +438,7 @@ st="$(helper state "$work/releases.json" "$tag" "$work/expect.tsv")"
 state="${st%% *}"; id="${st##* }"
 if [ "$state" = missing ]; then
   gh release create "$tag" --repo "$slug" --draft --verify-tag --title "pdfintake $v" \
-    --notes "pdfintake $v. Install the attached $name; the plugin's skill checks its SHA-256 first."
+    --notes "pdfintake $v. Install the attached $name as the README says."
   # GitHub's release listing can lag the create by a few seconds (the v0.1.0 draft was missing from
   # the first look), so look again before giving up.
   for _ in $(seq 1 10); do

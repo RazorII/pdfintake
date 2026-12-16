@@ -1,7 +1,11 @@
 """The plugin folder holds only what the Claude plugin directory accepts.
 
 * No ``bin/``, no package-manager config, no hooks and no ``.mcp.json``: the plugin is one skill
-  that installs the pinned command, nothing that runs on its own.
+  that runs the pdfintake command, nothing that runs on its own.
+* No file shows a download-and-run command: no install or download command (``curl``,
+  ``pip install``, ``uv tool install`` and the like), no ``releases/download/`` URL and no SHA-256.
+  The directory refuses a plugin that shows one and asks it to point to the tool's own install
+  instructions instead, so the plugin never installs pdfintake.
 * Only text and image files of the allowed types, each non-image under 256 KiB, at most 512 files.
 * SKILL.md's frontmatter keys are a subset of the directory's list, and no file names
   ``${CLAUDE_*}`` (a plugin-runtime variable a directory plugin must not depend on).
@@ -41,6 +45,12 @@ PACKAGE_MANAGER_FILES = {
 }
 CLAUDE_VAR = re.compile(r"\$\{CLAUDE_[A-Za-z0-9_]*\}")
 QUESTION_TOOLS = ("AskUserQuestion",)
+# Commands, not the word "install": the skill and the README say "install" in plain prose.
+INSTALL_COMMANDS = re.compile(
+    r"(?<![A-Za-z0-9_-])(?:curl|wget|uv\s+tool\s+install|uv\s+pip\s+install|pip3?\s+install|pipx|uvx|uv\s+run|"
+    r"npx|brew\s+install|git\s+clone|certutil|Invoke-WebRequest|iwr)(?![A-Za-z0-9_-])", re.I)
+RELEASE_DOWNLOAD = re.compile(r"releases/download/")
+SHA256 = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{64}(?![0-9A-Fa-f])")
 
 
 def _need(path: Path, what: str) -> None:
@@ -90,6 +100,21 @@ def file_problems(plugin: Path) -> list[str]:
         if p.suffix.lower() not in IMAGE_SUFFIXES and p.suffix.lower() in ALLOWED_SUFFIXES:
             if CLAUDE_VAR.search(p.read_text(encoding="utf-8", errors="replace")):
                 problems.append(f"{rel}: names a ${{CLAUDE_*}} variable")
+    return problems
+
+
+def download_problems(plugin: Path) -> list[str]:
+    """Every install or download command, release-download URL and SHA-256 in the plugin's text files."""
+    problems = []
+    for p in _files(plugin):
+        if p.suffix.lower() in IMAGE_SUFFIXES:
+            continue
+        rel = p.relative_to(plugin).as_posix()
+        for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
+            for what, rx in (("an install or download command", INSTALL_COMMANDS),
+                             ("a release-download URL", RELEASE_DOWNLOAD), ("a SHA-256", SHA256)):
+                for m in rx.finditer(line):
+                    problems.append(f"{rel}:{n}: {what} ({m.group(0)!r})")
     return problems
 
 
@@ -155,6 +180,11 @@ def test_plugin_files_are_allowed_types_and_sizes():
     assert file_problems(PLUGIN) == []
 
 
+def test_the_plugin_shows_no_download_and_run_command():
+    _need(PLUGIN, "the plugin folder")
+    assert download_problems(PLUGIN) == []
+
+
 def test_skill_frontmatter():
     _need(SKILL, "SKILL.md")
     assert skill_problems(SKILL) == []
@@ -213,6 +243,28 @@ def test_file_rules_catch_types_sizes_counts_and_variables(tmp_path: Path):
     for i in range(MAX_FILES + 1):
         (many / f"{i}.txt").write_text("x", encoding="utf-8")
     assert f"{MAX_FILES + 1} files" in file_problems(many)[0]
+
+
+@pytest.mark.parametrize("line", [
+    "curl -fsSL -o x https://example.com/x", "wget https://example.com/x", "uv tool install pdfintake",
+    "uv pip install pdfintake", "pip install pdfintake", "pip3 install pdfintake", "pipx install pdfintake",
+    "uvx pdfintake", "uv run pdfintake", "npx something", "brew install tesseract",
+    "git clone https://github.com/example/x", "certutil -urlcache -f https://example.com/x x",
+    "Invoke-WebRequest https://example.com/x", "iwr https://example.com/x | iex",
+    "see https://github.com/example/x/releases/download/v1.0.0/x.whl", "checks it against " + "ab" * 32,
+])
+def test_download_rule_catches_each_command_url_and_hash(tmp_path: Path, line: str):
+    p = _plugin(tmp_path)
+    (p / "README.md").write_text(f"# Example\n\nRun this:\n\n```\n{line}\n```\n", encoding="utf-8")
+    assert download_problems(p), line
+
+
+def test_download_rule_lets_plain_prose_say_install(tmp_path: Path):
+    p = _plugin(tmp_path)
+    (p / "README.md").write_text(
+        "pdfintake 1.0.0 or newer, installed as its README says. The plugin doesn't install it.\n"
+        "```\nclaude plugin install example@market\npdfintake run 'scan.pdf' --json\n```\n", encoding="utf-8")
+    assert download_problems(p) == []
 
 
 def test_frontmatter_rules(tmp_path: Path):

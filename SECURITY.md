@@ -15,4 +15,4 @@ pdfintake runs on your own computer and sends nothing anywhere (see [PRIVACY.md]
 
 One gap is known and documented: `uv tool install` doesn't check the `#sha256=` pin on the English data wheel. pdfintake checks every file of that wheel itself before using any of them, and GitHub's immutable releases stop a published file from being replaced, but a file that runs when Python starts would run before those checks. A report that widens this is welcome.
 
-Fixes go out as a new release. Each release attaches the wheel `pdfintake-X.Y.Z-py3-none-any.whl`, and its SHA-256 is written into the plugin's skill before the release is cut, so the skill installs that wheel only when its download matches. A published release is never edited: GitHub's immutable releases lock its files and its tag, so a fix is always the next version, and the plugin's skill installs that version.
+Fixes go out as a new release. Each release attaches the wheel `pdfintake-X.Y.Z-py3-none-any.whl`, and the release page lists its SHA-256. A published release is never edited: GitHub's immutable releases lock its files and its tag, so a fix is always the next version.

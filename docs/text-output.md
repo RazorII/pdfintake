@@ -4,6 +4,8 @@
 
 This page is the format's contract: every key, value and exit code below is checked against the code by `tests/test_text.py`. The code is `src/pdfintake/pdf/layertext.py` (the export) and `cli._cmd_text` (the command).
 
+The JSON lines also have a JSON Schema (Draft 2020-12), [schemas/pdfintake-text.v1.schema.json](schemas/pdfintake-text.v1.schema.json), and `tests/test_text.py` validates real output against it. Like a reader, it accepts keys it doesn't name.
+
 ## The command
 
 ```

@@ -9,7 +9,7 @@ pdfintake turns images into an upright PDF without touching their pixels, adds a
 
 **Nothing is asked, before or during a run.** People hand pdfintake big piles of PDFs and want them done in the background. So don't ask questions, don't offer a menu of choices, and don't stop to check "should I…". Read the request, turn the user's own words into flags, run the whole batch, and give **one summary at the end** (section 5). Anything the user might still want (another language for a page, smaller copies, a password for skipped files) goes into that summary as a one-line offer, never as a question that holds anything up. Thorough mode on a Mac with Apple silicon is one of those offers too (section 5).
 
-This skill needs **pdfintake 0.5.6 or newer**. It works wherever you can run shell commands: Claude Code on macOS, Windows or Linux, and claude.ai's own sandbox.
+This skill needs **pdfintake 0.5.7 or newer**. It works wherever you can run shell commands: Claude Code on macOS, Windows or Linux, and claude.ai's own sandbox.
 
 ## 1. Find pdfintake
 
@@ -19,7 +19,7 @@ uv puts the command in `~/.local/bin`, which often isn't on the shell's PATH. So
 2. `~/.local/bin/pdfintake --version` (on Windows, `%USERPROFILE%\.local\bin\pdfintake.exe --version`)
 3. `"$(uv tool dir --bin)/pdfintake" --version`, when uv is installed
 
-Use whichever works for everything below. This plugin doesn't install pdfintake. If none of them works, or the version is older than 0.5.6, tell the user that this skill needs pdfintake 0.5.6 or newer, point them to the install instructions at https://github.com/RazorII/pdfintake#install, and stop.
+Use whichever works for everything below. This plugin doesn't install pdfintake. If none of them works, or the version is older than 0.5.7, tell the user that this skill needs pdfintake 0.5.7 or newer, point them to the install instructions at https://github.com/RazorII/pdfintake#install, and stop.
 
 Then run `pdfintake doctor --json` once per environment. Exit 3 means something it needs is missing or broken; the JSON names it. Tell the user plainly. If a download failed, say that an organisation's network setting may block downloads from github.com, and that nothing can be converted until it's allowed.
 

@@ -11,7 +11,7 @@ English is built in, and French, German, Hungarian, Italian, Polish, Portuguese,
 - A place where Claude can run commands: Claude Code on macOS, Windows or Linux, or claude.ai's own sandbox.
 - Python 3.11 to 3.14. uv picks a suitable Python on its own.
 - A Mac with Apple silicon and macOS 15 or newer, 64-bit Windows 10 or newer on an Intel or AMD processor, or 64-bit Linux (x86_64 or ARM). Intel Macs and Windows on ARM aren't supported yet, because two of the libraries pdfintake needs have no build for them.
-- pdfintake 0.5.6 or newer, installed as [its README says](https://github.com/RazorII/pdfintake#install). The plugin doesn't install it.
+- pdfintake 0.5.7 or newer, installed as [its README says](https://github.com/RazorII/pdfintake#install). The plugin doesn't install it.
 - Internet access whenever a document needs a language pack that isn't downloaded yet.
 
 ## What the plugin runs and connects to

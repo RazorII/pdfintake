@@ -1,6 +1,7 @@
 ---
 name: pdfintake
 description: "Turn any PDF or image (scans, phone photos, Preview imports, downloads, email attachments) into a small, searchable PDF with pdfintake: lossless image-to-PDF, an OCR text layer, lossless shrinking, and a smaller copy only when the user asks for one. English is built in, and French, German, Hungarian, Italian, Polish, Portuguese, Spanish, Thai and Vietnamese are language packs, downloaded the first time a document needs one. Runs whole batches without stopping to ask. Use whenever the user wants a scan or photo searchable, several photos combined into one PDF, or a PDF made smaller without losing quality. Also gives a PDF's text layer back, page by page (pdfintake text), when the user or a tool wants the text itself."
+license: MIT
 ---
 
 # pdfintake: scans and photos to small, searchable PDFs

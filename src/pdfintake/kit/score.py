@@ -266,11 +266,15 @@ def must_survive_recall(truth: str, read: str, ms: "MustSurvive", script: str) -
 
 
 def read_text(ocr: "PageOCR", fills: bool) -> str:
-    """The page's final text: the chosen lines, then the fills when ``fills``."""
-    parts = [ln.text for ln in ocr.pick.lines]
-    if fills:
-        parts += [f.text for f in ocr.fills]
-    return "\n".join(parts)
+    """The page's final text: the chosen lines, with the fills when ``fills`` written where the layer writes them
+    (``pipeline.in_reading_order``): trigrams run across line breaks, so the order counts."""
+    if not fills or not ocr.fills:
+        return "\n".join(ln.text for ln in ocr.pick.lines)
+    from ..ocr.pipeline import in_reading_order
+    from ..types import LayerLine
+
+    base = [LayerLine(ln.text, ln.box) for ln in ocr.pick.lines]
+    return "\n".join(ln.text for ln in in_reading_order(base, [LayerLine(f.text, f.box) for f in ocr.fills]))
 
 
 def score_page(page: "BenchPage", ocr: "PageOCR", fills: bool, must: Sequence["MustSurvive"], script: str) -> PageScore:

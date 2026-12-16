@@ -450,12 +450,56 @@ def _step(name: str, version: int) -> FillStep:
 _SCRIPT_WORD = re.compile(r"[^\W\d_]{2,}")
 
 
+def _rows(box: Any, chosen: Sequence[Line]) -> int:
+    """How many printed lines ``box`` covers, by the median height of the chosen lines' boxes: dots gives a
+    paragraph it read as one run of text as one line, with one box for all its rows. 1 when there's nothing
+    to judge by."""
+    heights = sorted(h for h in (_height(ln.box) for ln in chosen) if h > 0)
+    h = _height(box)
+    if not heights or h <= 0:
+        return 1
+    return max(1, round(h / heights[len(heights) // 2]))
+
+
+def _height(box: Any) -> float:
+    try:
+        ys = [float(pt[1]) for pt in box]
+    except (TypeError, ValueError, IndexError):
+        return 0.0
+    return max(ys) - min(ys) if ys else 0.0
+
+
+def _row_box(box: Any, rows: int, row: int) -> Any:
+    """Row ``row`` of ``rows`` equal bands of ``box``, at its full width; ``box`` itself when it is one row."""
+    if rows <= 1:
+        return box
+    xs, ys = [float(pt[0]) for pt in box], [float(pt[1]) for pt in box]
+    left, right, top = min(xs), max(xs), min(ys)
+    band = (max(ys) - top) / rows
+    y0, y1 = round(top + row * band, 1), round(top + (row + 1) * band, 1)
+    return ((left, y0), (right, y0), (right, y1), (left, y1))
+
+
+def _by_row(found: Sequence[tuple[int, int, str]], length: int, rows: int) -> list[tuple[int, list[str]]]:
+    """``found`` (start, end, text) in a line of ``length`` characters, grouped by the printed row each sits on,
+    judging the row by where its middle falls in the line's text (a paragraph read as one line runs row by row)."""
+    out: list[tuple[int, list[str]]] = []
+    for start, end, text in found:
+        row = min(rows - 1, int(rows * (start + end) / 2 / max(length, 1))) if rows > 1 else 0
+        if out and out[-1][0] == row:
+            out[-1][1].append(text)
+        else:
+            out.append((row, [text]))
+    return out
+
+
 def script_words(read: EngineRead, chosen: Sequence[Line], covered: frozenset[str]) -> list[Fill]:
     """Thorough mode's word fill (DESIGN §14.1): every occurrence in ``read`` of a word whose letters
     are all in a script outside ``covered`` (the pack's scripts) beyond the occurrences the chosen text
-    already has, one fill per line of ``read`` with that line's box. So a Greek sentence printed four
-    times on a German page goes in four times, each where it is printed, as it was measured (the
-    words dots read, less the words the layer has, counted). A German word the pack read differently
+    already has, one fill per line of ``read``, or per printed row of it when the line covers several
+    (``_rows``: dots reads a paragraph as one line), with that row's box, so the layer writes it where it is
+    printed (0.5.7). So a Greek sentence printed four times on a German page goes in four times, each where
+    it is printed, as it was measured (the words dots read, less the words the layer has, counted). A German word the pack read differently
     doesn't go in: on text the pack reads, the extra words were half junk when measured. Not a pack
     step: thorough mode adds it, whatever the pack lists."""
     from .scripts import INHERITED, script_of
@@ -465,8 +509,9 @@ def script_words(read: EngineRead, chosen: Sequence[Line], covered: frozenset[st
     have = Counter(w.casefold() for ln in chosen for w in _SCRIPT_WORD.findall(ln.text))
     out: list[Fill] = []
     for ln in read.lines:
-        missing: list[str] = []
-        for w in _SCRIPT_WORD.findall(ln.text):
+        missing: list[tuple[int, int, str]] = []
+        for m in _SCRIPT_WORD.finditer(ln.text):
+            w = m.group()
             names = {script_of(ch) for ch in w if ch.isalpha()} - {None, INHERITED}
             if not names or names & covered:
                 continue
@@ -474,16 +519,18 @@ def script_words(read: EngineRead, chosen: Sequence[Line], covered: frozenset[st
             if have[key] > 0:                     # the chosen text has this occurrence already
                 have[key] -= 1
                 continue
-            missing.append(w)
-        if missing:
-            out.append(Fill("word", " ".join(missing), ln.conf, ln.box, read.use_id))
+            missing.append((m.start(), m.end(), w))
+        rows = _rows(ln.box, chosen) if missing else 1
+        for row, words in _by_row(missing, len(ln.text), rows):
+            out.append(Fill("word", " ".join(words), ln.conf, _row_box(ln.box, rows, row), read.use_id))
     return out
 
 
 def missing_numbers(read: EngineRead, chosen: Sequence[Line]) -> list[Fill]:
     """Thorough mode's number fill (DESIGN §14.1): every number in ``read`` with a digit run the chosen
     text lacks, counted (a run the chosen text has twice covers two occurrences), one fill per line of
-    ``read`` with that line's box, each number as ``read`` wrote it. Runs of every length count, as
+    ``read``, or per printed row of it when the line covers several (as ``script_words``), with that row's
+    box, each number as ``read`` wrote it. Runs of every length count, as
     they did when it was measured: most of what dots gives back is a one- or two-digit run the layer
     misread ("4,5" read as "45"). Not a pack step: thorough mode adds it, whatever the pack lists."""
     if read.status != "ok" or not read.lines:
@@ -491,8 +538,9 @@ def missing_numbers(read: EngineRead, chosen: Sequence[Line]) -> list[Fill]:
     have = Counter(re.findall(r"[0-9]+", _ascii_digits("\n".join(ln.text for ln in chosen))))
     out: list[Fill] = []
     for ln in read.lines:
-        missing: list[str] = []
-        for m in _NUM.finditer(_ascii_digits(ln.text)):
+        text = _ascii_digits(ln.text)
+        missing: list[tuple[int, int, str]] = []
+        for m in _NUM.finditer(text):
             lacks = False
             for run in re.findall(r"[0-9]+", m.group()):
                 if have[run] > 0:                  # the chosen text has this occurrence already
@@ -500,9 +548,10 @@ def missing_numbers(read: EngineRead, chosen: Sequence[Line]) -> list[Fill]:
                 else:
                     lacks = True
             if lacks:
-                missing.append(m.group())
-        if missing:
-            out.append(Fill("number", " ".join(missing), ln.conf, ln.box, read.use_id))
+                missing.append((m.start(), m.end(), m.group()))
+        rows = _rows(ln.box, chosen) if missing else 1
+        for row, nums in _by_row(missing, len(text), rows):
+            out.append(Fill("number", " ".join(nums), ln.conf, _row_box(ln.box, rows, row), read.use_id))
     return out
 
 

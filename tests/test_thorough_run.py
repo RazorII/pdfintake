@@ -121,6 +121,27 @@ def test_the_number_fill_adds_numbers_with_a_run_the_layer_lacks():
     assert fills.missing_numbers(dots, [*chosen, Line("4 5 2024", 0.9, box)]) == []
 
 
+def test_a_paragraph_dots_read_as_one_line_gets_each_fill_on_its_own_row():
+    """dots gives a paragraph it read as one run of text as one line with one box for all its rows. Each fill
+    gets the row its words sit on (by where they fall in the line's text, the rows judged by the chosen lines'
+    height), so the layer writes it there and not at the paragraph's middle (0.5.7)."""
+    from pdfintake.ocr import fills
+    from pdfintake.types import EngineRead, Line
+
+    def quad(top: float, bottom: float):
+        return ((0.0, top), (90.0, top), (90.0, bottom), (0.0, bottom))
+
+    para = "Erste Zeile hier steht" + " Zweite Zeile 2024 steht" + " Dritte Ένα παράδειγμα"
+    dots = EngineRead("dots", "dots", "dots", "checker", "ok", [Line(para, 1.0, quad(0.0, 15.0))], 1.0)
+    chosen = [Line("Erste Zeile hier steht", 0.9, quad(0.0, 5.0)), Line("Zweite Zeile steht", 0.9, quad(5.0, 10.0)),
+              Line("Dritte", 0.9, quad(10.0, 15.0))]
+    assert [(f.text, f.box) for f in fills.missing_numbers(dots, chosen)] == [("2024", quad(5.0, 10.0))]
+    words = fills.script_words(dots, chosen, frozenset({"Latin"}))
+    assert [(f.text, f.box) for f in words] == [("Ένα παράδειγμα", quad(10.0, 15.0))]
+    one_row = EngineRead("dots", "dots", "dots", "checker", "ok", [Line("Zeile 2024", 1.0, quad(5.0, 10.0))], 1.0)
+    assert [f.box for f in fills.missing_numbers(one_row, chosen)] == [quad(5.0, 10.0)]   # one row: its own box
+
+
 def test_a_corroborated_pack_lets_dots_compete(tmp_path: Path, thai_fakes: dict[str, tp.FakeOcr]):
     root = tmp_path / "packs"
     en, th = tp.base_pack(root), thai_corroborated(root)

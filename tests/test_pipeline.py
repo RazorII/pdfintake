@@ -798,7 +798,7 @@ def test_normalisers_run_on_every_read_and_never_on_the_pass_1_signals(tmp_path:
     assert sig.signals[0].checker_read.text() == decomposed + " 4521"        # pass 1 keeps its raw read
 
 
-def test_the_layer_is_the_chosen_lines_then_the_fills(tmp_path: Path, fakes: dict[str, FakeOcr]):
+def test_the_layer_has_the_chosen_lines_and_the_fills(tmp_path: Path, fakes: dict[str, FakeOcr]):
     fakes["fk_tess"].script = lambda lang, i: ["Example invoice for the sample order"]
     fakes["fk_chk"].script = lambda lang, i: ["Example invoice for the sample order", "Reference 4521-7788"]
     en = base_pack(tmp_path / "packs")
@@ -1982,3 +1982,25 @@ def test_real_engines_pass_1_goes_through_the_cache_unchanged(tmp_path: Path, di
     assert renders == [0, 1, 2]                                # rendered once
     assert again.signals == first.signals and again.osd == first.osd
     assert texts[0] == texts[1] and "tapasztalják" in texts[1][1]
+
+
+def test_a_fill_is_written_where_it_sits_on_the_page():
+    """DESIGN §3.1 (0.5.7): the chosen lines keep their order; a fill goes after the closest chosen line above it
+    that shares some of its width (a line on its own row counts as above), else before the closest such line
+    below; one that shares no width with any line, or has no usable box, goes at the end."""
+    from pdfintake.types import LayerLine
+
+    def q(x0: float, y0: float, x1: float, y1: float):
+        return ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+
+    base = [LayerLine("left 1", q(0, 0, 100, 10)), LayerLine("left 2", q(0, 30, 100, 40)),
+            LayerLine("right 1", q(200, 0, 300, 10)), LayerLine("right 2", q(200, 30, 300, 40))]
+    adds = [LayerLine("between, left", q(10, 15, 60, 25)), LayerLine("same row as right 1", q(250, 2, 290, 9)),
+            LayerLine("above everything", q(0, -20, 50, -12)), LayerLine("in the gutter", q(120, 0, 180, 10)),
+            LayerLine("no box", None),  # type: ignore[arg-type]
+            LayerLine("also between, left, lower", q(10, 26, 60, 29))]
+    out = [ln.text for ln in pipeline.in_reading_order(base, adds)]
+    assert out == ["above everything", "left 1", "between, left", "also between, left, lower", "left 2",
+                   "right 1", "same row as right 1", "right 2", "in the gutter", "no box"]
+    assert pipeline.in_reading_order(base, []) == base
+    assert pipeline.in_reading_order([], adds) == adds            # nothing to place them by: as they came

@@ -1539,9 +1539,70 @@ def must_survive_count(text: str, ms: MustSurvive) -> int:
 
 
 def _layer_lines(lines: Sequence[Line], page_fills: Sequence[Fill]) -> list[LayerLine]:
+    """The page's layer, in the order a text extractor reads it: the chosen lines in their reader's order, with
+    each fill's line written where it sits on the page (``in_reading_order``, DESIGN §3.1)."""
     out = [LayerLine(ln.text, ln.box) for ln in lines if ln.text and ln.text.strip()]
-    out += [LayerLine(f.text, f.box) for f in page_fills if f.text and f.text.strip()]
-    return out
+    adds = [LayerLine(f.text, f.box) for f in page_fills if f.text and f.text.strip()]
+    return in_reading_order(out, adds)
+
+
+def _extent(box: Any) -> tuple[float, float, float, float] | None:
+    """(left, right, top, bottom) of a box in render pixels, or None when it isn't a usable box."""
+    try:
+        xs = [float(pt[0]) for pt in box]
+        ys = [float(pt[1]) for pt in box]
+    except (TypeError, ValueError, IndexError):
+        return None
+    if len(xs) < 2 or not all(math.isfinite(v) for v in (*xs, *ys)) or max(ys) < min(ys):
+        return None
+    return min(xs), max(xs), min(ys), max(ys)
+
+
+def in_reading_order(base: Sequence[LayerLine], adds: Sequence[LayerLine]) -> list[LayerLine]:
+    """``base`` in its own order, each line of ``adds`` written where it sits on the page (DESIGN §3.1).
+
+    An added line goes after the closest base line above it that shares some of its horizontal extent (a base
+    line on the same row, its middle inside that line's height, counts as above); with none above, before the
+    closest such line below. An added line that shares no horizontal extent with any base line, or has no usable
+    box, goes at the end, where every added line went until 0.5.7: a text extractor follows the order lines are
+    written in, so a line written last was read out of place. Several added lines in one place keep the page's
+    order, top to bottom, then left to right."""
+    if not base or not adds:
+        return [*base, *adds]
+    spans = [_extent(b.box) for b in base]
+    before: dict[int, list[tuple[float, float, int]]] = {}
+    after: dict[int, list[tuple[float, float, int]]] = {}
+    end: list[int] = []
+    for k, a in enumerate(adds):
+        e = _extent(a.box)
+        if e is None:
+            end.append(k)
+            continue
+        ax0, ax1, ay0, ay1 = e
+        mid = (ay0 + ay1) / 2
+        above: tuple[float, int] | None = None
+        below: tuple[float, int] | None = None
+        for i, sp in enumerate(spans):
+            if sp is None or min(ax1, sp[1]) - max(ax0, sp[0]) <= 0:
+                continue
+            centre = (sp[2] + sp[3]) / 2
+            if centre <= mid or sp[2] <= mid <= sp[3]:
+                if above is None or (centre, i) > above:
+                    above = (centre, i)
+            elif below is None or (centre, -i) < (below[0], -below[1]):
+                below = (centre, i)
+        if above is not None:
+            after.setdefault(above[1], []).append((ay0, ax0, k))
+        elif below is not None:
+            before.setdefault(below[1], []).append((ay0, ax0, k))
+        else:
+            end.append(k)
+    out: list[LayerLine] = []
+    for i, line in enumerate(base):
+        out += [adds[k] for _, _, k in sorted(before.get(i, ()))]
+        out.append(line)
+        out += [adds[k] for _, _, k in sorted(after.get(i, ()))]
+    return out + [adds[k] for k in end]
 
 
 def _dedupe(codes: Sequence[str]) -> list[str]:
@@ -1727,8 +1788,8 @@ def read_pages(pages: Sequence[PageImage], plans: Sequence[PagePlan], packs: Map
 # --------------------------------------------------------------------------- the layer writer's input
 
 def layer_pages(ocr: Sequence[PageOCR], pages: Sequence[PageImage], classes: Sequence[PageClass]) -> list[LayerPage]:
-    """The layer writer's input: per OCR'd page, the chosen lines, then the fills, as pixel boxes of
-    the page's render. A page with nothing to write keeps an empty ``LayerPage`` (the writer gives it
+    """The layer writer's input: per OCR'd page, the chosen lines with each fill where it sits on the page
+    (``in_reading_order``), as pixel boxes of the page's render. A page with nothing to write keeps an empty ``LayerPage`` (the writer gives it
     no form). ValueError for a page classed as not needing OCR, or missing from ``classes``: a page
     with printed text never gets a layer."""
     by_index = {p.index: p for p in pages}

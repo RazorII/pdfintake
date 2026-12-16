@@ -56,6 +56,14 @@ def _ocr(lines: list[str], fills: list[str] = (), seconds: float = 0.5) -> PageO
                    [read], pick, fs, {}, {}, [])
 
 
+def test_the_page_text_has_each_fill_where_the_layer_writes_it():
+    ocr = _ocr(["first line here", "second line here"])
+    ocr.fills = [Fill("word", "between them", 0.9, build.quad(100, 140, 300, 160), "dots"),
+                 Fill("number", "4521", 0.9, None, "checker")]  # type: ignore[arg-type]
+    assert S.read_text(ocr, True) == "first line here\nbetween them\nsecond line here\n4521"
+    assert S.read_text(ocr, False) == "first line here\nsecond line here"
+
+
 def test_score_page_reads_the_pick_and_the_fills(tmp_path: Path):
     page = BenchPage("p-clean", "clean", "form", tmp_path / "p.png", "Total Café: 4521", 300.0)
     must = [MustSurvive("acute", "é", "word", 0.9)]

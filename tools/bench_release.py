@@ -177,6 +177,23 @@ def pooled(pages: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+# The figures a run file keeps, to these places: enough that history.json's (METRICS) and the docs' tables round
+# them as they would the full float (fewer places round twice and can move a figure by its last digit). A float's
+# full repr would publish long digit runs (a mean of byte counts over 1024 is a binary fraction a dozen digits
+# long) that carry nothing and can match an identifier by chance.
+RUN_PLACES: Mapping[str, int] = {"char_acc": 8, "digit_acc": 8, "sec_per_page": 6, "kb_per_page": 4}
+
+
+def rounded(obj: Any) -> Any:
+    """``obj`` with every figure named in RUN_PLACES rounded, at any depth; everything else as it is."""
+    if isinstance(obj, Mapping):
+        return {k: round(v, RUN_PLACES[k]) if k in RUN_PLACES and isinstance(v, float) else rounded(v)
+                for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [rounded(v) for v in obj]
+    return obj
+
+
 def _mean(values: Iterable[float | None]) -> float | None:
     vals = [v for v in values if v is not None]
     return sum(vals) / len(vals) if vals else None
@@ -636,7 +653,7 @@ def finish(setup: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], engines:
                                                          switch, "--json") if x),
                        "pages_at_once": 1, "fresh_cache": "per page",
                        "text": "pdfium text of the output, scored against the drawn lines", **method},
-            **summarize(rows), "pages": list(rows)}
+            **rounded(summarize(rows)), "pages": list(rows)}
 
 
 def _wrap(args: argparse.Namespace) -> list[str]:

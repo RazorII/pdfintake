@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 import random
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -98,6 +99,18 @@ def test_a_pack_pools_its_pages_and_the_release_averages_the_packs():
     assert s["sec_per_page"] == pytest.approx(4.5) and s["packs"] == ["xa", "xb"]
     assert set(out["packs"]["xa"]["by_condition"]) == {"clean", "scan"}
     assert set(out["packs"]["xb"]["by_kind"]) == {"form"}
+
+
+def test_a_run_file_keeps_its_figures_rounded():
+    pages = [_page("xa", "clean", "prose", 1000, 7, 30, 1, 1.00011, 68532),
+             _page("xa", "scan", "prose", 997, 3, 0, 0, 2.0, 68529)]
+    out = br.rounded(br.summarize(pages))
+    s = out["packs"]["xa"]["summary"]
+    assert s["kb_per_page"] == 66.9243 and s["sec_per_page"] == 1.500055   # 66.92431640625 unrounded
+    assert s["char_acc"] == round(1 - 10 / 1997, 8) and out["summary"]["char_acc"] == s["char_acc"]
+    assert out["packs"]["xa"]["by_condition"]["clean"]["kb_per_page"] == 66.9258     # 66.92578125
+    assert s["pages"] == 2 and out["summary"]["packs"] == ["xa"]              # counts and names untouched
+    assert re.search(r"\.\d{9,}", json.dumps(out)) is None
 
 
 def test_a_pack_without_digits_leaves_digit_accuracy_to_the_others():

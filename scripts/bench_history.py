@@ -527,6 +527,30 @@ def nice_ticks(lo: float, hi: float, n: int = 4) -> List[float]:
     return ticks
 
 
+MIN_SPAN = 0.1           # a panel's axis spans at least this share of its largest value
+
+
+def axis_ticks(vals: List[float], unit: str) -> List[float]:
+    """The ticks of a panel's y axis. The axis spans at least MIN_SPAN of the largest value, centred on the data,
+    so a small difference between two values reads as small; it never goes below 0 when no value does, and a
+    percentage axis never goes above 100."""
+    lo, hi = min(vals), max(vals)
+    span = MIN_SPAN * max(abs(v) for v in vals) or 1.0
+    if hi - lo < span:
+        mid = (lo + hi) / 2
+        lo, hi = mid - span / 2, mid + span / 2
+        if unit == "%" and hi > 100 and max(vals) <= 100:
+            lo, hi = lo - (hi - 100), 100.0
+        if lo < 0 and min(vals) >= 0:
+            lo, hi = 0.0, hi - lo
+    ticks = nice_ticks(lo, hi)
+    if unit == "%" and max(vals) <= 100:
+        ticks = [t for t in ticks if t <= 100 + 1e-9]
+    if min(vals) >= 0:
+        ticks = [t for t in ticks if t >= -1e-9]
+    return ticks
+
+
 def tick_decimals(ticks: List[float]) -> int:
     for d in range(0, 7):
         if all(abs(round(t, d) - t) < 1e-9 for t in ticks):
@@ -728,7 +752,7 @@ def render_svg(model: Dict[str, Any]) -> str:
             vals = [e["metrics"][name]["value"] for e in model["runs"] if name in e["metrics"]]
             refs = [(o, o["metrics"][name]["value"]) for o in model["others"] if name in o["metrics"]]
             vals += [v for _, v in refs]
-            ticks = nice_ticks(min(vals), max(vals))
+            ticks = axis_ticks(vals, meta["unit"])
             lo, hi = ticks[0], ticks[-1]
             dec = tick_decimals(ticks)
 

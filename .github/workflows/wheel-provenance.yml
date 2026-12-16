@@ -3,17 +3,21 @@ name: wheel-provenance
 # Build provenance for the pdfintake wheel a release attaches. scripts/release.sh builds that wheel
 # on the release Mac with tools/build_wheel.py, passes it through the release scan, uploads it to the
 # draft and publishes the release, which can't change from then on. When the release is published,
-# this job rebuilds the wheel from the tagged commit with the same tools/build_wheel.py (a clean
-# export, uv build --wheel, the build backend pinned exactly in pyproject.toml), checks that its
-# SHA-256 equals the wheel attached to the release and the digest GitHub lists for it, and stops if
-# it doesn't. Only then does it attest the rebuilt wheel with actions/attest-build-provenance (SLSA
-# build provenance, signed through GitHub's Sigstore instance). The two files are the same bytes, so
+# the rebuild job rebuilds the wheel from the tagged commit with the same tools/build_wheel.py (a
+# clean export, uv build --wheel, the build backend pinned exactly in pyproject.toml), checks that
+# its SHA-256 equals the wheel attached to the release and the digest GitHub lists for it, and stops
+# if it doesn't. It runs on macOS (macos-15, Apple silicon), like the release build: the wheel's
+# files are deflated, and deflate's bytes depend on the zlib build, so it prints the Python and the
+# zlib it builds with. Its token can only read the repo, and only the step that calls gh holds it
+# as GH_TOKEN. Then the attest job, which runs nothing else, attests that digest under the wheel's
+# name with actions/attest-build-provenance (SLSA build provenance, signed through GitHub's
+# Sigstore instance). Its token can read the repo, ask for the OIDC token the signature needs and
+# write the attestation. The rebuilt wheel is the attached one byte for byte, so
 # `gh attestation verify <wheel> --repo RazorII/pdfintake` checks the wheel a user downloaded.
-# The job's token can read the repo, ask for the OIDC token the signature needs and write the
-# attestation, and nothing else; only the step that calls gh holds it as GH_TOKEN. GitHub hands the
-# token to every action as its default github-token input, so, as in pack-publish.yml, the job runs
-# first-party actions only, installs uv with setup-python's pip at one version and wheel digest, and
-# neither restores nor saves a cache. Action versions are pinned to commit SHAs.
+# GitHub hands a job's token to every action as its default github-token input, so, as in
+# pack-publish.yml, both jobs run first-party actions only, uv is installed with setup-python's pip
+# at one version and wheel digest, and nothing restores or saves a cache. Action versions are
+# pinned to commit SHAs.
 
 on:
   release:
@@ -23,15 +27,16 @@ permissions:
   contents: read
 
 jobs:
-  attest:
-    runs-on: ubuntu-24.04
+  rebuild:
+    runs-on: macos-15
     permissions:
       contents: read
-      id-token: write
-      attestations: write
     env:
       TAG: ${{ github.event.release.tag_name }}
       GH_REPO: ${{ github.repository }}
+    outputs:
+      wheel: ${{ steps.check.outputs.wheel }}
+      sha256: ${{ steps.check.outputs.sha256 }}
     steps:
       - name: Check the tag
         shell: bash
@@ -47,12 +52,19 @@ jobs:
       - name: Install uv
         shell: bash
         run: |
-          # One version, one wheel digest (manylinux x86_64, this runner's), through setup-python's pip.
-          printf '%s\n' 'uv==0.13.5 --hash=sha256:fa8d26e08e34c29c0c4e820cf3181757086d547240b4f4d31ff1d8bd810ca946' \
+          # One version, one wheel digest (macOS arm64, this runner's), through setup-python's pip.
+          printf '%s\n' 'uv==0.13.5 --hash=sha256:a42c85fa8156e1e5e2cecdbc77bb818ea1dcf5f78b8e2a8f84c7fe4f16f0702e' \
             > "$RUNNER_TEMP/uv-requirements.txt"
           python -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary :all: \
             --require-hashes -r "$RUNNER_TEMP/uv-requirements.txt"
           uv --version
+      - name: The Python and zlib the build runs with
+        shell: bash
+        run: |
+          # The Python uv picks for the build here, and the one setup-python put on PATH.
+          for py in "$(uv python find)" "$(command -v python)"; do
+            "$py" -c 'import sys, zlib; print(sys.executable, sys.version.split()[0], "zlib", zlib.ZLIB_RUNTIME_VERSION)'
+          done
       - name: Rebuild the wheel from the tagged commit, as scripts/release.sh builds it
         shell: bash
         run: python tools/build_wheel.py --out "$RUNNER_TEMP/rebuilt"
@@ -83,8 +95,19 @@ jobs:
               sys.exit(f"::error::the tag rebuilds {wheel} as {built}; the release attaches {attached} "
                        f"(GitHub lists {listed[0]})")
           print(f"{wheel}: {built}, the attached wheel byte for byte")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"wheel={wheel}\nsha256={built}\n")
           PY
-          echo "wheel=$RUNNER_TEMP/rebuilt/$wheel" >> "$GITHUB_OUTPUT"
+
+  attest:
+    needs: rebuild
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: ${{ steps.check.outputs.wheel }}
+          subject-name: ${{ needs.rebuild.outputs.wheel }}
+          subject-digest: sha256:${{ needs.rebuild.outputs.sha256 }}

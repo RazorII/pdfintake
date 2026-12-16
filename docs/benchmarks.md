@@ -20,6 +20,8 @@ How well each release of pdfintake reads, how fast, and how big its output is, m
 | 0.5.5 | 2026-12-15 | MacBook Pro, Apple M5 Pro, 64 GB | `public-v1` @`7df6bfc9dfb5` | 95.63 | 97.16 | 9.12 | 1018.6 | [`run-0.5.5-standard-2026-12-15.json`](benchmarks/run-0.5.5-standard-2026-12-15.json) |
 | 0.5.6 | 2026-12-15 | MacBook Pro, Apple M5 Pro, 64 GB | `public-v1` @`7df6bfc9dfb5` | 95.63 | 97.16 | 9.23 | 1018.6 | [`run-0.5.6-standard-2026-12-15.json`](benchmarks/run-0.5.6-standard-2026-12-15.json) |
 | 0.5.6 | 2026-12-15 | MacBook Pro, Apple M5 Pro, 64 GB (thorough) | `public-v1` @`7df6bfc9dfb5` | 95.24 | 96.09 | 21.83 | 1018.7 | [`run-0.5.6-thorough-2026-12-15.json`](benchmarks/run-0.5.6-thorough-2026-12-15.json) |
+| 0.5.7 | 2026-12-16 | MacBook Pro, Apple M5 Pro, 64 GB | `public-v1` @`7df6bfc9dfb5` | 95.84 | 97.5 | 8.58 | 1018.6 | [`run-0.5.7-standard-2026-12-16.json`](benchmarks/run-0.5.7-standard-2026-12-16.json) |
+| 0.5.7 | 2026-12-16 | MacBook Pro, Apple M5 Pro, 64 GB (thorough) | `public-v1` @`7df6bfc9dfb5` | 95.77 | 96.47 | 21.23 | 1018.7 | [`run-0.5.7-thorough-2026-12-16.json`](benchmarks/run-0.5.7-thorough-2026-12-16.json) |
 
 The chart joins a line only between runs on the same Mac and the same dataset revision (and variant, where one is named), so a changed machine or dataset starts a new line.
 <!-- bench-history:end -->
@@ -29,35 +31,35 @@ The chart joins a line only between runs on the same Mac and the same dataset re
 The newest measured release, a row per language pack. Every run file in [`benchmarks/`](benchmarks/) also breaks each pack down by page condition (clean, scan, small) and page kind (prose, form, microprint, mixed script), and gives each page's scores.
 
 <!-- bench-packs:start -->
-0.5.6, standard readers, on MacBook Pro, Apple M5 Pro, 64 GB (`mac17-8`), 2026-12-15:
+0.5.7, standard readers, on MacBook Pro, Apple M5 Pro, 64 GB (`mac17-8`), 2026-12-16:
 
 | Pack | Pages | Character accuracy (%) | Digit accuracy (%) | Seconds per page | KB per page |
 |---|---:|---:|---:|---:|---:|
-| de | 24 | 99.37 | 99.49 | 11.77 | 1023 |
-| en | 24 | 99.32 | 94.54 | 8.74 | 1012 |
-| es | 24 | 99.37 | 98.45 | 7.57 | 1004 |
-| fr | 24 | 99.41 | 99.90 | 7.34 | 1009 |
-| hu | 24 | 88.49 | 95.90 | 10.24 | 1026 |
-| it | 24 | 99.38 | 94.97 | 7.22 | 1007 |
-| pl | 24 | 93.25 | 97.80 | 9.16 | 1032 |
-| pt | 24 | 99.37 | 98.96 | 7.32 | 1006 |
-| th | 45 | 80.82 | 99.66 | 13.54 | 1050 |
-| vi | 24 | 97.57 | 91.90 | 9.34 | 1017 |
+| de | 24 | 99.37 | 99.49 | 9.59 | 1023 |
+| en | 24 | 99.32 | 95.65 | 7.14 | 1012 |
+| es | 24 | 99.37 | 99.16 | 7.08 | 1004 |
+| fr | 24 | 99.41 | 99.90 | 6.98 | 1009 |
+| hu | 24 | 90.51 | 96.00 | 9.60 | 1026 |
+| it | 24 | 99.38 | 96.32 | 7.08 | 1007 |
+| pl | 24 | 93.25 | 97.85 | 8.91 | 1032 |
+| pt | 24 | 99.37 | 98.96 | 7.11 | 1006 |
+| th | 45 | 80.82 | 99.66 | 13.19 | 1050 |
+| vi | 24 | 97.59 | 92.03 | 9.09 | 1017 |
 
-0.5.6, thorough readers, on MacBook Pro, Apple M5 Pro, 64 GB (`mac17-8`), 2026-12-15:
+0.5.7, thorough readers, on MacBook Pro, Apple M5 Pro, 64 GB (`mac17-8`), 2026-12-16:
 
 | Pack | Pages | Character accuracy (%) | Digit accuracy (%) | Seconds per page | KB per page |
 |---|---:|---:|---:|---:|---:|
-| de | 24 | 98.84 | 98.23 | 21.65 | 1023 |
-| en | 24 | 98.86 | 93.90 | 18.18 | 1012 |
-| es | 24 | 98.89 | 97.19 | 20.05 | 1005 |
-| fr | 24 | 98.93 | 98.47 | 20.55 | 1009 |
-| hu | 24 | 88.16 | 95.61 | 23.26 | 1026 |
-| it | 24 | 98.90 | 92.51 | 22.96 | 1007 |
-| pl | 24 | 92.77 | 97.32 | 24.94 | 1032 |
-| pt | 24 | 98.88 | 97.54 | 21.16 | 1007 |
-| th | 45 | 80.82 | 99.66 | 25.42 | 1050 |
-| vi | 24 | 97.35 | 90.46 | 20.09 | 1017 |
+| de | 24 | 99.27 | 98.41 | 20.50 | 1024 |
+| en | 24 | 99.28 | 95.01 | 17.40 | 1012 |
+| es | 24 | 99.30 | 98.03 | 19.24 | 1005 |
+| fr | 24 | 99.33 | 98.47 | 19.89 | 1009 |
+| hu | 24 | 90.43 | 95.79 | 22.43 | 1026 |
+| it | 24 | 99.30 | 93.86 | 22.68 | 1007 |
+| pl | 24 | 93.16 | 97.37 | 24.60 | 1032 |
+| pt | 24 | 99.26 | 97.54 | 20.77 | 1007 |
+| th | 45 | 80.82 | 99.66 | 24.97 | 1050 |
+| vi | 24 | 97.51 | 90.58 | 19.83 | 1017 |
 <!-- bench-packs:end -->
 
 ## What is measured

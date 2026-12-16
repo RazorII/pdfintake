@@ -195,6 +195,8 @@ It covers embedded TrueType and CFF fonts drawn as Type0 (Identity) fonts, and s
 | Standard | 95.63% | 97.16% | 9.2 s | 1019 KB |
 | Thorough mode | 95.24% | 96.09% | 21.8 s | 1019 KB |
 
+Thorough mode scores below standard here even though it reads lines standard misses, such as the Greek lines on the mixed-script pages. It writes what it adds after the rest of the page's text, and this score follows the text in that order, so an added line counts once as missing where it belongs and once as extra where it was written. On tiny print it also sometimes adds a wrong number (see [Thorough mode](#thorough-mode-apple-silicon-opt-in)).
+
 Every release from 0.1.0 on reads the same 261 test pages in ten languages, installed the way you'd install it. Per-language numbers, the data and how to rerun them: [docs/benchmarks.md](docs/benchmarks.md).
 
 ## What it doesn't do (yet)

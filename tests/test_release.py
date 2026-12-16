@@ -191,7 +191,7 @@ def test_no_install_anywhere_is_git_or_a_source_archive():
     files = [README, PLUGIN_README, SKILL, ROOT / "PRIVACY.md", ROOT / "SECURITY.md",
              *sorted((ROOT / "docs").glob("*.md")), *sorted((ROOT / "src").rglob("*.py")),
              *sorted(WORKFLOWS.glob("*.yml")), *sorted(SCRIPTS.glob("*.sh")), *sorted((ROOT / "tools").glob("*.py"))]
-    hits = [f"{p.relative_to(ROOT)}: {m.group(0)}" for p in files if p.is_file()
+    hits = [f"{p.relative_to(ROOT).as_posix()}: {m.group(0)}" for p in files if p.is_file()
             for m in NOT_THE_WHEEL.finditer(p.read_text(encoding="utf-8"))]
     # The release benchmark installs a release the way it was published; the ones before 0.5.1
     # carried no wheel, so it takes their tag. That is its one git install (tests/test_bench_release.py

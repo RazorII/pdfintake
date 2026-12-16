@@ -69,9 +69,11 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 [ -z "$(git status --porcelain)" ] || { echo "commit everything first" >&2; exit 1; }
 # pdfintake is published as RazorII. A fresh clone takes the global git name, so
-# check every commit and the name the tag will carry before anything is pushed.
+# check every commit this release pushes (those no origin branch holds yet) and the name the tag
+# will carry before anything is pushed. Commits already on GitHub are public as they are: an
+# outside contributor's merged pull request keeps its author's own name.
 publisher="RazorII"
-names="$( { git log --format='%an%n%cn'; git config user.name; } | sort -u)"
+names="$( { git log --format='%an%n%cn' HEAD --not --remotes=origin; git config user.name; } | sort -u)"
 [ "$names" = "$publisher" ] || { echo "commits and the tag must be by $publisher (git config user.name $publisher); found: $(echo $names)" >&2; exit 1; }
 
 # The benchmark history: this version has an entry (a run, or no_run with the reason) and the chart

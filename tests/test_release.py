@@ -485,7 +485,8 @@ if a == ["rev-parse", "--show-toplevel"]:
 elif a == ["status", "--porcelain"]:
     sys.stdout.write(state["porcelain"])
 elif a[0] == "log":
-    out("\n".join(state["authors"]))
+    # the commits no origin branch holds; the whole history adds any already-pushed outside author
+    out("\n".join(state["authors"] if "--not" in a else state.get("all_authors", state["authors"])))
 elif a == ["config", "user.name"]:
     out(state["user"])
 elif a[:2] == ["cat-file", "-t"]:
@@ -1448,6 +1449,14 @@ def test_docpdfs_gates_still_hold(rel: FakeRelease, case: str):
     assert proc.returncode != 0 and not rel.tagged()
     assert {"version": "is not at 0.3.0", "dirty": "commit everything first", "publisher": "must be by RazorII",
             "not-a-version": "not a version"}[case] in proc.stderr
+
+
+@posix
+def test_an_outside_contributors_commit_already_on_github_doesnt_stop_a_release(rel: FakeRelease):
+    rel.state["all_authors"] = ["RazorII", "Someone Else"]      # merged and pushed before this release
+    proc = rel.run()
+    assert "must be by" not in proc.stderr
+    assert any(c.startswith("git log") and "HEAD --not --remotes=origin" in c for c in rel.calls())
 
 
 # --- vision-local.sh

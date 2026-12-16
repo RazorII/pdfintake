@@ -4,15 +4,18 @@
 Every RazorII plugin keeps one entry per release in docs/benchmarks/history.json.
 This script checks that file against one schema, draws docs/benchmarks/history.svg
 from it, and rewrites the history table in docs/benchmarks.md between two markers.
-One canonical copy is kept outside the plugin repos; each repo vendors it byte for
-byte into scripts/. Stdlib only, Python 3.9 or newer.
+Where README.md holds the releases markers, it rewrites the table of releases there
+too. Other tools measured on the same test, listed under "others", are drawn as
+dashed lines and given their own rows. One canonical copy is kept outside the
+plugin repos; each repo vendors it byte for byte into scripts/. Stdlib only,
+Python 3.9 or newer.
 
     bench_history.py validate [--root DIR]
     bench_history.py render   [--root DIR] [--check]
     bench_history.py check    --version X [--root DIR]
 
 Exit codes: 0 fine; 1 `check` found no entry for the version, or `render --check`
-found the chart or the table out of date; 2 the history is malformed, a file is
+found the chart or a table out of date; 2 the history is malformed, a file is
 missing, or the command line is wrong.
 
 The schema, the markers and how a repo adopts this: bench-history.md beside the
@@ -34,17 +37,29 @@ CHART = os.path.join("docs", "benchmarks", "history.svg")
 PAGE = os.path.join("docs", "benchmarks.md")
 START = "<!-- bench-history:start -->"
 END = "<!-- bench-history:end -->"
+# The README's table of releases, written only where README.md holds both markers.
+README = "README.md"
+README_START = "<!-- bench-releases:start -->"
+README_END = "<!-- bench-releases:end -->"
+OTHERS_HEADING = "Other tools on the same test"
+OTHERS_ANCHOR = "other-tools-on-the-same-test"   # GitHub's anchor for the heading above
 
 VERSION_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$")
 DATE_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 METRIC_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._-]*$")
 RUN_RE = re.compile(r"^docs/benchmarks/[A-Za-z0-9][A-Za-z0-9._-]*\.json$")
+OTHER_VERSION_RE = re.compile(r"^(?!v\d)[0-9A-Za-z][0-9A-Za-z.+_-]*$")   # as the tool names it, no leading v
+URL_RE = re.compile(r"^https://[A-Za-z0-9.-]+(?:/[^\s<>\"'`|()\[\]]*)?$")
 
-TOP_KEYS = {"schema", "tool", "entries"}
+TOP_REQUIRED = {"schema", "tool", "entries"}
+TOP_KEYS = TOP_REQUIRED | {"others", "short_labels"}
 RUN_KEYS = {"version", "date", "mac", "dataset", "run", "metrics", "variant"}
 SKIP_KEYS = {"version", "date"}
 METRIC_KEYS = {"value", "unit", "better", "label"}
+OTHER_KEYS = {"tool", "date", "mac", "dataset", "run", "how", "metrics"}
+OTHER_TOOL_KEYS = {"id", "name", "version", "url"}
+SHORT_MAX = 16            # characters in a short label, so the README's table stays narrow
 
 # The dataviz reference palette: categorical slots in fixed order, light and dark
 # steps, validated with its validate_palette.js (adjacent pairs, both modes).
@@ -102,7 +117,7 @@ def validate_data(data: Any, root: Optional[str] = None) -> Dict[str, Any]:
         raise HistoryError(["history: the top level must be an object"])
     for k in sorted(set(data) - TOP_KEYS):
         probs.append("history: unknown key %r" % k)
-    for k in sorted(TOP_KEYS - set(data)):
+    for k in sorted(TOP_REQUIRED - set(data)):
         probs.append("history: missing key %r" % k)
     if "schema" in data and data["schema"] != SCHEMA:
         probs.append("history.schema: must be %d, got %r" % (SCHEMA, data["schema"]))
@@ -114,7 +129,9 @@ def validate_data(data: Any, root: Optional[str] = None) -> Dict[str, Any]:
         entries = None
 
     macs: Dict[str, str] = {}
+    run_macs: set = set()                 # the Macs runs were made on, for other tools' results
     metric_meta: Dict[str, Tuple] = {}
+    ds_metrics: Dict[Tuple, set] = {}     # (dataset id, revision) -> the metrics runs measured on it
     seen_series: Dict[Tuple, str] = {}
     kinds: Dict[str, set] = {}
     for i, e in enumerate(entries or []):
@@ -163,6 +180,7 @@ def validate_data(data: Any, root: Optional[str] = None) -> Dict[str, Any]:
                     probs.append("%s.mac.description: must be text" % where)
                 else:
                     mac_id = mac["id"]
+                    run_macs.add(mac_id)
                     prev = macs.setdefault(mac_id, mac["description"])
                     if prev != mac["description"]:
                         probs.append("%s.mac: id %r was described as %r earlier; one id, one Mac"
@@ -216,6 +234,8 @@ def validate_data(data: Any, root: Optional[str] = None) -> Dict[str, Any]:
                     if prev != meta:
                         probs.append("%s: unit, direction or label differ from an earlier entry %r; "
                                      "a changed measure needs a new metric name" % (mw, prev))
+                    if ds_key:
+                        ds_metrics.setdefault(ds_key, set()).add(name)
         if ver:
             kinds.setdefault(ver, set()).add("run")
             if mac_id and ds_key:
@@ -229,9 +249,156 @@ def validate_data(data: Any, root: Optional[str] = None) -> Dict[str, Any]:
         if len(kinds[ver]) > 1:
             probs.append("version %s: mixes %s; a release either has runs or says why it has none"
                          % (ver, " and ".join(sorted(kinds[ver]))))
+    if "others" in data:
+        if not isinstance(data["others"], list):
+            probs.append("history.others: must be a list")
+        else:
+            probs.extend(_others_problems(data["others"], data.get("tool"), root, macs, run_macs,
+                                          metric_meta, ds_metrics))
+    if "short_labels" in data:
+        probs.extend(_short_problems(data["short_labels"], metric_meta))
     if probs:
         raise HistoryError(probs)
     return data
+
+
+def _others_problems(others: List[Any], own_tool: Any, root: Optional[str], macs: Dict[str, str], run_macs: set,
+                     metric_meta: Dict[str, Tuple], ds_metrics: Dict[Tuple, set]) -> List[str]:
+    """Other tools' results: each on a Mac and a dataset revision the runs use, with metrics the runs define (same
+    unit, direction and label), so a reference line only ever stands beside the measure it claims to be."""
+    probs: List[str] = []
+    tools: Dict[str, Tuple[str, str]] = {}
+    seen: Dict[Tuple, str] = {}
+    for i, o in enumerate(others):
+        where = "others[%d]" % i
+        if not isinstance(o, dict):
+            probs.append("%s: must be an object" % where)
+            continue
+        for k in sorted(set(o) - OTHER_KEYS):
+            probs.append("%s: unknown key %r" % (where, k))
+        for k in sorted(OTHER_KEYS - set(o)):
+            probs.append("%s: missing %r" % (where, k))
+        tool = o.get("tool")
+        tool_key = None
+        if "tool" in o:
+            if not (isinstance(tool, dict) and set(tool) == OTHER_TOOL_KEYS):
+                probs.append("%s.tool: must be {\"id\", \"name\", \"version\", \"url\"}" % where)
+            else:
+                ok = True
+                if not (isinstance(tool["id"], str) and ID_RE.match(tool["id"])):
+                    probs.append("%s.tool.id: must be a short lowercase id, got %r" % (where, tool["id"]))
+                    ok = False
+                elif tool["id"] == own_tool:
+                    probs.append("%s.tool.id: %r is this history's own tool; its runs go in entries"
+                                 % (where, tool["id"]))
+                    ok = False
+                if not (_nonempty_str(tool["name"]) and not set(tool["name"]) & set("|[]\n")):
+                    probs.append("%s.tool.name: must be text without |, [ or ]" % where)
+                    ok = False
+                if not (isinstance(tool["version"], str) and OTHER_VERSION_RE.match(tool["version"])):
+                    probs.append("%s.tool.version: must be the version as the tool names it, without spaces or "
+                                 "a leading v, got %r" % (where, tool["version"]))
+                    ok = False
+                if not (isinstance(tool["url"], str) and URL_RE.match(tool["url"])):
+                    probs.append("%s.tool.url: must be an https:// address, got %r" % (where, tool["url"]))
+                    ok = False
+                if ok:
+                    where = "others[%d] (%s %s)" % (i, tool["name"], tool["version"])
+                    prev = tools.setdefault(tool["id"], (tool["name"], tool["url"]))
+                    if prev != (tool["name"], tool["url"]):
+                        probs.append("%s.tool: id %r was %r at %s earlier; one id, one tool"
+                                     % (where, tool["id"], prev[0], prev[1]))
+                    tool_key = (tool["id"], tool["version"])
+        date = o.get("date")
+        if "date" in o and not (isinstance(date, str) and DATE_RE.match(date)):
+            probs.append("%s.date: must be YYYY-MM-DD, got %r" % (where, date))
+        mac = o.get("mac")
+        mac_id = None
+        if "mac" in o:
+            if not (isinstance(mac, dict) and set(mac) == {"id", "description"}):
+                probs.append("%s.mac: must be {\"id\", \"description\"}" % where)
+            elif not (isinstance(mac["id"], str) and mac["id"] in run_macs):
+                probs.append("%s.mac: %r isn't a Mac the runs were made on (%s); run the other tool on one of them"
+                             % (where, mac["id"], ", ".join(sorted(run_macs)) or "none yet"))
+            elif mac["description"] != macs[mac["id"]]:
+                probs.append("%s.mac: id %r is described as %r in entries; one id, one Mac"
+                             % (where, mac["id"], macs[mac["id"]]))
+            else:
+                mac_id = mac["id"]
+        ds = o.get("dataset")
+        ds_key = None
+        if "dataset" in o:
+            if not (isinstance(ds, dict) and set(ds) == {"id", "revision"}):
+                probs.append("%s.dataset: must be {\"id\", \"revision\"}" % where)
+            elif not (_nonempty_str(ds["id"]) and _nonempty_str(ds["revision"])):
+                probs.append("%s.dataset: id and revision must be text" % where)
+            elif (ds["id"], ds["revision"]) not in ds_metrics:
+                probs.append("%s.dataset: no run measured %r at revision %r; another tool goes on a dataset "
+                             "revision the runs use" % (where, ds["id"], ds["revision"]))
+            else:
+                ds_key = (ds["id"], ds["revision"])
+        run = o.get("run")
+        if "run" in o:
+            if not (isinstance(run, str) and RUN_RE.match(run)):
+                probs.append("%s.run: must be docs/benchmarks/<name>.json, got %r" % (where, run))
+            elif root is not None and not os.path.isfile(os.path.join(root, run)):
+                probs.append("%s.run: %s does not exist" % (where, run))
+        if "how" in o and not (_nonempty_str(o["how"]) and "\n" not in o["how"]):
+            probs.append("%s.how: must say in one line how the tool was run (its command and settings)" % where)
+        mets = o.get("metrics")
+        if "metrics" in o:
+            if not (isinstance(mets, dict) and mets):
+                probs.append("%s.metrics: must be a non-empty object" % where)
+            else:
+                for name, m in mets.items():
+                    mw = "%s.metrics[%r]" % (where, name)
+                    if name not in metric_meta:
+                        probs.append("%s: no run has this metric; another tool's figures use the runs' metrics" % mw)
+                        continue
+                    if not isinstance(m, dict):
+                        probs.append("%s: must be an object" % mw)
+                        continue
+                    for k in sorted(set(m) - METRIC_KEYS):
+                        probs.append("%s: unknown key %r" % (mw, k))
+                    for k in ("value", "unit", "better"):
+                        if k not in m:
+                            probs.append("%s: missing %r" % (mw, k))
+                    if "value" in m and not _is_number(m["value"]):
+                        probs.append("%s.value: must be a finite number, got %r" % (mw, m["value"]))
+                    meta = (m.get("unit"), m.get("better"), m.get("label", name))
+                    if meta != metric_meta[name]:
+                        probs.append("%s: unit, direction or label %r differ from the runs' %r; another tool is "
+                                     "measured the same way or not at all" % (mw, meta, metric_meta[name]))
+                    if ds_key and name not in ds_metrics[ds_key]:
+                        probs.append("%s: no run measured this metric on %s at that revision" % (mw, ds_key[0]))
+        if tool_key and mac_id and ds_key:
+            key = (tool_key, mac_id, ds_key)
+            if key in seen:
+                probs.append("%s: a second result for the same tool version, Mac and dataset revision (first at %s)"
+                             % (where, seen[key]))
+            else:
+                seen[key] = where
+    return probs
+
+
+def _short_problems(short: Any, metric_meta: Dict[str, Tuple]) -> List[str]:
+    """short_labels: metric name -> the README table's column header for it (the key under the table gives the
+    full label)."""
+    if not (isinstance(short, dict) and short):
+        return ["history.short_labels: must be a non-empty object of metric name to column header"]
+    probs: List[str] = []
+    seen: Dict[str, str] = {}
+    for name, s in short.items():
+        w = "history.short_labels[%r]" % name
+        if name not in metric_meta:
+            probs.append("%s: no run has this metric" % w)
+        if not (_nonempty_str(s) and len(s) <= SHORT_MAX and not set(s) & set("|\n")):
+            probs.append("%s: must be text of at most %d characters, without |" % (w, SHORT_MAX))
+        elif s in seen:
+            probs.append("%s: %r already heads %r; each column needs its own" % (w, s, seen[s]))
+        else:
+            seen[s] = name
+    return probs
 
 
 def load(root: str) -> Dict[str, Any]:
@@ -284,8 +451,21 @@ def build_model(data: Dict[str, Any]) -> Dict[str, Any]:
                 metrics.append(name)
                 meta[name] = {"unit": m["unit"], "better": m["better"], "label": m.get("label", name)}
     macs = {e["mac"]["id"]: e["mac"]["description"] for e in runs}
+    others = sorted(data.get("others", []), key=other_key)
     return {"tool": data["tool"], "versions": versions, "skipped": skipped, "runs": runs,
-            "series": series, "metrics": metrics, "meta": meta, "macs": macs, "entries": ents}
+            "series": series, "metrics": metrics, "meta": meta, "macs": macs, "entries": ents,
+            "others": others, "short": dict(data.get("short_labels", {}))}
+
+
+def other_key(o: Dict[str, Any]) -> Tuple:
+    """Other tools in name order, each tool's results oldest first."""
+    t = o["tool"]
+    return (t["name"].lower(), t["id"], o["date"], t["version"], o["mac"]["id"], o["dataset"]["id"],
+            o["dataset"]["revision"])
+
+
+def other_name(o: Dict[str, Any]) -> str:
+    return "%s %s" % (o["tool"]["name"], o["tool"]["version"])
 
 
 def series_name(model: Dict[str, Any], s: Tuple) -> str:
@@ -365,7 +545,7 @@ PANEL_FOOT = 40           # x tick labels below
 CHAR_W = 6.6              # rough width of a 12px system-ui character, for layout only
 
 
-def _style() -> str:
+def _style(ref: bool = False) -> str:
     lines = ["svg{font-family:system-ui,-apple-system,\"Segoe UI\",sans-serif}"]
 
     def block(ink, ser):
@@ -378,6 +558,8 @@ def _style() -> str:
              ".ring{stroke:%s}" % ink["surface"],
              ".lead{stroke:%s}" % ink["muted"],
              ".halo{stroke:%s;stroke-width:3px;stroke-linejoin:round;paint-order:stroke}" % ink["surface"]]
+        if ref:   # other tools' reference lines: ink, never a series colour (only when a history has others)
+            b.append(".ref{stroke:%s}" % ink["secondary"])
         for i, col in enumerate(ser, 1):
             b.append(".s%d{stroke:%s}.f%d{fill:%s}" % (i, col, i, col))
         return "".join(b)
@@ -398,6 +580,13 @@ def _desc(model: Dict[str, Any]) -> str:
     parts = ["Releases in version order: %s." % ", ".join(model["versions"])]
     for v, (k, why) in model["skipped"].items():
         parts.append("%s has %s: %s." % (v, "no run" if k == "no_run" else "no benchmark", why))
+    if model["others"]:
+        names = []
+        for o in model["others"]:
+            named = "%s (%s)" % (other_name(o), o["tool"]["url"])
+            if named not in names:
+                names.append(named)
+        parts.append("Dashed lines are other tools on the same test: %s." % ", ".join(names))
     for name in model["metrics"]:
         m = model["meta"][name]
         parts.append("Panel %s (%s is better%s)." % (m["label"], m["better"],
@@ -408,6 +597,11 @@ def _desc(model: Dict[str, Any]) -> str:
             if pts:
                 parts.append("  %s: %s." % (series_name(model, s),
                                              ", ".join("%s %s" % (v, fmt_value(x)) for v, x in pts)))
+        for o in model["others"]:
+            if name in o["metrics"]:
+                parts.append("  Other tool %s · %s · %s @%s, %s: %s." % (
+                    other_name(o), o["mac"]["description"], o["dataset"]["id"], o["dataset"]["revision"][:7],
+                    o["date"], fmt_value(o["metrics"][name]["value"])))
     return "\n".join(parts)
 
 
@@ -532,6 +726,8 @@ def render_svg(model: Dict[str, Any]) -> str:
             body.append('<text class="t3" x="%d" y="%d" font-size="12" text-anchor="end">%s</text>'
                         % (W - 16, y + 18, esc(arrow)))
             vals = [e["metrics"][name]["value"] for e in model["runs"] if name in e["metrics"]]
+            refs = [(o, o["metrics"][name]["value"]) for o in model["others"] if name in o["metrics"]]
+            vals += [v for _, v in refs]
             ticks = nice_ticks(min(vals), max(vals))
             lo, hi = ticks[0], ticks[-1]
             dec = tick_decimals(ticks)
@@ -554,6 +750,36 @@ def render_svg(model: Dict[str, Any]) -> str:
                         word = "no run" if model["skipped"][v][0] == "no_run" else "no bench"
                         body.append('<text class="t3" x="%s" y="%d" font-size="10" text-anchor="middle">%s</text>'
                                     % (c(xmap[v]), bottom + 29, word))
+            # Other tools: a dashed ink line across the plot at their value, under the series and without
+            # markers, so it can't be read as a release of this tool. Named at its left end, above the line.
+            for o, val in refs:
+                body.append('<path class="ref" d="M%d,%s L%d,%s" fill="none" stroke-width="1.5" '
+                            'stroke-dasharray="6 4"><title>%s</title></path>'
+                            % (ML, c(ypos(val)), ML + PLOT_W, c(ypos(val)),
+                               esc("%s, %s, %s: %s" % (other_name(o), o["mac"]["description"], o["date"],
+                                                       with_unit(val, meta["unit"])))))
+            # Each name sits just above its line, stacked 13 px apart; where the stack would climb into the panel
+            # title, every name goes just below its line instead, stacked downwards.
+            order = sorted(refs, key=lambda r: (-ypos(r[1]), other_name(r[0])))
+            spots: List[float] = []
+            for o, val in order:
+                ty = ypos(val) - 5
+                if spots and spots[-1] - ty < 13:
+                    ty = spots[-1] - 13
+                spots.append(ty)
+            if spots and min(spots) < top - 5:
+                order = order[::-1]
+                spots = []
+                for o, val in order:
+                    ty = ypos(val) + 14
+                    if spots and ty - spots[-1] < 13:
+                        ty = spots[-1] + 13
+                    spots.append(ty)
+            # Each name links to its tool, for a viewer that opens the chart itself (an <img> ignores links).
+            ref_labels = ['<a href="%s"><text class="t2 halo" x="%d" y="%s" font-size="11">%s</text></a>'
+                          % (esc(o["tool"]["url"]), ML + 6, c(ty),
+                             esc("%s: %s" % (other_name(o), with_unit(val, meta["unit"]))))
+                          for (o, val), ty in zip(order, spots)]
             labels = []
             per_series = []
             for si, s in enumerate(series, 1):
@@ -609,6 +835,7 @@ def render_svg(model: Dict[str, Any]) -> str:
                 for r, ty in zip(col, ys):
                     body.append('<text class="t1 halo" x="%s" y="%s" font-size="12" font-weight="600" '
                                 'text-anchor="middle">%s</text>' % (c(r[1]), c(ty), esc(r[3])))
+            body.extend(ref_labels)
             body.append("</g>")
             y = bottom + PANEL_FOOT
         height = y + 4
@@ -616,7 +843,7 @@ def render_svg(model: Dict[str, Any]) -> str:
                'role="img" aria-labelledby="t d">' % (W, height, W, height))
     out.append('<title id="t">%s</title>' % esc("%s benchmarks across releases" % tool))
     out.append('<desc id="d">%s</desc>' % esc(_desc(model)))
-    out.append("<style>%s</style>" % _style())
+    out.append("<style>%s</style>" % _style(ref=bool(model["others"]) and not message))
     out.append('<rect class="bg" width="%d" height="%d" rx="6"/>' % (W, height))
     out.extend(body)
     out.append("</svg>")
@@ -653,15 +880,151 @@ def render_table(model: Dict[str, Any]) -> str:
         rows.append("| " + " | ".join(c_.replace("\n", " ") for c_ in cells) + " |")
     note = ("The chart joins a line only between runs on the same Mac and the same dataset revision "
             "(and variant, where one is named), so a changed machine or dataset starts a new line.")
-    return "\n".join(rows) + "\n\n" + note
+    text = "\n".join(rows) + "\n\n" + note
+    if model["others"]:
+        text += "\n\n" + render_others(model)
+    return text
+
+
+def _cell(s: str) -> str:
+    return s.replace("|", "\\|").replace("\n", " ")
+
+
+def _head(model: Dict[str, Any], name: str, short: bool = False) -> str:
+    m = model["meta"][name]
+    arrow = "↑" if m["better"] == "higher" else "↓"
+    if short:
+        return "%s %s" % (model["short"].get(name, m["label"]), arrow)
+    return "%s %s" % (m["label"] + (" (%s)" % m["unit"] if m["unit"] else ""), arrow)
+
+
+def render_others(model: Dict[str, Any]) -> str:
+    """The page's table of other tools on the same test, one row per result, with how each was run."""
+    others = model["others"]
+    mets = [n for n in model["metrics"] if any(n in o["metrics"] for o in others)]
+    cols = ["Tool", "Date", "Mac", "Dataset"] + [_head(model, n) for n in mets] + ["How it was run", "Raw run"]
+    rows = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    for o in others:
+        cells = ["[%s](%s) %s" % (o["tool"]["name"], o["tool"]["url"], o["tool"]["version"]), o["date"],
+                 _cell(o["mac"]["description"]), "`%s` @`%s`" % (o["dataset"]["id"], o["dataset"]["revision"][:12])]
+        for n in mets:
+            m = o["metrics"].get(n)
+            cells.append(json.dumps(m["value"]) if m else "")
+        rel = o["run"][len("docs/"):]
+        cells += [_cell(o["how"]), "[`%s`](%s)" % (os.path.basename(rel), rel)]
+        rows.append("| " + " | ".join(cells) + " |")
+    intro = ("Each row is another tool measured on a Mac and a dataset revision the runs above use, with the same "
+             "metrics. A blank cell is a metric the tool doesn't produce. The chart draws each as a dashed line.")
+    return "## %s\n\n%s\n\n%s" % (OTHERS_HEADING, intro, "\n".join(rows))
+
+
+def _row_groups(items: List[Dict[str, Any]], group) -> List[Tuple[Any, List[Dict[str, Any]]]]:
+    """Merge results into table rows: one row per group (a release on one Mac, say), its datasets side by side.
+    A result whose metric the row already holds (another dataset with the same metric) opens a row of its own."""
+    groups: Dict[Any, List[Dict[str, Any]]] = {}
+    order: List[Any] = []
+    for it in items:
+        k = group(it)
+        if k not in groups:
+            groups[k] = []
+            order.append(k)
+        rows = groups[k]
+        for r in rows:
+            if not set(r["m"]) & set(it["metrics"]):
+                break
+        else:
+            r = {"m": {}, "ds": []}
+            rows.append(r)
+        for n, m in it["metrics"].items():
+            r["m"][n] = (m["value"], (it["dataset"]["id"], it["dataset"]["revision"]))
+        r["ds"].append(it["dataset"]["id"])
+    return [(k, groups[k]) for k in order]
+
+
+def render_readme_table(model: Dict[str, Any]) -> str:
+    """The README's table of releases: newest first, a release's results on one Mac in one row, other tools beneath,
+    headed by the short labels, with a key under it. The page's table stays the record."""
+    if not model["versions"]:
+        return "No releases are recorded yet."
+    if not model["runs"]:
+        return "No release has a run yet: [docs/benchmarks.md](docs/benchmarks.md) says why."
+    mets = model["metrics"]
+    newest: Dict[str, Tuple] = {}   # metric -> the dataset (id, revision) of its newest run: latest release, then date
+    for e in sorted(model["runs"], key=lambda e: (version_key(e["version"]), e["date"])):
+        for n in e["metrics"]:
+            newest[n] = (e["dataset"]["id"], e["dataset"]["revision"])
+
+    def mac_of(mac_id, variant):
+        return model["macs"][mac_id] + (" (%s)" % variant if variant else "")
+    lines = []                       # (first cell, mac, row or None)
+    for v in reversed(model["versions"]):
+        if v in model["skipped"]:
+            lines.append(("%s (%s)" % (v, "no run" if model["skipped"][v][0] == "no_run" else "no benchmark"),
+                          None, None))
+            continue
+        runs = [e for e in model["runs"] if e["version"] == v]
+        for (mac_id, variant), rows in _row_groups(runs, lambda e: (e["mac"]["id"], e.get("variant", ""))):
+            for r in rows:
+                first = v if len(rows) == 1 else "%s (%s)" % (v, ", ".join(r["ds"]))
+                lines.append((first, mac_of(mac_id, variant), r))
+    # other tools beneath, each tool's newest result first
+    by_tool = sorted(model["others"], key=lambda o: (o["date"], o["tool"]["version"]), reverse=True)
+    by_tool.sort(key=lambda o: (o["tool"]["name"].lower(), o["tool"]["id"]))
+    tools = {o["tool"]["id"]: o["tool"] for o in by_tool}
+    for (tool_id, version, mac_id), rows in _row_groups(
+            by_tool, lambda o: (o["tool"]["id"], o["tool"]["version"], o["mac"]["id"])):
+        t = tools[tool_id]
+        for r in rows:
+            first = "[%s](%s) %s (other tool)" % (t["name"], t["url"], version)
+            if len(rows) > 1:
+                first += ", %s" % ", ".join(r["ds"])
+            lines.append((first, mac_of(mac_id, ""), r))
+    with_mac = len(set(mac for _, mac, _ in lines if mac is not None)) > 1
+    cols = ["Version"] + (["Mac"] if with_mac else []) + [_head(model, n, short=True) for n in mets]
+    out = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    dash = dagger = False
+    for first, mac, r in lines:
+        cells = [first] + ([_cell(mac or "")] if with_mac else [])
+        for n in mets:
+            if r is None:
+                cells.append("")
+            elif n not in r["m"]:
+                cells.append("–")
+                dash = True
+            else:
+                val, ds = r["m"][n]
+                cells.append(with_unit(val, model["meta"][n]["unit"]) + ("†" if ds != newest[n] else ""))
+                dagger = dagger or ds != newest[n]
+        out.append("| " + " | ".join(cells) + " |")
+    key = ["↓ lower is better, ↑ higher is better."]
+    key += ["%s: %s." % (model["short"][n], model["meta"][n]["label"]) for n in mets if n in model["short"]]
+    if dash:
+        key.append("– not measured.")
+    if dagger:
+        key.append("† on a different dataset or revision from the column's newest run, so not comparable with it.")
+    if not with_mac:
+        key.append("Mac: %s." % next(mac for _, mac, _ in lines if mac is not None))
+    if model["skipped"]:
+        key.append("Why a release has no run: [docs/benchmarks.md](docs/benchmarks.md).")
+    if model["others"]:
+        key.append("How each other tool was run: [docs/benchmarks.md](docs/benchmarks.md#%s)." % OTHERS_ANCHOR)
+    return "\n".join(out) + "\n\n" + " ".join(key)
+
+
+def _splice(text: str, start: str, end: str, block: str, path: str) -> str:
+    if text.count(start) != 1 or text.count(end) != 1 or text.index(start) > text.index(end):
+        raise HistoryError(["%s: needs exactly one %s followed by one %s" % (path, start, end)])
+    a = text.index(start) + len(start)
+    b = text.index(end)
+    return text[:a] + "\n" + block + "\n" + text[b:]
 
 
 def splice_page(page: str, table: str) -> str:
-    if page.count(START) != 1 or page.count(END) != 1 or page.index(START) > page.index(END):
-        raise HistoryError(["%s: needs exactly one %s followed by one %s" % (PAGE, START, END)])
-    a = page.index(START) + len(START)
-    b = page.index(END)
-    return page[:a] + "\n" + table + "\n" + page[b:]
+    return _splice(page, START, END, table, PAGE)
+
+
+def splice_readme(readme: str, table: str) -> str:
+    return _splice(readme, README_START, README_END, table, README)
 
 
 # ---------------------------------------------------------------- commands
@@ -691,6 +1054,14 @@ def cmd_render(root: str, check: bool) -> int:
         raise HistoryError(["%s: not found" % PAGE])
     page = _read(page_path)
     new_page = splice_page(page, render_table(model))
+    # The README's table of releases, only where the README holds its markers: a repo without them gets nothing new.
+    readme_path = os.path.join(root, README)
+    readme = new_readme = None
+    if os.path.isfile(readme_path):
+        readme = _read(readme_path)
+        if README_START in readme or README_END in readme:
+            new_readme = splice_readme(readme, render_readme_table(model))
+    also = " and the table in %s" % README if new_readme is not None else ""
     chart_path = os.path.join(root, CHART)
     if check:
         stale = []
@@ -698,15 +1069,19 @@ def cmd_render(root: str, check: bool) -> int:
             stale.append(CHART)
         if new_page != page:
             stale.append(PAGE + " (history table)")
+        if new_readme is not None and new_readme != readme:
+            stale.append(README + " (releases table)")
         if stale:
             print("out of date, rerun `bench_history.py render`: " + ", ".join(stale), file=sys.stderr)
             return 1
-        print("%s and the table in %s match %s" % (CHART, PAGE, HISTORY))
+        print("%s and the table in %s%s match %s" % (CHART, PAGE, also, HISTORY))
         return 0
     _write(chart_path, svg)
     if new_page != page:
         _write(page_path, new_page)
-    print("wrote %s and the table in %s" % (CHART, PAGE))
+    if new_readme is not None and new_readme != readme:
+        _write(readme_path, new_readme)
+    print("wrote %s and the table in %s%s" % (CHART, PAGE, also))
     return 0
 
 
@@ -731,7 +1106,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         p.add_argument("--root", default=".", help="the repo's root (default: here)")
         if name == "render":
             p.add_argument("--check", action="store_true",
-                           help="write nothing; exit 1 if the chart or the table is out of date")
+                           help="write nothing; exit 1 if the chart or a table is out of date")
         if name == "check":
             p.add_argument("--version", required=True, help="the version being released (X.Y.Z or vX.Y.Z)")
     args = ap.parse_args(argv)

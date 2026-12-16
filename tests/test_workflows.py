@@ -49,7 +49,7 @@ def _uses_lines() -> list[tuple[str, int, str, str]]:
 
 def test_there_are_workflows():
     assert {p.name for p in FILES} >= {"test.yml", "pack-bench.yml", "pack-publish.yml", "resolve.yml",
-                                      "bench-platforms.yml", "install-smoke.yml"}
+                                      "bench-platforms.yml", "install-smoke.yml", "wheel-provenance.yml"}
 
 
 def test_every_action_is_pinned_to_a_commit_with_its_tag_in_a_comment():

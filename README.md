@@ -35,7 +35,7 @@ pdfintake doctor
 
 `pdfintake doctor` checks that the OCR engines, the English data and the cache work, and says what's wrong if they don't. If the shell says `pdfintake` isn't found, uv put it in `~/.local/bin`, which isn't on your PATH yet: `uv tool update-shell` fixes that.
 
-Each release attaches this wheel to its GitHub release, which can't be changed once it's published, and the release page lists the wheel's SHA-256 if you want to check your download. pipx and pip work too, with an explicit Python 3.11 to 3.14 (`pipx install --python python3.12 https://github.com/RazorII/pdfintake/releases/download/v0.5.6/pdfintake-0.5.6-py3-none-any.whl`). To update later, install the next release's wheel the same way: `uv tool upgrade` keeps an install on the wheel it came from.
+Each release attaches this wheel to its GitHub release, which can't be changed once it's published, and the release page lists the wheel's SHA-256 if you want to check your download. GitHub Actions also rebuilds the wheel from the tag, checks that it's the attached file byte for byte, and attests how it was built, so you can verify a download with `gh attestation verify <wheel> --repo RazorII/pdfintake`. pipx and pip work too, with an explicit Python 3.11 to 3.14 (`pipx install --python python3.12 https://github.com/RazorII/pdfintake/releases/download/v0.5.6/pdfintake-0.5.6-py3-none-any.whl`). To update later, install the next release's wheel the same way: `uv tool upgrade` keeps an install on the wheel it came from.
 
 ### Platforms
 

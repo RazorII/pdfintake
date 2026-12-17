@@ -321,7 +321,7 @@ def _check_cases(tmp_path: Path) -> dict[str, tuple[Path, str | None]]:
         "too_many": (_write(tmp_path / "many", hundred + "invented-100\n"), "too_many"),
         "too_large": (_write(tmp_path / "large", b"a" * (passwords.MAX_BYTES + 1)), "too_large"),
         "not_utf8": (_write(tmp_path / "bytes", USER_PW.encode() + b"\xff\xfe\n"), "not_utf8"),
-        "nul": (_write(tmp_path / "nul", f"{DECOYS[0]}\n{DECOYS[1]}\x00\n{USER_PW}\n"), "nul"),
+        "nul": (_write(tmp_path / "with-nul", f"{DECOYS[0]}\n{DECOYS[1]}\x00\n{USER_PW}\n"), "nul"),
         "missing": (tmp_path / "nope", "missing"),
         "folder": (folder, "not_a_file" if sys.platform != "win32" else "unreadable"),
     }

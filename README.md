@@ -165,7 +165,7 @@ On a Mac with Apple silicon, pdfintake can also read every OCR page with [dots.m
 
 - **On Latin-script pages** it adds the numbers the text layer lacks and the lines in another writing system (a Greek or Cyrillic line on a German page). On the benchmark pages of the nine Latin-script languages that lifted word recall from 0.945 to 0.967 (pages with a second script: 0.882 to 0.969) and digit runs from 0.977 to 0.988, and no page read worse.
 - **On Thai pages** it competes with the other readers, and its read is chosen only where they back it up, so a blank or looping read never wins. The choice goes by the Thai text, so the reader that wins brings its numbers with it; when that isn't dots, the numbers and codes dots read that the layer lacks still go in, and so does any number or code two of the other readers read the same way. On the Thai benchmark pages that adds nothing.
-- **What it costs:** about 17 seconds more a page on an M-series Mac, a one-time 4.4 GB download from Hugging Face, and the `pdfintake[thorough]` libraries (`mlx`, `tokenizers`). Now and then it adds a wrong extra word or number to the invisible text: 98 on the 108 benchmark pages, nearly all on pages of tiny print or with a second script.
+- **What it costs:** about 13 seconds more a page on a MacBook Pro with Apple M5 Pro, a one-time 4.4 GB download from Hugging Face, and the `pdfintake[thorough]` libraries (`mlx`, `tokenizers`). Now and then it adds a wrong extra word or number to the invisible text: 98 on the 108 benchmark pages, nearly all on pages of tiny print or with a second script.
 
 It's off until you turn it on:
 
@@ -190,12 +190,12 @@ It covers embedded TrueType and CFF fonts drawn as Type0 (Identity) fonts, and s
 
 ![pdfintake benchmarks across releases](docs/benchmarks/history.svg)
 
-| 0.5.6 on a MacBook Pro with Apple M5 Pro | Character accuracy | Digit accuracy | Seconds per page | Size per page |
+| 0.5.7 on a MacBook Pro with Apple M5 Pro | Character accuracy | Digit accuracy | Seconds per page | Size per page |
 |---|---|---|---|---|
-| Standard | 95.63% | 97.16% | 9.2 s | 1019 KB |
-| Thorough mode | 95.24% | 96.09% | 21.8 s | 1019 KB |
+| Standard | 95.84% | 97.50% | 8.6 s | 1019 KB |
+| Thorough mode | 95.77% | 96.47% | 21.2 s | 1019 KB |
 
-Thorough mode scores below standard here even though it reads lines standard misses, such as the Greek lines on the mixed-script pages. It writes what it adds after the rest of the page's text, and this score follows the text in that order, so an added line counts once as missing where it belongs and once as extra where it was written. On tiny print it also sometimes adds a wrong number (see [Thorough mode](#thorough-mode-apple-silicon-opt-in)).
+Thorough mode now writes each line it adds where that line is printed, so it scores close to standard. On the scanned mixed-script pages it reads the Greek lines right, where standard gets about 150 characters wrong on each. It still scores a little lower overall, for two reasons. On the clean and small-print versions of those pages, the language pack's own reader already reads the Greek, without its accents, and thorough adds its correct reading beside that one instead of replacing it. On tiny print it also sometimes adds a wrong number (see [Thorough mode](#thorough-mode-apple-silicon-opt-in)).
 
 Every release from 0.1.0 on reads the same 261 test pages in ten languages, installed the way you'd install it. Per-language numbers, the data and how to rerun them: [docs/benchmarks.md](docs/benchmarks.md).
 

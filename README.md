@@ -209,8 +209,7 @@ The limits we plan to fix, with what to do meanwhile, are in SUPPORT.md's [Known
 
 The plan release by release is in [What's next for pdfintake](https://github.com/RazorII/pdfintake/issues/1). Nothing here has a date yet.
 
-- Signs like ∼ and − that some older journal PDFs map to the wrong character, read correctly wherever each one can be proven.
-- Every dash between digits read like a hyphen, so a time range such as 08–16 isn't added to the text layer a second time.
+- Every dash between digits read like a hyphen in the other language packs too, as English does since 0.5.7, so a range such as 08–16 isn't added to the text layer a second time.
 - A newer mlx for thorough mode, once it reads real scans at least as well as the current one.
 - A Scandinavian pack: Norwegian (Bokmål and Nynorsk), Danish and Swedish.
 - Small Thai print read better on Linux and Windows, if the digits stay as accurate as they are now.

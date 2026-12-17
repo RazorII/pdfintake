@@ -750,7 +750,43 @@ def test_the_table_states_the_conditions_under_a_run(tmp_path: Path):
     assert "Test conditions:" in table and "scheduling priority 31" in table
     assert "| The Mac | Made-up Mac, Made-up chip, 6 CPU cores (4 Fast, 2 Slow), 8 GPU cores, 16 GB, macOS 99.0 (00A0) |" in table
     assert "| Started cool and idle | no, after waiting 200 s |" in table
-    assert "| The room | 25.5 °C at the start, 26 °C at the end; Made-up room |" in table
+    assert "| The room | 25.5 °C at the start, 26 °C at the end |" in table and "Made-up room" not in table
     assert "| Chip temperature | 61.5 °C on average, 70.2 at most |" in table and "| Fans | not recorded |" in table
     assert "25.0 Wh per 100 pages" in table and "| pdfintake's peak memory | 1.8 GB |" in table
     assert "| Not clean, so no seconds are published | didn't start cool and idle |" in table
+
+
+def test_a_published_block_shows_the_date_counts_and_temperatures_only():
+    c = _conditions(True)
+    c["start"]["time"] = "2031-02-03T04:05:06+09:30"
+    c["run"]["others"] = {"max_cpu_pct": 40.0, "busy_share": 0.05, "busy": ["Made-up App", "Other Made-up App"]}
+    c["idle_before"] = {"others": {"busy_share": 0.0, "busy": ["Made-up App"]}}
+    c["run"]["background"] = {"Photos analysis": {"avg_pct": 2.0, "top": "mediaanalysisd", "top_avg_pct": 2.0}}
+    c["ambient"] = {"start": {"room": "Made-up room", "temp_c": 25.5, "time": "2031-02-03T04:05:00+09:30"},
+                    "end": {"room": "Made-up room", "temp_c": 26.0}}
+    c["ambient_failure"] = "made-up-dir/reader failed"
+    c["sensors"]["last_failure"] = "made-up-dir/sensors failed"
+    pub = br.public_conditions(c)
+    text = json.dumps(pub)
+    assert pub["start"]["date"] == "2031-02-03" and "time" not in pub["start"] and "04:05" not in text
+    assert pub["run"]["others"] == {"max_cpu_pct": 40.0, "busy_share": 0.05, "busy_count": 2}
+    assert pub["idle_before"]["others"]["busy_count"] == 1 and "Made-up App" not in text
+    assert pub["run"]["background"]["Photos analysis"]["top"] == "mediaanalysisd"
+    assert pub["ambient"] == {"start": {"temp_c": 25.5}, "end": {"temp_c": 26.0}} and "Made-up room" not in text
+    assert "made-up-dir" not in text and pub["published"] == "reduced"
+    assert br.public_conditions(pub) == pub
+    assert "start" in c and c["start"]["time"]                      # the private block is left as it was
+
+
+def test_record_reduces_the_run_file_it_publishes(tmp_path: Path):
+    path = _run_file(tmp_path, "run-9.8.7.json", ["xa"])
+    run = json.loads(path.read_text())
+    run["conditions"] = _conditions(True)
+    run["conditions"]["start"]["time"] = "2031-02-03T04:05:06+09:30"
+    path.write_text(json.dumps(run), encoding="utf-8")
+    history = path.parent / "history.json"
+    args = argparse.Namespace(run=str(path), history=str(history), partial=True, mac_description="Made-up Mac",
+                              mac_id="test-mac")
+    br.cmd_record(args)
+    stored = json.loads(path.read_text())["conditions"]
+    assert stored["published"] == "reduced" and stored["start"]["date"] == "2031-02-03" and "time" not in stored["start"]

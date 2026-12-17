@@ -46,6 +46,9 @@ outside the repo. Every version is then read from the same bytes: ``run`` checks
    (``--ambient``), temperatures, fans and power from ``--sensors`` (a command; "not recorded" without
    one), energy per page, the tool's peak memory, and every reason the run isn't clean. The seconds of
    a run that isn't clean stay in the run file but out of ``history.json`` and the tables.
+   A run file under ``docs/benchmarks`` is published, so it keeps a reduced block (``public_conditions``):
+   the start date with no time of day, other busy processes as a count, the room's temperature with no
+   name, and no failure messages. ``run`` writes it reduced there, and ``record`` reduces one that isn't.
 
 Per pack, the figures are pooled over its pages (errors over characters; mean seconds and KB). The
 release's figures, the ones ``history.json`` gets, are the plain mean of the per-pack figures, so
@@ -897,10 +900,41 @@ def clean(run: Mapping[str, Any]) -> bool:
     return not isinstance(cond, Mapping) or bool(cond.get("clean"))
 
 
+def public_conditions(c: Mapping[str, Any]) -> dict[str, Any]:
+    """The conditions block as a published run file shows it: the start date with no time of day or UTC offset,
+    other busy processes as a count and share (Apple's background families keep their names, under
+    ``background``), and the room as temperatures only, with no room name. Failure messages, which can carry
+    local paths, are dropped. Idempotent."""
+    out = json.loads(json.dumps(c))
+    start = out.get("start")
+    if isinstance(start, dict) and "time" in start:
+        start["date"] = str(start.pop("time"))[:10]
+    for part in ("run", "idle_before"):
+        others = (out.get(part) or {}).get("others") if isinstance(out.get(part), dict) else None
+        if isinstance(others, dict) and isinstance(others.get("busy"), list):
+            others["busy_count"] = len(others.pop("busy"))
+    amb = out.get("ambient")
+    if isinstance(amb, dict):
+        for k in ("start", "end"):
+            if isinstance(amb.get(k), dict):
+                amb[k] = {f: v for f, v in amb[k].items() if f not in ("room", "time")}
+    out.pop("ambient_failure", None)
+    if isinstance(out.get("sensors"), dict):
+        out["sensors"].pop("last_failure", None)
+    out["published"] = "reduced"
+    return out
+
+
+def _publishes(path: str | Path) -> bool:
+    return (ROOT / "docs" / "benchmarks") in Path(path).resolve().parents
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     result = measure(args, recorder=recorder_for(args))
     name = args.out or str(ROOT / "docs" / "benchmarks" / f"run-{result['version']}-{result['variant']}-{result['date']}.json")
     Path(name).parent.mkdir(parents=True, exist_ok=True)
+    if _publishes(name) and isinstance(result.get("conditions"), Mapping):
+        result["conditions"] = public_conditions(result["conditions"])
     Path(name).write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     s = result.get("summary")
     if s:
@@ -963,6 +997,10 @@ def history_entry(run: Mapping[str, Any], run_path: str, mac_id: str, mac_descri
 def cmd_record(args: argparse.Namespace) -> int:
     run_file = Path(args.run).resolve()
     run = json.loads(run_file.read_text(encoding="utf-8"))
+    if isinstance(run.get("conditions"), Mapping) and run["conditions"].get("published") != "reduced":
+        run["conditions"] = public_conditions(run["conditions"])     # the run file is published: reduce it first
+        run_file.write_text(json.dumps(run, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"reduced the conditions block in {run_file} to what a published run shows")
     history = Path(args.history).resolve()
     root = history.parent.parent.parent
     try:
@@ -1052,6 +1090,7 @@ def _stat(value: Any, unit: str) -> str:
 
 def conditions_table(c: Mapping[str, Any]) -> str:
     """The *Test conditions* table under a run (bench-history.md → *Test conditions*)."""
+    c = public_conditions(c)
     m, su, run = c.get("machine") or {}, c.get("setup") or {}, c.get("run") or {}
     gate = (c.get("start") or {}).get("gate") or {}
     by_type = {k: n for k, n in (m.get("cpu_cores") or {}).items() if isinstance(n, int)}
@@ -1075,8 +1114,6 @@ def conditions_table(c: Mapping[str, Any]) -> str:
         s0, s1 = amb["start"], amb.get("end") if isinstance(amb.get("end"), Mapping) else {}
         room = f"{s0['temp_c']:g} °C at the start" + (f", {s1['temp_c']:g} °C at the end"
                                                       if s1.get("temp_c") is not None else "")
-        if s0.get("room"):
-            room += f"; {s0['room']}"
     energy = run.get("energy")
     per = (energy.get("per") or {}).get("pages") if isinstance(energy, Mapping) else None
     power = _stat(run.get("system_w"), "W")

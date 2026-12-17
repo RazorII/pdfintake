@@ -662,3 +662,95 @@ def test_the_run_file_says_a_prefix_was_used_but_not_what_it_was(tmp_path: Path,
     result = br.measure(_args(tmp_path, inputs, wrap="/some/where/hold.py --role bench --"), runner=runner,
                         text_of=lambda p: TRUTHS[p.stem], log=lambda s: None)
     assert "wrapped" in result["method"] and "/some/where" not in json.dumps(result)
+
+
+# --------------------------------------------------------------------------- test conditions
+
+
+class FakeRecorder:
+    """Stands in for bench_conditions.Recorder: notes the order of the calls and returns a made-up block."""
+
+    def __init__(self, clean: bool = True) -> None:
+        self.calls: list[str] = []
+        self.clean = clean
+
+    def wait_until_cool(self, max_wait: float = 5400) -> bool:
+        self.calls.append(f"wait {max_wait:g}")
+        return self.clean
+
+    def __enter__(self):
+        self.calls.append("enter")
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self.calls.append("exit")
+
+    def result(self, work: dict | None = None, extra: dict | None = None) -> dict:
+        self.calls.append(f"result {work}")
+        return _conditions(self.clean)
+
+
+def _conditions(clean: bool = True) -> dict[str, Any]:
+    return {"schema": 1, "machine": {"name": "Made-up Mac", "chip": "Made-up chip", "cpu_cores": {"Fast": 4, "Slow": 2},
+                                     "gpu_cores": 8, "memory_gb": 16, "os": "macOS 99.0 (00A0)"},
+            "setup": {"power": "AC", "energy_mode": "automatic", "low_power_mode": False, "lid": "open", "nice": 0},
+            "start": {"gate": {"met": clean, "waited_s": 200}},
+            "run": {"die_max_c": {"avg": 61.5, "max": 70.2, "p95": 69.0}, "fan_rpm": "not recorded",
+                    "system_w": {"avg": 30.1, "max": 41.0, "p95": 40.0},
+                    "energy": {"total_wh": 3.0, "over_idle_wh": 2.0, "per": {"pages": {"total_wh": 0.25, "over_idle_wh": 0.2}}},
+                    "memory": {"tool_peak_rss_gb": 1.8}},
+            "ambient": {"start": {"room": "Made-up room", "temp_c": 25.5}, "end": {"temp_c": 26.0}},
+            "sensors": {"source": "made-up sensors"}, "clean": clean,
+            "not_clean": [] if clean else ["didn't start cool and idle"]}
+
+
+def test_a_run_waits_for_a_cool_mac_after_the_install_and_records_around_the_pages(tmp_path: Path, no_network):
+    inputs = _inputs(tmp_path / "inputs")
+    runner = FakeRunner(tmp_path / "scratch", "9.8.7", "standard")
+    rec = FakeRecorder()
+    result = br.measure(_args(tmp_path, inputs, gate=60), runner=runner, text_of=_read_back(runner, TRUTHS),
+                        log=lambda s: None, recorder=rec)
+    assert rec.calls == ["wait 60", "enter", "exit", "result {'pages': 3}"]
+    assert result["conditions"]["clean"] is True and result["summary"]["pages"] == 3
+
+
+def test_a_run_without_a_recorder_has_no_conditions(tmp_path: Path, no_network):
+    inputs = _inputs(tmp_path / "inputs")
+    runner = FakeRunner(tmp_path / "scratch", "9.8.7", "standard")
+    result = br.measure(_args(tmp_path, inputs), runner=runner, text_of=_read_back(runner, TRUTHS), log=lambda s: None)
+    assert "conditions" not in result
+
+
+def test_no_conditions_means_no_recorder_and_the_vendored_recorder_loads(tmp_path: Path):
+    args = argparse.Namespace(no_conditions=True)
+    assert br.recorder_for(args) is None
+    args = argparse.Namespace(no_conditions=False, sensors=None, sensors_label=None, ambient=None, series=None)
+    rec = br.recorder_for(args)
+    assert type(rec).__name__ == "Recorder" and rec.sensors_label == "not recorded"
+
+
+def test_a_run_that_wasnt_clean_publishes_no_seconds(tmp_path: Path):
+    path = _run_file(tmp_path, "run-9.8.7.json", ["xa", "xb"])
+    run = json.loads(path.read_text())
+    for cond, timed in ((None, True), (_conditions(True), True), (_conditions(False), False)):
+        if cond is not None:
+            run["conditions"] = cond
+        entry = br.history_entry(run, "docs/benchmarks/run-9.8.7.json", "test-mac", "Made-up Mac")
+        assert ("sec_per_page" in entry["metrics"]) is timed and "char_acc" in entry["metrics"]
+
+
+def test_the_table_states_the_conditions_under_a_run(tmp_path: Path):
+    path = _run_file(tmp_path, "run-9.8.7.json", ["xa"])
+    run = json.loads(path.read_text())
+    run["conditions"] = _conditions(False)
+    path.write_text(json.dumps(run), encoding="utf-8")
+    entry = br.history_entry(run, "docs/benchmarks/run-9.8.7.json", "test-mac", "Made-up Mac")
+    table = br.packs_table({"entries": [entry]}, tmp_path)
+    assert "| xa | 1 | 99.00 | 100.00 | – | 4 |" in table             # not clean: no seconds
+    assert "Test conditions:" in table
+    assert "| The Mac | Made-up Mac, Made-up chip, 6 CPU cores (4 Fast, 2 Slow), 8 GPU cores, 16 GB, macOS 99.0 (00A0) |" in table
+    assert "| Started cool and idle | no, after waiting 200 s |" in table
+    assert "| The room | 25.5 °C at the start, 26 °C at the end; Made-up room |" in table
+    assert "| Chip temperature | 61.5 °C on average, 70.2 at most |" in table and "| Fans | not recorded |" in table
+    assert "25.0 Wh per 100 pages" in table and "| pdfintake's peak memory | 1.8 GB |" in table
+    assert "| Not clean, so no seconds are published | didn't start cool and idle |" in table

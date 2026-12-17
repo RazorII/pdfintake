@@ -4,6 +4,8 @@
     python tools/bench_release.py run --version X.Y.Z --inputs DIR --scratch DIR [--pack ID ...]
                                       [--variant standard|thorough] [--deps release-day|today]
                                       [--thorough-from CACHE] [--out FILE] [--date YYYY-MM-DD]
+                                      [--sensors CMD] [--sensors-label TEXT] [--ambient CMD] [--gate S]
+                                      [--series CSV] [--no-conditions]
     python tools/bench_release.py record --run FILE --mac-id ID [--mac-description TEXT] [--history FILE]
     python tools/bench_release.py no-run --version X.Y.Z --date YYYY-MM-DD --reason TEXT [--history FILE]
     python tools/bench_release.py table [--check]
@@ -37,6 +39,14 @@ outside the repo. Every version is then read from the same bytes: ``run`` checks
    folded to one space, NFC), digit accuracy the same over the digits alone (any script's digits as
    ASCII), each page's errors capped at its length. A page that fails reads as empty.
 
+6. The run records the conditions it ran under (``scripts/bench_conditions.py``, vendored byte for
+   byte): after the install it waits until the Mac is cool and idle (``--gate`` seconds at most), then
+   samples the machine every 2 s while the pages are read and writes a ``conditions`` block into the
+   run file: the Mac, its power and energy settings, whether it started cool and idle, the room
+   (``--ambient``), temperatures, fans and power from ``--sensors`` (a command; "not recorded" without
+   one), energy per page, the tool's peak memory, and every reason the run isn't clean. The seconds of
+   a run that isn't clean stay in the run file but out of ``history.json`` and the tables.
+
 Per pack, the figures are pooled over its pages (errors over characters; mean seconds and KB). The
 release's figures, the ones ``history.json`` gets, are the plain mean of the per-pack figures, so
 each pack counts the same whatever its page count. The run file (``docs/benchmarks/<name>.json``)
@@ -55,6 +65,7 @@ Python that has pdfintake[kit] for ``render``; ``run`` needs uv on PATH (or ``UV
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as _dt
 import hashlib
 import json
@@ -668,7 +679,8 @@ def _wrap_note(r: Runner) -> dict[str, Any]:
 
 
 def measure(args: argparse.Namespace, *, runner: Runner | None = None,
-            text_of: Callable[[Path], str] = page_text, log: Callable[[str], None] = lambda s: print(s, file=sys.stderr)) -> dict[str, Any]:
+            text_of: Callable[[Path], str] = page_text, log: Callable[[str], None] = lambda s: print(s, file=sys.stderr),
+            recorder: Any = None) -> dict[str, Any]:
     """One version, page after page (``run``)."""
     version = args.version.lstrip("v")
     if not VERSION_RE.fullmatch(version):
@@ -686,13 +698,20 @@ def measure(args: argparse.Namespace, *, runner: Runner | None = None,
         return finish(setup, [], {}, "")
     rows: list[dict[str, Any]] = []
     engines: dict[str, Any] = {}
-    for n, p in enumerate(pages, 1):
-        row, eng = read_page(r, setup, p, text_of=text_of)
-        engines = engines or eng
-        rows.append(row)
-        log(f"[{n}/{len(pages)}] {p['pack']}/{p['id']}: {row['seconds']:.1f} s, char errors "
-            f"{row['char_errors']}/{row['chars']}" + ("" if row["ok"] else f", FAILED exit {row['exit']}"))
-    return finish(setup, rows, engines, mac_description(), order="one version", **_wrap_note(r))
+    if recorder is not None:
+        log("waiting for the Mac to be cool and idle")
+        recorder.wait_until_cool(max_wait=getattr(args, "gate", 5400))
+    with recorder if recorder is not None else contextlib.nullcontext():
+        for n, p in enumerate(pages, 1):
+            row, eng = read_page(r, setup, p, text_of=text_of)
+            engines = engines or eng
+            rows.append(row)
+            log(f"[{n}/{len(pages)}] {p['pack']}/{p['id']}: {row['seconds']:.1f} s, char errors "
+                f"{row['char_errors']}/{row['chars']}" + ("" if row["ok"] else f", FAILED exit {row['exit']}"))
+    result = finish(setup, rows, engines, mac_description(), order="one version", **_wrap_note(r))
+    if recorder is not None:
+        result["conditions"] = recorder.result(work={"pages": len(rows)})
+    return result
 
 
 # --------------------------------------------------------------------------- several versions, interleaved
@@ -854,8 +873,32 @@ def _thorough_setup(r: Runner, env: Mapping[str, str], clone_from: str | None, l
             raise BenchError(f"pdfintake thorough enable failed (exit {rc}): {(err or out).strip()[-600:]}")
 
 
+def _bench_conditions():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("bench_conditions", ROOT / "scripts" / "bench_conditions.py")
+    mod = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def recorder_for(args: argparse.Namespace) -> Any:
+    """The conditions recorder ``run`` uses, or None with ``--no-conditions``."""
+    if getattr(args, "no_conditions", False):
+        return None
+    return _bench_conditions().Recorder(interval=2, sensors=args.sensors, sensors_label=args.sensors_label,
+                                        ambient=args.ambient, series=args.series)
+
+
+def clean(run: Mapping[str, Any]) -> bool:
+    """Whether a run's timed figures may be published: a run with no conditions block predates them."""
+    cond = run.get("conditions")
+    return not isinstance(cond, Mapping) or bool(cond.get("clean"))
+
+
 def cmd_run(args: argparse.Namespace) -> int:
-    result = measure(args)
+    result = measure(args, recorder=recorder_for(args))
     name = args.out or str(ROOT / "docs" / "benchmarks" / f"run-{result['version']}-{result['variant']}-{result['date']}.json")
     Path(name).parent.mkdir(parents=True, exist_ok=True)
     Path(name).write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -906,8 +949,8 @@ def history_entry(run: Mapping[str, Any], run_path: str, mac_id: str, mac_descri
     metrics = {}
     for name, (label, unit, better, places) in METRICS.items():
         v = s.get(name)
-        if v is None:
-            continue
+        if v is None or (name == "sec_per_page" and not clean(run)):
+            continue                              # a run that wasn't clean publishes no seconds
         value = 100.0 * v if unit == "%" else v
         metrics[name] = {"label": label, "value": round(value, places), "unit": unit, "better": better}
     entry = {"version": run["version"], "date": run["date"], "mac": {"id": mac_id, "description": mac_description},
@@ -990,12 +1033,64 @@ def packs_table(history: Mapping[str, Any], root: Path) -> str:
                 f"(`{e['mac']['id']}`), {e['date']}:")
         rows = ["| Pack | Pages | Character accuracy (%) | Digit accuracy (%) | Seconds per page | KB per page |",
                 "|---|---:|---:|---:|---:|---:|"]
+        timed = clean(run)
         for pid in sorted(run["packs"]):
             s = run["packs"][pid]["summary"]
             rows.append(f"| {pid} | {s['pages']} | {_cell(s['char_acc'], '%')} | {_cell(s['digit_acc'], '%')} | "
-                        f"{_cell(s['sec_per_page'], 's')} | {_cell(s['kb_per_page'], 'KB')} |")
+                        f"{_cell(s['sec_per_page'] if timed else None, 's')} | {_cell(s['kb_per_page'], 'KB')} |")
         blocks.append(head + "\n\n" + "\n".join(rows))
+        if isinstance(run.get("conditions"), Mapping):
+            blocks.append(conditions_table(run["conditions"]))
     return "\n\n".join(blocks)
+
+
+def _stat(value: Any, unit: str) -> str:
+    if not isinstance(value, Mapping) or value.get("avg") is None:
+        return "not recorded"
+    return f"{value['avg']:g} {unit} on average, {value['max']:g} at most"
+
+
+def conditions_table(c: Mapping[str, Any]) -> str:
+    """The *Test conditions* table under a run (bench-history.md → *Test conditions*)."""
+    m, su, run = c.get("machine") or {}, c.get("setup") or {}, c.get("run") or {}
+    gate = (c.get("start") or {}).get("gate") or {}
+    by_type = {k: n for k, n in (m.get("cpu_cores") or {}).items() if isinstance(n, int)}
+    cores = (f"{sum(by_type.values())} CPU cores ({', '.join(f'{n} {k}' for k, n in by_type.items())})"
+             if len(by_type) > 1 else f"{sum(by_type.values())} CPU cores" if by_type else None)
+    mac = ", ".join(str(x) for x in (m.get("name") or m.get("model"), m.get("chip"),
+                                     cores,
+                                     f"{m['gpu_cores']} GPU cores" if m.get("gpu_cores") else None,
+                                     f"{m['memory_gb']} GB" if m.get("memory_gb") else None, m.get("os")) if x)
+    setup = ", ".join(str(x) for x in (
+        {"AC": "on mains power", "battery": "on battery"}.get(su.get("power"), "power source not recorded"),
+        f"Energy Mode {su['energy_mode']}" if su.get("energy_mode") else None,
+        "Low Power Mode on" if su.get("low_power_mode") else None,
+        f"lid {su['lid']}" if su.get("lid") else None, f"nice {su.get('nice')}") if x)
+    start = ("yes" if gate.get("met") else "no") + (f", after waiting {gate['waited_s']} s"
+                                                    if gate.get("waited_s") else "")
+    amb = c.get("ambient")
+    room = "not recorded"
+    if isinstance(amb, Mapping) and isinstance(amb.get("start"), Mapping) and amb["start"].get("temp_c") is not None:
+        s0, s1 = amb["start"], amb.get("end") if isinstance(amb.get("end"), Mapping) else {}
+        room = f"{s0['temp_c']:g} °C at the start" + (f", {s1['temp_c']:g} °C at the end"
+                                                      if s1.get("temp_c") is not None else "")
+        if s0.get("room"):
+            room += f"; {s0['room']}"
+    energy = run.get("energy")
+    per = (energy.get("per") or {}).get("pages") if isinstance(energy, Mapping) else None
+    power = _stat(run.get("system_w"), "W")
+    if per and per.get("total_wh") is not None:
+        power += f"; {100 * per['total_wh']:.1f} Wh per 100 pages"
+    mem = (run.get("memory") or {}).get("tool_peak_rss_gb")
+    rows = ["| Condition | |", "|---|---|", f"| The Mac | {mac or 'not recorded'} |", f"| Setup | {setup} |",
+            f"| Started cool and idle | {start} |", f"| The room | {room} |",
+            f"| Chip temperature | {_stat(run.get('die_max_c'), '°C')} |", f"| Fans | {_stat(run.get('fan_rpm'), 'rpm')} |",
+            f"| System power | {power} |",
+            f"| pdfintake's peak memory | {f'{mem:g} GB' if isinstance(mem, (int, float)) else 'not recorded'} |",
+            f"| Sensors | {(c.get('sensors') or {}).get('source', 'not recorded')} |"]
+    if c.get("not_clean"):
+        rows.append("| Not clean, so no seconds are published | " + "; ".join(c["not_clean"]) + " |")
+    return "Test conditions:\n\n" + "\n".join(rows)
 
 
 def cmd_table(args: argparse.Namespace) -> int:
@@ -1043,6 +1138,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--wrap", metavar="PREFIX",
                    help="run each pdfintake read under this command prefix (a lock, say); the prefix's own wait "
                         "isn't counted in the seconds")
+    p.add_argument("--sensors", help="a command printing the Mac's temperatures, fans and power "
+                                     "(bench_conditions.py's reader format); without it they're not recorded")
+    p.add_argument("--sensors-label", help="where the sensor readings come from, in words, for the run file")
+    p.add_argument("--ambient", help="a command printing the room's temperature and humidity")
+    p.add_argument("--gate", type=float, default=5400, metavar="S",
+                   help="wait at most this long for a cool, idle Mac before reading (default 5400)")
+    p.add_argument("--series", metavar="CSV", help="also write every sample to this file")
+    p.add_argument("--no-conditions", action="store_true", help="record no conditions (a trial run, not a release figure)")
     p.set_defaults(func=cmd_run)
     p = sub.add_parser("backfill", help="several releases on the same pages, interleaved page by page; resumable")
     p.add_argument("--versions", nargs="+", required=True)

@@ -14,6 +14,7 @@ for macOS on Apple silicon, and elsewhere it records what it can and says what i
                              [--sensors-label TEXT] [--ambient CMD] [--work NAME=AMOUNT]... -- COMMAND...
                                                        run COMMAND and write the conditions block to FILE
     bench_conditions.py check FILE                     check a conditions block, or a run file that holds one
+    bench_conditions.py background [--window S]        exit 0 when none of Apple's heavy background jobs runs
 
 In Python:
 
@@ -32,7 +33,7 @@ fields say "not recorded" and energy isn't computed. The ambient command prints 
 humidity_pct and optionally the reading's time; {} when it has no current reading.
 
 A run is clean when it started cool and idle (GATE), on mains power, outside Low Power Mode, with no other process
-using real CPU for long. Timed, energy and memory figures are published only from clean runs.
+using real CPU for long and none of Apple's heavy background jobs (BACKGROUND) running. Timed, energy and memory figures are published only from clean runs.
 
 Exit codes: 0 fine; 1 the gate wasn't met in time, or check found problems; 2 the command line or input is wrong;
 wrap returns the command's own code.
@@ -69,8 +70,24 @@ def load_limit(cores: int | None = None) -> float:
     return round(max(2.5, (cores or os.cpu_count() or 1) / 4.5), 1)
 
 
+# Apple's own background jobs that work the chip for minutes to hours, above all after a macOS update or a big import:
+# Spotlight rebuilding its index, Photos analysing the library, Apple Intelligence compiling and running its on-device
+# models. Photos and the model work also use the GPU and the Neural Engine, which the CPU share undercounts, and on a
+# Mac with many cores one busy daemon is a few percent of the whole, so a total-CPU bar lets them through: the gate
+# names them on their own.
+BACKGROUND = {
+    "Spotlight indexing": ("mds", "mds_stores", "mdworker", "mdworker_shared", "mdbulkimport", "corespotlightd",
+                           "hybridsearchd", "spotlightknowledged", "spotlightknowledged.updater"),
+    "Photos analysis": ("mediaanalysisd", "photoanalysisd", "visualintelligenced", "photolibraryd"),
+    "Apple Intelligence model work": ("ANECompilerService", "TGOnDeviceInferenceProviderService"),
+}
+_FAMILY = {name: fam for fam, names in BACKGROUND.items() for name in names}
+BACKGROUND_CPU = 10.0  # a family at or above this share of one core, on average over the window, counts as running
+
 GATE_TEXT = ("die <= 45 °C, fans idle (<= 1500 rpm), thermal pressure nominal, CPU <= 8 %, 1- and 5-minute load "
-             f"under the CPU core count / 4.5 (never under 2.5; {load_limit():g} here), for the whole window")
+             f"under the CPU core count / 4.5 (never under 2.5; {load_limit():g} here), no Spotlight indexing, Photos "
+             f"analysis or Apple Intelligence model work (each under {BACKGROUND_CPU:g} % of a core), for the whole "
+             "window")
 PRESSURE = {0: "nominal", 1: "moderate", 2: "heavy", 3: "trapping", 4: "sleeping"}
 ENERGY_MODE = {"0": "automatic", "1": "low power", "2": "high power"}
 SENSOR_FIELDS = ("die_avg_c", "die_max_c", "ssd_max_c", "fan_max_rpm", "system_w")
@@ -180,8 +197,8 @@ def memory():
             "pressure": int(level) if level.isdigit() else None}
 
 
-def processes(root: int):
-    """(peak-resident GB of root's process tree, [(cpu %, name)] of every other process at BUSY_CPU or above)."""
+def _ps_rows() -> list:
+    """(pid, ppid, rss KB, cpu %, name) of every process."""
     rows = []
     for line in _out(["/bin/ps", "-A", "-o", "pid=,ppid=,rss=,%cpu=,comm="]).splitlines():
         p = line.split(None, 4)
@@ -190,6 +207,47 @@ def processes(root: int):
                 rows.append((int(p[0]), int(p[1]), int(p[2]), float(p[3]), os.path.basename(p[4].strip())))
             except ValueError:
                 continue
+    return rows
+
+
+def background(rows: list | None = None) -> dict:
+    """{family: {process name: cpu %}} of Apple's heavy background jobs using any CPU in this reading."""
+    out: dict[str, dict[str, float]] = {}
+    for _pid, _ppid, _rss, cpu, name in (_ps_rows() if rows is None else rows):
+        fam = _FAMILY.get(name)
+        if fam and cpu > 0:
+            out.setdefault(fam, {})
+            out[fam][name] = round(out[fam].get(name, 0.0) + cpu, 1)
+    return out
+
+
+def background_means(samples: list) -> dict:
+    """Per family over the samples: the average share of one core, and the process that used the most."""
+    n = len(samples)
+    tot: dict[str, float] = {}
+    per: dict[str, dict[str, float]] = {}
+    for s in samples:
+        for fam, procs in (s.get("background") or {}).items():
+            tot[fam] = tot.get(fam, 0.0) + sum(procs.values())
+            for name, cpu in procs.items():
+                per.setdefault(fam, {})
+                per[fam][name] = per[fam].get(name, 0.0) + cpu
+    out = {}
+    for fam in sorted(tot):
+        top = max(per[fam], key=per[fam].get)
+        out[fam] = {"avg_pct": round(tot[fam] / n, 1), "top": top, "top_avg_pct": round(per[fam][top] / n, 1)}
+    return out
+
+
+def background_running(samples: list) -> list[str]:
+    """Why these samples count as Apple background work running (empty when they don't)."""
+    return [f"{fam} running ({v['top']} {v['top_avg_pct']:g} % of a core)"
+            for fam, v in background_means(samples).items() if v["avg_pct"] >= BACKGROUND_CPU]
+
+
+def processes(root: int, rows: list | None = None):
+    """(peak-resident GB of root's process tree, [(cpu %, name)] of every other process at BUSY_CPU or above)."""
+    rows = _ps_rows() if rows is None else rows
     kids: dict[int, list[int]] = {}
     for pid, ppid, *_ in rows:
         kids.setdefault(ppid, []).append(pid)
@@ -252,6 +310,18 @@ def machine(path: str = ".") -> dict:
             "os": f"macOS {vers[0]} ({vers[1]})" if vers[0] else platform.platform(), "disk_free_gb": free}
 
 
+# At or below this scheduling priority macOS keeps multi-threaded work on the smaller cores: launchd runs a job with
+# no ProcessType at 20 (the utility class), where twelve busy loops took more than twice as long as at 31 (one loop
+# alone took the same time either way). The run's command inherits the recorder's.
+LOW_PRIORITY = 20
+
+
+def priority(pid: int | None = None) -> int | None:
+    """The scheduling priority ``ps`` shows for ``pid`` (this process by default): 31 for an ordinary process."""
+    p = _out(["/bin/ps", "-o", "pri=", "-p", str(pid or os.getpid())]).strip()
+    return int(p) if p.isdigit() else None
+
+
 def setup() -> dict:
     batt = _out(["/usr/bin/pmset", "-g", "batt"])
     pm = dict(re.findall(r"^\s*(\w+)\s+(\S+)\s*$", _out(["/usr/bin/pmset", "-g"]), re.M))
@@ -270,7 +340,7 @@ def setup() -> dict:
             "low_power_mode": (pm["lowpowermode"] == "1" if "lowpowermode" in pm
                                else pm["powermode"] == "1" if "powermode" in pm else None),
             "lid": {"Yes": "closed", "No": "open"}.get(lid.group(1)) if lid else None,
-            "nice": nice, "python": platform.python_version(),
+            "nice": nice, "priority": priority(), "python": platform.python_version(),
             "uptime_h": round((time.time() - int(boot.group(1))) / 3600, 1) if boot else None}
 
 
@@ -320,12 +390,14 @@ class Recorder:
 
     # one reading of each kind
     def _sample_os(self) -> dict:
-        rss, busy = processes(self.root)
+        rows = _ps_rows()
+        rss, busy = processes(self.root, rows)
         mem = memory()
         return {"t": self.clock(), "cpu_pct": self._cpu.pct(), "gpu_pct": gpu_pct(), "load1": os.getloadavg()[0],
                 "load5": os.getloadavg()[1], "pressure": thermal_pressure(), "tool_rss_gb": rss,
                 "free_gb": mem["free_gb"], "swap_used_gb": mem["swap_used_gb"], "mem_pressure": mem["pressure"],
-                "others_max_cpu": busy[0][0] if busy else 0.0, "busy": [f"{n} {c:.0f}%" for c, n in busy]}
+                "others_max_cpu": busy[0][0] if busy else 0.0, "busy": [f"{n} {c:.0f}%" for c, n in busy],
+                "background": background(rows)}
 
     def _fail(self, kind: str, why: str) -> dict:
         self.failures[kind] += 1
@@ -417,6 +489,7 @@ class Recorder:
                 why.append("die above %g °C" % GATE["die_max_c"])
             if any((s.get("fan_max_rpm") or 0) > GATE["fan_max_rpm"] for s in sen):
                 why.append("fans above idle")
+        why += background_running(os_s)
         return why
 
     def wait_until_cool(self, max_wait: float = 5400, window: float = GATE["window_s"]) -> bool:
@@ -495,6 +568,7 @@ class Recorder:
         out["others"] = {"max_cpu_pct": max((s.get("others_max_cpu") or 0 for s in os_s), default=0.0),
                          "busy_share": round(sum(1 for s in os_s if s.get("busy")) / len(os_s), 2) if os_s else None,
                          "busy": names}
+        out["background"] = background_means(os_s)
         return out
 
     def result(self, work: dict | None = None, extra: dict | None = None) -> dict:
@@ -525,8 +599,14 @@ class Recorder:
             not_clean.append("not on mains power")
         if su["low_power_mode"] or su["energy_mode"] == "low power":
             not_clean.append("Low Power Mode")
+        if su["priority"] is not None and su["priority"] <= LOW_PRIORITY:
+            not_clean.append("ran at scheduling priority %d, where macOS keeps multi-threaded work on the smaller "
+                             "cores (a launchd job with no ProcessType runs at 20)" % su["priority"])
         if (run["others"]["busy_share"] or 0) > 0.1:
             not_clean.append("other processes busy in %d %% of samples" % round(100 * run["others"]["busy_share"]))
+        for fam, v in run["background"].items():
+            if v["avg_pct"] >= BACKGROUND_CPU:
+                not_clean.append("%s ran during the run (%s, %g %% of a core on average)" % (fam, v["top"], v["avg_pct"]))
         block = {"schema": SCHEMA, "recorder": "bench_conditions.py", "machine": machine(), "setup": su,
                  "start": {"time": dt.datetime.fromtimestamp(self.start).astimezone().isoformat(timespec="seconds"),
                            "gate": self.gate},
@@ -562,7 +642,7 @@ def check(block) -> list[str]:
     for k in ("model", "chip", "cpu_cores", "memory_gb", "os"):
         if block["machine"].get(k) in (None, "", {}):
             errs.append(f"machine.{k} empty")
-    for k in ("power", "low_power_mode", "energy_mode"):
+    for k in ("power", "low_power_mode", "energy_mode", "priority"):
         if k not in block["setup"]:
             errs.append(f"setup.{k} missing")
     for k in ("seconds", "cpu_pct", "gpu_pct", "die_max_c", "fan_rpm", "system_w", "energy", "thermal_pressure",
@@ -574,6 +654,67 @@ def check(block) -> list[str]:
     if not block["sensors"].get("source"):
         errs.append("sensors.source empty")
     return errs
+
+
+# --- the page -----------------------------------------------------------------------------------------------
+
+def _stat(value, unit: str) -> str:
+    if not isinstance(value, dict) or value.get("avg") is None:
+        return NOT_RECORDED
+    return f"{value['avg']:g} {unit} on average, {value['max']:g} at most"
+
+
+def table(block: dict, tool: str, per: tuple | None = None) -> str:
+    """The *Test conditions* table a benchmarks page shows under a run (bench-history.md → *Test conditions*), in
+    Markdown. ``tool`` names whose peak memory it is; ``per`` = (work name, factor, words) adds the energy per unit
+    of work, ``("pages", 100, "100 pages")`` giving "12.3 Wh per 100 pages". Every tool's page uses this one table,
+    so the same conditions read the same everywhere."""
+    if "conditions" in block and "schema" not in block:
+        block = block["conditions"]
+    m, su, run = block.get("machine") or {}, block.get("setup") or {}, block.get("run") or {}
+    gate = (block.get("start") or {}).get("gate") or {}
+    by_type = {k: n for k, n in (m.get("cpu_cores") or {}).items() if isinstance(n, int)}
+    cores = (f"{sum(by_type.values())} CPU cores ({', '.join(f'{n} {k}' for k, n in by_type.items())})"
+             if len(by_type) > 1 else f"{sum(by_type.values())} CPU cores" if by_type else None)
+    mac = ", ".join(str(x) for x in (m.get("name") or m.get("model"), m.get("chip"), cores,
+                                     f"{m['gpu_cores']} GPU cores" if m.get("gpu_cores") else None,
+                                     f"{m['memory_gb']} GB" if m.get("memory_gb") else None, m.get("os")) if x)
+    setup_ = ", ".join(str(x) for x in (
+        {"AC": "on mains power", "battery": "on battery"}.get(su.get("power"), "power source not recorded"),
+        f"Energy Mode {su['energy_mode']}" if su.get("energy_mode") else None,
+        "Low Power Mode on" if su.get("low_power_mode") else None,
+        f"lid {su['lid']}" if su.get("lid") else None, f"nice {su.get('nice')}",
+        f"scheduling priority {su['priority']}" if su.get("priority") is not None else None) if x)
+    if gate:
+        start = ("yes" if gate.get("met") else "no") + (f", after waiting {gate['waited_s']} s"
+                                                        if gate.get("waited_s") else "")
+    else:
+        start = "not checked"
+    amb, room = block.get("ambient"), NOT_RECORDED
+    if isinstance(amb, dict) and isinstance(amb.get("start"), dict) and amb["start"].get("temp_c") is not None:
+        s0, s1 = amb["start"], amb.get("end") if isinstance(amb.get("end"), dict) else {}
+        room = f"{s0['temp_c']:g} °C at the start" + (f", {s1['temp_c']:g} °C at the end"
+                                                      if s1.get("temp_c") is not None else "")
+        if s0.get("room"):
+            room += f"; {s0['room']}"
+    power = _stat(run.get("system_w"), "W")
+    energy = run.get("energy")
+    if per and isinstance(energy, dict):
+        name, factor, words = per
+        unit = (energy.get("per") or {}).get(name)
+        if isinstance(unit, dict) and unit.get("total_wh") is not None:
+            power += f"; {factor * unit['total_wh']:.1f} Wh per {words}"
+    mem = (run.get("memory") or {}).get("tool_peak_rss_gb") if isinstance(run.get("memory"), dict) else None
+    rows = ["| Condition | |", "|---|---|", f"| The Mac | {mac or NOT_RECORDED} |", f"| Setup | {setup_} |",
+            f"| Started cool and idle | {start} |", f"| The room | {room} |",
+            f"| Chip temperature | {_stat(run.get('die_max_c'), '°C')} |",
+            f"| Fans | {_stat(run.get('fan_rpm'), 'rpm')} |", f"| System power | {power} |",
+            f"| {tool}{chr(39) if tool.endswith('s') else chr(39) + 's'} peak memory | "
+            f"{f'{mem:g} GB' if isinstance(mem, (int, float)) else NOT_RECORDED} |",
+            f"| Sensors | {(block.get('sensors') or {}).get('source') or NOT_RECORDED} |"]
+    if block.get("not_clean"):
+        rows.append("| Not clean, so its timings aren't published | " + "; ".join(block["not_clean"]) + " |")
+    return "\n".join(rows)
 
 
 # --- command line -------------------------------------------------------------------------------------------
@@ -599,6 +740,9 @@ def main(argv=None) -> int:
     w.add_argument("command", nargs=argparse.REMAINDER)
     c = sub.add_parser("check")
     c.add_argument("file")
+    bg = sub.add_parser("background", help="exit 0 when none of Apple's heavy background jobs is running")
+    bg.add_argument("--window", type=float, default=10.0, help="seconds to watch (default 10)")
+    bg.add_argument("--interval", type=float, default=2.0)
     a = ap.parse_args(argv)
     if a.cmd == "machine":
         print(json.dumps({"machine": machine(), "setup": setup()}, indent=1, ensure_ascii=False))
@@ -614,6 +758,18 @@ def main(argv=None) -> int:
             print(e)
         print("conditions: OK" if not errs else f"conditions: {len(errs)} problem(s)")
         return 1 if errs else 0
+    if a.cmd == "background":
+        samples, end = [], time.time() + max(0.0, a.window)
+        while True:
+            samples.append({"background": background()})
+            if time.time() >= end:
+                break
+            time.sleep(max(0.0, min(a.interval, end - time.time())))
+        why = background_running(samples)
+        seen = background_means(samples)
+        print("; ".join(why) if why else "none running" + (" (under %g %% of a core: %s)" % (BACKGROUND_CPU, ", ".join(
+            f"{fam} {v['avg_pct']:g} %" for fam, v in seen.items())) if seen else ""))
+        return 1 if why else 0
     if a.cmd == "gate":
         rec = Recorder(sensors=a.sensors)
         problems = rec.probe()

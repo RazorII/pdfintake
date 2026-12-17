@@ -693,7 +693,7 @@ class FakeRecorder:
 def _conditions(clean: bool = True) -> dict[str, Any]:
     return {"schema": 1, "machine": {"name": "Made-up Mac", "chip": "Made-up chip", "cpu_cores": {"Fast": 4, "Slow": 2},
                                      "gpu_cores": 8, "memory_gb": 16, "os": "macOS 99.0 (00A0)"},
-            "setup": {"power": "AC", "energy_mode": "automatic", "low_power_mode": False, "lid": "open", "nice": 0},
+            "setup": {"power": "AC", "energy_mode": "automatic", "low_power_mode": False, "lid": "open", "nice": 0, "priority": 31},
             "start": {"gate": {"met": clean, "waited_s": 200}},
             "run": {"die_max_c": {"avg": 61.5, "max": 70.2, "p95": 69.0}, "fan_rpm": "not recorded",
                     "system_w": {"avg": 30.1, "max": 41.0, "p95": 40.0},
@@ -747,7 +747,7 @@ def test_the_table_states_the_conditions_under_a_run(tmp_path: Path):
     entry = br.history_entry(run, "docs/benchmarks/run-9.8.7.json", "test-mac", "Made-up Mac")
     table = br.packs_table({"entries": [entry]}, tmp_path)
     assert "| xa | 1 | 99.00 | 100.00 | – | 4 |" in table             # not clean: no seconds
-    assert "Test conditions:" in table
+    assert "Test conditions:" in table and "scheduling priority 31" in table
     assert "| The Mac | Made-up Mac, Made-up chip, 6 CPU cores (4 Fast, 2 Slow), 8 GPU cores, 16 GB, macOS 99.0 (00A0) |" in table
     assert "| Started cool and idle | no, after waiting 200 s |" in table
     assert "| The room | 25.5 °C at the start, 26 °C at the end; Made-up room |" in table

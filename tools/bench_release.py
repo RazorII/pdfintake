@@ -1065,7 +1065,8 @@ def conditions_table(c: Mapping[str, Any]) -> str:
         {"AC": "on mains power", "battery": "on battery"}.get(su.get("power"), "power source not recorded"),
         f"Energy Mode {su['energy_mode']}" if su.get("energy_mode") else None,
         "Low Power Mode on" if su.get("low_power_mode") else None,
-        f"lid {su['lid']}" if su.get("lid") else None, f"nice {su.get('nice')}") if x)
+        f"lid {su['lid']}" if su.get("lid") else None, f"nice {su.get('nice')}",
+        f"scheduling priority {su['priority']}" if su.get("priority") is not None else None) if x)
     start = ("yes" if gate.get("met") else "no") + (f", after waiting {gate['waited_s']} s"
                                                     if gate.get("waited_s") else "")
     amb = c.get("ambient")

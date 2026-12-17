@@ -28,6 +28,19 @@
         "installed_bytes": 28386706,
         "manifest_sha256": "8f91dae2c4e5335f2d5f650c31f4d927ed0b8d6eb8984d173ffe5fe305e44579",
         "release": "v0.1.0"
+      },
+      "1.0.1": {
+        "dist": {
+          "bytes": 28390525,
+          "distribution": "pdfintake-data-en",
+          "kind": "installed",
+          "sha256": "a3bb50bc29acb698c20805bb3570abe5f49dd67aaaf69cea0cb6a308c08f80f3",
+          "url": null
+        },
+        "index_entry_sha256": "461d7e7899cbfc84cfee75deb2ab1f94299087f12f3a035b263de47367f9af5b",
+        "installed_bytes": 28386706,
+        "manifest_sha256": "d8b199046cd3a506af5f61ff55e1dec447f0195df8931407d1d2eb33265bb69c",
+        "release": "v0.5.7"
       }
     },
     "es": {
@@ -164,6 +177,7 @@
     "v0.5.3",
     "v0.5.4",
     "v0.5.5",
-    "v0.5.6"
+    "v0.5.6",
+    "v0.5.7"
   ]
 }

@@ -362,12 +362,13 @@ def _describe_type1(font: Any, f: Font) -> None:
     if program.kind != "cff" or program.cid_keyed:
         f.scope = "font_kind"
         return
+    trusted = fontprog.names_trusted(f.base)
     for code, name in _encoding_names(font, program).items():
         gid = program.gid_for_name(name)
         if gid is None:
             continue
         f.code_gid[code] = gid
-        if code not in f.existing:
+        if code not in f.existing and trusted:
             text = fontprog.agl_text(name)
             if text:
                 f.existing[code] = text
@@ -562,13 +563,17 @@ def analyse(src: Path, work: Path) -> Analysis:
     import pikepdf
 
     base = _baseline_read(src)
-    if not any(err for chars in base.values() for _k, _t, err in chars):
-        return Analysis([], [], [], {}, None)          # pdfium maps every glyph: nothing to repair
+    errors = any(err for chars in base.values() for _k, _t, err in chars)
+    with pikepdf.open(src) as pdf:
+        if not errors and not any(not fontprog.names_trusted(_name(fd.get("/BaseFont")))
+                                  for fd in _font_dicts(pdf)):
+            return Analysis([], [], [], {}, None)      # pdfium maps every glyph and trusts every name
+        fonts = [describe(fd) for fd in _font_dicts(pdf)]
+    # With no map error, only a font whose names aren't trusted is probed: pdfium's map stands for the rest.
+    probed = [i for i, f in enumerate(fonts) if f.scope is None and f.probe_codes()
+              and (errors or not fontprog.names_trusted(f.base))]
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
-    with pikepdf.open(src) as pdf:
-        fonts = [describe(fd) for fd in _font_dicts(pdf)]
-    probed = [i for i, f in enumerate(fonts) if f.scope is None and f.probe_codes()]
     if not probed:
         return Analysis(fonts, [], [], {}, None)
     batches = _batches(fonts, probed)
@@ -700,6 +705,8 @@ def _program_texts(f: Font, code: int, cmap: dict[int, set[str]]) -> set[str]:
         return set()
     gid = f.code_gid[code]
     texts = set(cmap.get(gid, ()))
+    if not fontprog.names_trusted(f.base):
+        return texts                                  # its glyph names aren't its letters (§15.1)
     name = f.program.glyph_name(gid)
     agl = fontprog.agl_text(name)
     if agl:
@@ -1200,6 +1207,10 @@ def _decide_votes(a: Analysis) -> int:
             continue
         counted: list[tuple[str, int, str]] = []
         aside: list[str] = []
+        drawn = fontprog.drawn_script(f.base)
+        if drawn is not None:                      # a letter of another script is no witness here (§15.4)
+            votes = [(unicodedata.normalize("NFKC", ch), gi, w) for ch, gi, w in votes   # µ (micro) is μ
+                     if fontprog.script_of(unicodedata.normalize("NFKC", ch)) in (None, drawn)]
         for ch, gi, witness in votes:
             others = owned[f.style].get(ch, set()) - {h}
             if others and not unicodedata.category(ch).startswith("M"):

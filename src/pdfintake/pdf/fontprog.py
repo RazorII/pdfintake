@@ -59,6 +59,33 @@ def strip_subset_tag(base: str) -> str:
     return _TAG_RE.sub("", name)
 
 
+# Fonts whose glyph names aren't what they draw (DESIGN §15.1, 0.5.8). Typesetters' math and Greek
+# fonts, WinAnsi or MacRoman Type1C programs with no /ToUnicode that keep Latin, digit or punctuation
+# names on other glyphs: in AdvPSMP13 ``a`` draws α and ``l`` draws μ, in AdvPi1 ``eight`` draws °, in
+# AdvEls-ent8 ``seven`` draws ±. Every reader extracts the name. Each was found on published papers and
+# confirmed by drawing its glyphs. For a font named here (subset tag stripped, exactly) a glyph name
+# proves nothing: its codes need a map like any unmapped code, and the rest of the evidence (an
+# installed face, the document, OCR in context) decides them. The value is the one letter script the
+# font draws, or "" when it draws no letters: an OCR vote for a letter of any other script is no
+# witness for it (a reader without Greek writes ``a`` for α, ``o`` for ○).
+NAMES_NOT_TRUSTED: Mapping[str, str] = {
+    "AdvEls-ent4": "", "AdvEls-ent8": "", "AdvP3EAA99": "GREEK", "AdvPS3D56D5": "GREEK",
+    "AdvPSMP4": "GREEK", "AdvPSMP10": "GREEK", "AdvPSMP13": "GREEK",
+    "AdvPi1": "", "AdvPi2": "GREEK", "AdvPi3": "",
+}
+
+
+def names_trusted(base: str) -> bool:
+    """Whether a font's glyph names may be read as its letters: False for ``NAMES_NOT_TRUSTED``."""
+    return strip_subset_tag(base) not in NAMES_NOT_TRUSTED
+
+
+def drawn_script(base: str) -> str | None:
+    """The one letter script a font in ``NAMES_NOT_TRUSTED`` draws (``GREEK``, or "" for none); None for
+    any other font."""
+    return NAMES_NOT_TRUSTED.get(strip_subset_tag(base))
+
+
 def family_key(name: str) -> str:
     """A font's family, comparable across a PDF's ``/BaseFont`` and an installed face's names.
 

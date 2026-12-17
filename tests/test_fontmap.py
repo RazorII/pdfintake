@@ -611,3 +611,48 @@ def test_ocr_evidence_through_the_real_reader(tmp_path: Path, run_env: dict[str,
     for t, g in zip(truth, got):
         assert len(t) == len(g) and all(gc in (tc, "�") for tc, gc in zip(t, g)), (t, g)
 
+
+
+# --------------------------------------------------------------------------- names a font is known to misuse (§15.1, 0.5.8)
+
+GREEK_AS_LATIN = {"α": "a", "μ": "l"}          # the way a typesetter's Greek font names its glyphs
+G_LINES = ["α = 2 = μ", "2 α = μ 2", "μ α = 2"]
+
+
+def _greek_pdf(tmp_path: Path, base: str) -> Path:
+    prog = G.shape_font("αμ=2 ", cmap=False, names=True, glyph_names=GREEK_AS_LATIN)
+    return G.garbled_pdf(tmp_path / "in.pdf", [G.Page(G.lines_of(G_LINES))], [G.FontSpec(prog, base=base)])
+
+
+def test_the_listed_fonts_and_script():
+    assert not fontprog.names_trusted("ABCDEF+AdvPSMP13") and fontprog.names_trusted("ABCDEF+AdvPSMP13X")
+    assert fontprog.drawn_script("XYZABC+AdvPi2") == "GREEK" and fontprog.drawn_script("AdvPi1") == ""
+    assert fontprog.drawn_script("ABCDEF+ExampleSerif-Regular") is None
+
+
+def test_a_listed_font_s_names_decide_nothing(tmp_path: Path):
+    src = _greek_pdf(tmp_path, "ABCDEF+AdvPSMP13")
+    res, a = fontmap.repair(src, tmp_path / "w", references=None)
+    assert not any(d.text in ("a", "l") for d in a.decided.values())
+    assert res.codes.get("program", 0) == 0
+
+
+def test_a_listed_font_takes_its_greek_from_ocr_and_never_a_latin_read(tmp_path: Path):
+    """One reader has Greek and writes α μ; the other hasn't and writes a u. In a font listed as drawing
+    Greek the Latin reads are no witness, so the Greek reads decide, each seen three times."""
+    read = _reads_for(Path("unused"), G_LINES, 792, swap={"two": {"α": "a", "μ": "u"}})
+    src = _greek_pdf(tmp_path, "ABCDEF+AdvPSMP13")
+    res, a = fontmap.repair(src, tmp_path / "w", references=None, read=read)
+    texts = {d.text for d in a.decided.values() if d.evidence == "ocr"}
+    assert {"α", "μ"} <= texts and not texts & {"a", "u", "l"}
+    out = _text(_apply(src, res, tmp_path / "out.pdf"))
+    assert all(line in out for line in G_LINES)
+
+
+def test_a_listed_font_without_letters_takes_no_letter_vote(tmp_path: Path):
+    prog = G.shape_font("°=2 ", cmap=False, names=True, glyph_names={"°": "eight"})
+    lines = ["2° = 2"]
+    src = G.garbled_pdf(tmp_path / "in.pdf", [G.Page(G.lines_of(lines))], [G.FontSpec(prog, base="ABCDEF+AdvPi1")])
+    read = _reads_for(src, lines, 792, swap={"one": {"°": "o"}, "two": {"°": "o"}})
+    res, a = fontmap.repair(src, tmp_path / "w", references=None, read=read)
+    assert not any(d.text in ("o", "8") for d in a.decided.values())

@@ -66,8 +66,9 @@ def strip_subset_tag(base: str) -> str:
 # confirmed by drawing its glyphs. For a font named here (subset tag stripped, exactly) a glyph name
 # proves nothing: its codes need a map like any unmapped code, and the rest of the evidence (an
 # installed face, the document, OCR in context) decides them. The value is the one letter script the
-# font draws, or "" when it draws no letters: an OCR vote for a letter of any other script is no
-# witness for it (a reader without Greek writes ``a`` for α, ``o`` for ○).
+# font draws (a reader without Greek writes ``a`` for α, so an OCR vote for a letter of another script
+# is no witness there), or "" for a symbol font, whose votes are counted as for any font: a script is
+# recorded only for a family whose drawn glyphs are all of it.
 NAMES_NOT_TRUSTED: Mapping[str, str] = {
     "AdvEls-ent4": "", "AdvEls-ent8": "", "AdvP3EAA99": "GREEK", "AdvPS3D56D5": "GREEK",
     "AdvPSMP4": "GREEK", "AdvPSMP10": "GREEK", "AdvPSMP13": "GREEK",
@@ -81,9 +82,9 @@ def names_trusted(base: str) -> bool:
 
 
 def drawn_script(base: str) -> str | None:
-    """The one letter script a font in ``NAMES_NOT_TRUSTED`` draws (``GREEK``, or "" for none); None for
-    any other font."""
-    return NAMES_NOT_TRUSTED.get(strip_subset_tag(base))
+    """The one letter script a font in ``NAMES_NOT_TRUSTED`` draws (``GREEK``); None for a listed symbol
+    font and for any other font."""
+    return NAMES_NOT_TRUSTED.get(strip_subset_tag(base)) or None
 
 
 def family_key(name: str) -> str:

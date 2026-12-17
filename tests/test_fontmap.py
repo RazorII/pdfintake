@@ -626,7 +626,8 @@ def _greek_pdf(tmp_path: Path, base: str) -> Path:
 
 def test_the_listed_fonts_and_script():
     assert not fontprog.names_trusted("ABCDEF+AdvPSMP13") and fontprog.names_trusted("ABCDEF+AdvPSMP13X")
-    assert fontprog.drawn_script("XYZABC+AdvPi2") == "GREEK" and fontprog.drawn_script("AdvPi1") == ""
+    assert fontprog.drawn_script("XYZABC+AdvPi2") == "GREEK" and fontprog.drawn_script("AdvPi1") is None
+    assert not fontprog.names_trusted("AdvPi1")
     assert fontprog.drawn_script("ABCDEF+ExampleSerif-Regular") is None
 
 
@@ -649,10 +650,12 @@ def test_a_listed_font_takes_its_greek_from_ocr_and_never_a_latin_read(tmp_path:
     assert all(line in out for line in G_LINES)
 
 
-def test_a_listed_font_without_letters_takes_no_letter_vote(tmp_path: Path):
+def test_a_listed_symbol_font_s_names_decide_nothing_but_its_reads_count(tmp_path: Path):
+    """A symbol font on the list records no script: its name ``eight`` proves nothing, and the reads decide
+    as for any font, here the degree sign both readers see three times."""
     prog = G.shape_font("°=2 ", cmap=False, names=True, glyph_names={"°": "eight"})
-    lines = ["2° = 2"]
+    lines = ["2° = 2°", "2 = 2°"]
     src = G.garbled_pdf(tmp_path / "in.pdf", [G.Page(G.lines_of(lines))], [G.FontSpec(prog, base="ABCDEF+AdvPi1")])
-    read = _reads_for(src, lines, 792, swap={"one": {"°": "o"}, "two": {"°": "o"}})
-    res, a = fontmap.repair(src, tmp_path / "w", references=None, read=read)
-    assert not any(d.text in ("o", "8") for d in a.decided.values())
+    res, a = fontmap.repair(src, tmp_path / "w", references=None, read=_reads_for(src, lines, 792))
+    texts = {d.text for d in a.decided.values()}
+    assert "°" in texts and "8" not in texts

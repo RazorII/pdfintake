@@ -753,7 +753,7 @@ def test_the_table_states_the_conditions_under_a_run(tmp_path: Path):
     assert "| The room | 25.5 °C at the start, 26 °C at the end |" in table and "Made-up room" not in table
     assert "| Chip temperature | 61.5 °C on average, 70.2 at most |" in table and "| Fans | not recorded |" in table
     assert "25.0 Wh per 100 pages" in table and "| pdfintake's peak memory | 1.8 GB |" in table
-    assert "| Not clean, so no seconds are published | didn't start cool and idle |" in table
+    assert "| Not clean, so its timings aren't published | didn't start cool and idle |" in table
 
 
 def test_a_published_block_shows_the_date_counts_and_temperatures_only():
@@ -762,7 +762,7 @@ def test_a_published_block_shows_the_date_counts_and_temperatures_only():
     c["run"]["others"] = {"max_cpu_pct": 40.0, "busy_share": 0.05, "busy": ["Made-up App", "Other Made-up App"]}
     c["idle_before"] = {"others": {"busy_share": 0.0, "busy": ["Made-up App"]}}
     c["run"]["background"] = {"Photos analysis": {"avg_pct": 2.0, "top": "mediaanalysisd", "top_avg_pct": 2.0}}
-    c["ambient"] = {"start": {"room": "Made-up room", "temp_c": 25.5, "time": "2031-02-03T04:05:00+09:30"},
+    c["ambient"] = {"start": {"room": "Made-up room", "temp_c": 25.5, "humidity_pct": 61.0, "time": "2031-02-03T04:05:00+09:30"},
                     "end": {"room": "Made-up room", "temp_c": 26.0}}
     c["ambient_failure"] = "made-up-dir/reader failed"
     c["sensors"]["last_failure"] = "made-up-dir/sensors failed"

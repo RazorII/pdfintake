@@ -47,8 +47,8 @@ outside the repo. Every version is then read from the same bytes: ``run`` checks
    one), energy per page, the tool's peak memory, and every reason the run isn't clean. The seconds of
    a run that isn't clean stay in the run file but out of ``history.json`` and the tables.
    A run file under ``docs/benchmarks`` is published, so it keeps a reduced block (``public_conditions``):
-   the start date with no time of day, other busy processes as a count, the room's temperature with no
-   name, and no failure messages. ``run`` writes it reduced there, and ``record`` reduces one that isn't.
+   the start date with no time of day, other busy processes as a count, the room as a temperature only,
+   and no failure messages. ``run`` writes it reduced there, and ``record`` reduces one that isn't.
 
 Per pack, the figures are pooled over its pages (errors over characters; mean seconds and KB). The
 release's figures, the ones ``history.json`` gets, are the plain mean of the per-pack figures, so
@@ -901,28 +901,9 @@ def clean(run: Mapping[str, Any]) -> bool:
 
 
 def public_conditions(c: Mapping[str, Any]) -> dict[str, Any]:
-    """The conditions block as a published run file shows it: the start date with no time of day or UTC offset,
-    other busy processes as a count and share (Apple's background families keep their names, under
-    ``background``), and the room as temperatures only, with no room name. Failure messages, which can carry
-    local paths, are dropped. Idempotent."""
-    out = json.loads(json.dumps(c))
-    start = out.get("start")
-    if isinstance(start, dict) and "time" in start:
-        start["date"] = str(start.pop("time"))[:10]
-    for part in ("run", "idle_before"):
-        others = (out.get(part) or {}).get("others") if isinstance(out.get(part), dict) else None
-        if isinstance(others, dict) and isinstance(others.get("busy"), list):
-            others["busy_count"] = len(others.pop("busy"))
-    amb = out.get("ambient")
-    if isinstance(amb, dict):
-        for k in ("start", "end"):
-            if isinstance(amb.get(k), dict):
-                amb[k] = {f: v for f, v in amb[k].items() if f not in ("room", "time")}
-    out.pop("ambient_failure", None)
-    if isinstance(out.get("sensors"), dict):
-        out["sensors"].pop("last_failure", None)
-    out["published"] = "reduced"
-    return out
+    """The conditions block as a published run file shows it: ``bench_conditions.public`` (the start date only,
+    other busy processes as a count, the room as a temperature only, no failure messages). Idempotent."""
+    return _bench_conditions().public(dict(c))
 
 
 def _publishes(path: str | Path) -> bool:
@@ -1082,53 +1063,10 @@ def packs_table(history: Mapping[str, Any], root: Path) -> str:
     return "\n\n".join(blocks)
 
 
-def _stat(value: Any, unit: str) -> str:
-    if not isinstance(value, Mapping) or value.get("avg") is None:
-        return "not recorded"
-    return f"{value['avg']:g} {unit} on average, {value['max']:g} at most"
-
-
 def conditions_table(c: Mapping[str, Any]) -> str:
-    """The *Test conditions* table under a run (bench-history.md → *Test conditions*)."""
-    c = public_conditions(c)
-    m, su, run = c.get("machine") or {}, c.get("setup") or {}, c.get("run") or {}
-    gate = (c.get("start") or {}).get("gate") or {}
-    by_type = {k: n for k, n in (m.get("cpu_cores") or {}).items() if isinstance(n, int)}
-    cores = (f"{sum(by_type.values())} CPU cores ({', '.join(f'{n} {k}' for k, n in by_type.items())})"
-             if len(by_type) > 1 else f"{sum(by_type.values())} CPU cores" if by_type else None)
-    mac = ", ".join(str(x) for x in (m.get("name") or m.get("model"), m.get("chip"),
-                                     cores,
-                                     f"{m['gpu_cores']} GPU cores" if m.get("gpu_cores") else None,
-                                     f"{m['memory_gb']} GB" if m.get("memory_gb") else None, m.get("os")) if x)
-    setup = ", ".join(str(x) for x in (
-        {"AC": "on mains power", "battery": "on battery"}.get(su.get("power"), "power source not recorded"),
-        f"Energy Mode {su['energy_mode']}" if su.get("energy_mode") else None,
-        "Low Power Mode on" if su.get("low_power_mode") else None,
-        f"lid {su['lid']}" if su.get("lid") else None, f"nice {su.get('nice')}",
-        f"scheduling priority {su['priority']}" if su.get("priority") is not None else None) if x)
-    start = ("yes" if gate.get("met") else "no") + (f", after waiting {gate['waited_s']} s"
-                                                    if gate.get("waited_s") else "")
-    amb = c.get("ambient")
-    room = "not recorded"
-    if isinstance(amb, Mapping) and isinstance(amb.get("start"), Mapping) and amb["start"].get("temp_c") is not None:
-        s0, s1 = amb["start"], amb.get("end") if isinstance(amb.get("end"), Mapping) else {}
-        room = f"{s0['temp_c']:g} °C at the start" + (f", {s1['temp_c']:g} °C at the end"
-                                                      if s1.get("temp_c") is not None else "")
-    energy = run.get("energy")
-    per = (energy.get("per") or {}).get("pages") if isinstance(energy, Mapping) else None
-    power = _stat(run.get("system_w"), "W")
-    if per and per.get("total_wh") is not None:
-        power += f"; {100 * per['total_wh']:.1f} Wh per 100 pages"
-    mem = (run.get("memory") or {}).get("tool_peak_rss_gb")
-    rows = ["| Condition | |", "|---|---|", f"| The Mac | {mac or 'not recorded'} |", f"| Setup | {setup} |",
-            f"| Started cool and idle | {start} |", f"| The room | {room} |",
-            f"| Chip temperature | {_stat(run.get('die_max_c'), '°C')} |", f"| Fans | {_stat(run.get('fan_rpm'), 'rpm')} |",
-            f"| System power | {power} |",
-            f"| pdfintake's peak memory | {f'{mem:g} GB' if isinstance(mem, (int, float)) else 'not recorded'} |",
-            f"| Sensors | {(c.get('sensors') or {}).get('source', 'not recorded')} |"]
-    if c.get("not_clean"):
-        rows.append("| Not clean, so no seconds are published | " + "; ".join(c["not_clean"]) + " |")
-    return "Test conditions:\n\n" + "\n".join(rows)
+    """The *Test conditions* table under a run, drawn by ``bench_conditions.table`` from the published block, so
+    every tool's page reads the same."""
+    return "Test conditions:\n\n" + _bench_conditions().table(public_conditions(c), "pdfintake", ("pages", 100, "100 pages"))
 
 
 def cmd_table(args: argparse.Namespace) -> int:

@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """bench_conditions.py: the conditions a benchmark ran under, recorded the same way in every RazorII tool.
+
+https://github.com/RazorII/bench-conditions. Copyright (c) 2026 RazorII, MIT licence.
 
 A timed figure says little without the machine it ran on and the state that machine was in: how hot the chip was,
 whether the fans were already spinning, what else was running, whether it was on battery. This records all of that
-around a run and returns one `conditions` block for the run file, plus a time series. One canonical copy is kept
-outside the plugin repos; each repo vendors it byte for byte into scripts/. Stdlib only, Python 3.9 or newer; made
-for macOS on Apple silicon, and elsewhere it records what it can and says what it couldn't.
+around a run and returns one `conditions` block for the run file, plus a time series. The repo above holds the
+canonical copy; each tool vendors a tagged version byte for byte into scripts/, and the block names that version
+(recorder_version). Stdlib only, Python 3.9 or newer; made for macOS on Apple silicon, and elsewhere it records what
+it can and says what it couldn't.
 
     bench_conditions.py machine                        the machine and its setup, as JSON
     bench_conditions.py gate [--wait S] [--window S] [--sensors CMD]
@@ -13,12 +17,18 @@ for macOS on Apple silicon, and elsewhere it records what it can and says what i
     bench_conditions.py wrap --out FILE [--series CSV] [--gate S] [--idle S] [--interval S] [--sensors CMD]
                              [--sensors-label TEXT] [--ambient CMD] [--work NAME=AMOUNT]... -- COMMAND...
                                                        run COMMAND and write the conditions block to FILE
-    bench_conditions.py check FILE                     check a conditions block, or a run file that holds one
+    bench_conditions.py check [--public] FILE          check a conditions block, or a run file that holds one;
+                                                       --public also refuses what a published block leaves out
+    bench_conditions.py public FILE [--out FILE]       reduce the block to what a published run file shows
     bench_conditions.py background [--window S]        exit 0 when none of Apple's heavy background jobs runs
+    bench_conditions.py macmon [--window S]            a sensor reader built on macmon (brew install macmon, no
+                                                       root): use it as --sensors "python3 bench_conditions.py macmon"
 
 In Python:
 
     rec = Recorder(interval=2, sensors=CMD, sensors_label=TEXT, ambient=CMD)
+                                             # also=FUNC: pids of the tool's own processes that aren't children of
+                                             # this one (a server it starts detached), read on every sample
     rec.wait_until_cool(max_wait=5400)      # optional; its last window becomes the idle baseline
     rec.baseline(180)                        # or take the idle baseline without the gate
     with rec:                                # samples in threads while the run goes
@@ -29,16 +39,24 @@ What it reads. CPU and GPU use, load, memory, swap, memory and thermal pressure,
 from macOS's own interfaces, without root. Die temperature, fans and system power need a reader: a command (--sensors,
 or the BENCH_CONDITIONS_SENSORS environment variable) that samples for a few seconds and prints one JSON object, or a
 CSV header and one row, with any of die_avg_c, die_max_c, ssd_max_c, fan_max_rpm and system_w. Without one those
-fields say "not recorded" and energy isn't computed. The ambient command prints a JSON object with room, temp_c,
-humidity_pct and optionally the reading's time; {} when it has no current reading.
+fields say "not recorded" and energy isn't computed. The gate checks die_max_c, or die_avg_c when the reader gives no
+maximum, and its rule says which. The ambient command prints a JSON object with room, temp_c, humidity_pct and
+optionally the reading's time; {} when it has no current reading.
 
-A run is clean when it started cool and idle (GATE), on mains power, outside Low Power Mode, with no other process
-using real CPU for long and none of Apple's heavy background jobs (BACKGROUND) running. Timed, energy and memory figures are published only from clean runs.
+A run is clean when it started cool and idle (GATE), on mains power, outside Low Power Mode, above scheduling
+priority 20, with no other account logged in, no other process using real CPU for long and none of Apple's heavy
+background jobs (BACKGROUND) running. Timed, energy and memory
+figures are published only from clean runs.
 
-Exit codes: 0 fine; 1 the gate wasn't met in time, or check found problems; 2 the command line or input is wrong;
-wrap returns the command's own code.
+The block keeps everything it read, for the person who ran it. A published run file holds public(block) instead: the
+date with no time of day or UTC offset, other busy processes as a count and share (Apple's background families keep
+their names), the room as a temperature with no room name, and no failure messages, which can carry local paths.
 
-The block's fields and how a repo adopts this: bench-history.md beside the canonical copy, *Test conditions*.
+Exit codes: 0 fine; 1 the gate wasn't met in time, check found problems, public left something only the caller can
+fix, or macmon gave no reading; 2 the command line or input is wrong, or macmon isn't installed; wrap returns the
+command's own code.
+
+The block's fields and the rule a run waits for: METHOD.md in the repo above.
 """
 from __future__ import annotations
 
@@ -51,6 +69,7 @@ import math
 import os
 import platform
 import plistlib
+import pwd
 import re
 import shlex
 import shutil
@@ -59,14 +78,15 @@ import sys
 import threading
 import time
 
+VERSION = "0.1.4"
 SCHEMA = 1
 GATE = {"die_max_c": 45.0, "fan_max_rpm": 1500.0, "pressure": 0, "cpu_pct": 8.0, "window_s": 180}
 
 
 def load_limit(cores: int | None = None) -> float:
-    """The idle gate's load-average limit: cores / 4.5 (4.0 on 18 cores), never below 2.5. A flat 2.5 kept an
-    18-core Mac with 6 % CPU waiting for an hour: macOS counts threads waiting on disk (a mounted disk image, a
-    Time Machine run) in the load average, so it doesn't fall with the core count's headroom."""
+    """The idle gate's load-average limit: cores / 4.5 (4.0 on 18 cores), never below 2.5. A flat limit is too low
+    for a Mac with many cores: macOS counts threads waiting on disk (a mounted disk image, a backup) in the load
+    average, so it doesn't fall with the cores' headroom."""
     return round(max(2.5, (cores or os.cpu_count() or 1) / 4.5), 1)
 
 
@@ -84,10 +104,29 @@ BACKGROUND = {
 _FAMILY = {name: fam for fam, names in BACKGROUND.items() for name in names}
 BACKGROUND_CPU = 10.0  # a family at or above this share of one core, on average over the window, counts as running
 
-GATE_TEXT = ("die <= 45 °C, fans idle (<= 1500 rpm), thermal pressure nominal, CPU <= 8 %, 1- and 5-minute load "
-             f"under the CPU core count / 4.5 (never under 2.5; {load_limit():g} here), no Spotlight indexing, Photos "
-             f"analysis or Apple Intelligence model work (each under {BACKGROUND_CPU:g} % of a core), for the whole "
-             "window")
+_GATE_REST = ("thermal pressure nominal, CPU <= 8 %, 1- and 5-minute load under the CPU core count / 4.5 (never under "
+              f"2.5; {load_limit():g} here), no Spotlight indexing, Photos analysis or Apple Intelligence model work "
+              f"(each under {BACKGROUND_CPU:g} % of a core), for the whole window")
+GATE_TEXT = "die <= 45 °C, fans idle (<= 1500 rpm), " + _GATE_REST
+
+
+def _die(s: dict):
+    """A sensor reading's die temperature for the gate: the hottest sensor, or the average when that's all it has."""
+    return s.get("die_max_c") if s.get("die_max_c") is not None else s.get("die_avg_c")
+
+
+def gate_rule(sensor_samples) -> str:
+    """The gate's rule as it was applied: which die temperature it checked, and whether it checked the fans."""
+    seen = {k for s in sensor_samples for k, v in s.items() if v is not None}
+    if "die_max_c" in seen:
+        die = "die <= %g °C" % GATE["die_max_c"]
+    elif "die_avg_c" in seen:
+        die = "die average <= %g °C (the reader gives no hottest-sensor reading)" % GATE["die_max_c"]
+    else:
+        die = "die temperature not checked (no reader gave one)"
+    fans = ("fans idle (<= %g rpm)" % GATE["fan_max_rpm"] if "fan_max_rpm" in seen
+            else "fans not checked (no reader gave a fan speed)")
+    return f"{die}, {fans}, {_GATE_REST}"
 PRESSURE = {0: "nominal", 1: "moderate", 2: "heavy", 3: "trapping", 4: "sleeping"}
 ENERGY_MODE = {"0": "automatic", "1": "low power", "2": "high power"}
 SENSOR_FIELDS = ("die_avg_c", "die_max_c", "ssd_max_c", "fan_max_rpm", "system_w")
@@ -95,7 +134,7 @@ BUSY_CPU = 20.0        # another process at or above this share of one core coun
 NOT_RECORDED = "not recorded"
 
 
-# --- small readers ------------------------------------------------------------------------------------------
+# --- small readers ---
 
 def _out(argv: list[str], timeout: float = 20) -> str:
     try:
@@ -245,13 +284,15 @@ def background_running(samples: list) -> list[str]:
             for fam, v in background_means(samples).items() if v["avg_pct"] >= BACKGROUND_CPU]
 
 
-def processes(root: int, rows: list | None = None):
-    """(peak-resident GB of root's process tree, [(cpu %, name)] of every other process at BUSY_CPU or above)."""
+def processes(root: int, rows: list | None = None, also=()):
+    """(resident GB of the tool's processes, [(cpu %, name)] of every other process at BUSY_CPU or above). The
+    tool's processes are root's process tree and the tree of each pid in also: a server the tool starts detached
+    (in a new session, so launchd adopts it) is nobody's child, and also names it."""
     rows = _ps_rows() if rows is None else rows
     kids: dict[int, list[int]] = {}
     for pid, ppid, *_ in rows:
         kids.setdefault(ppid, []).append(pid)
-    tree, todo = set(), [root]
+    tree, todo = set(), [root, *also]
     while todo:
         p = todo.pop()
         if p not in tree:
@@ -283,7 +324,66 @@ def parse_sensors(text: str) -> dict:
     return out
 
 
-# --- the machine and its setup ------------------------------------------------------------------------------
+# --- the macmon reader ---
+# macmon (https://github.com/vladkens/macmon, MIT) reads the Mac's temperature sensors, fans and power without root
+# and prints JSON. It gives averages of the CPU's and the GPU's sensors, not the hottest single sensor, so its
+# temperature goes into die_avg_c and the gate says it checked the average.
+
+MACMON_LABEL = ("macmon, without root: the chip's temperature as the hotter of its CPU and GPU sensor averages (no "
+                "hottest-sensor reading), the fans and system power")
+
+
+def macmon_path() -> str | None:
+    """The macmon binary: on PATH, or where Homebrew puts it (a job started by launchd may not have it on PATH)."""
+    return shutil.which("macmon") or next((p for p in ("/opt/homebrew/bin/macmon", "/usr/local/bin/macmon")
+                                           if os.access(p, os.X_OK)), None)
+
+
+def macmon_reading(text: str) -> dict:
+    """The reader format from ``macmon pipe``'s output, one JSON sample a line: die_avg_c, the hotter of its CPU and
+    GPU sensor averages, averaged over the samples; fan_max_rpm, the fastest fan in any sample (left out on a Mac
+    without fans); system_w, the mean of sys_power (left out when it reads 0, as in a virtual machine). A field macmon
+    gave no reading for is left out, never guessed."""
+    temps, fans, watts = [], [], []
+    for line in text.splitlines():
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(o, dict):
+            continue
+        t = o.get("temp") if isinstance(o.get("temp"), dict) else {}
+        both = [v for v in (_num(t.get("cpu_temp_avg")), _num(t.get("gpu_temp_avg"))) if v is not None]
+        if both:
+            temps.append(max(both))
+        for f in o.get("fans") or []:
+            rpm = _num(f.get("rpm")) if isinstance(f, dict) else None
+            if rpm is not None:
+                fans.append(rpm)
+        w = _num(o.get("sys_power"))
+        if w is not None and w > 0:
+            watts.append(w)
+    out = {}
+    if temps:
+        out["die_avg_c"] = round(sum(temps) / len(temps), 1)
+    if fans:
+        out["fan_max_rpm"] = max(fans)
+    if watts:
+        out["system_w"] = round(sum(watts) / len(watts), 2)
+    return out
+
+
+def _builtin_macmon(cmd: str | None) -> bool:
+    """Whether a --sensors command is this file's own macmon reader."""
+    try:
+        argv = shlex.split(cmd or "")
+    except ValueError:
+        return False
+    return any(os.path.basename(a) == "bench_conditions.py" and argv[i + 1:i + 2] == ["macmon"]
+               for i, a in enumerate(argv))
+
+
+# --- the machine and its setup ---
 
 def machine(path: str = ".") -> dict:
     cores = {}
@@ -310,9 +410,9 @@ def machine(path: str = ".") -> dict:
             "os": f"macOS {vers[0]} ({vers[1]})" if vers[0] else platform.platform(), "disk_free_gb": free}
 
 
-# At or below this scheduling priority macOS keeps multi-threaded work on the smaller cores: launchd runs a job with
-# no ProcessType at 20 (the utility class), where twelve busy loops took more than twice as long as at 31 (one loop
-# alone took the same time either way). The run's command inherits the recorder's.
+# At or below this scheduling priority macOS keeps multi-threaded work on the smaller cores, so a parallel workload
+# runs slower than from Terminal (priority 31) while a single thread can run as fast. launchd runs a job with no
+# ProcessType at 20 (the utility class). The run's command inherits the recorder's.
 LOW_PRIORITY = 20
 
 
@@ -320,6 +420,20 @@ def priority(pid: int | None = None) -> int | None:
     """The scheduling priority ``ps`` shows for ``pid`` (this process by default): 31 for an ordinary process."""
     p = _out(["/bin/ps", "-o", "pri=", "-p", str(pid or os.getpid())]).strip()
     return int(p) if p.isdigit() else None
+
+
+def other_accounts(me: str | None = None) -> int | None:
+    """How many other accounts are logged in, at the Mac or in a terminal, as ``who`` lists them. Another logged-in
+    account holds memory and can run short bursts the busy-process check misses. An account that isn't logged in
+    doesn't count, although macOS keeps a few background processes running for every account. A count, never a
+    name. Under sudo the account that ran sudo is this one. None when who can't be run."""
+    if me is None:
+        me = (os.environ.get("SUDO_USER") if os.getuid() == 0 and os.environ.get("SUDO_USER")
+              else pwd.getpwuid(os.getuid()).pw_name)
+    out, err = _run("/usr/bin/who", timeout=20)
+    if err:
+        return None
+    return len({line.split()[0] for line in out.splitlines() if line.strip()} - {me})
 
 
 def setup() -> dict:
@@ -340,11 +454,12 @@ def setup() -> dict:
             "low_power_mode": (pm["lowpowermode"] == "1" if "lowpowermode" in pm
                                else pm["powermode"] == "1" if "powermode" in pm else None),
             "lid": {"Yes": "closed", "No": "open"}.get(lid.group(1)) if lid else None,
-            "nice": nice, "priority": priority(), "python": platform.python_version(),
+            "nice": nice, "priority": priority(), "other_accounts": other_accounts(),
+            "python": platform.python_version(),
             "uptime_h": round((time.time() - int(boot.group(1))) / 3600, 1) if boot else None}
 
 
-# --- statistics ---------------------------------------------------------------------------------------------
+# --- statistics ---
 
 def stats(xs, digits: int = 1):
     xs = sorted(x for x in xs if x is not None)
@@ -359,17 +474,21 @@ def _mean(xs):
     return sum(xs) / len(xs) if xs else None
 
 
-# --- the recorder -------------------------------------------------------------------------------------------
+# --- the recorder ---
 
 class Recorder:
     def __init__(self, interval: float = 2.0, sensors: str | None = None, sensors_label: str | None = None,
                  ambient: str | None = None, root: int | None = None, series: str | None = None,
-                 sample=None, read_sensors=None, read_ambient=None, clock=time.time):
+                 sample=None, read_sensors=None, read_ambient=None, clock=time.time, also=None):
         self.interval = interval
         self.sensors = sensors if sensors is not None else os.environ.get("BENCH_CONDITIONS_SENSORS") or None
-        self.sensors_label = sensors_label or ("the command " + repr(self.sensors) if self.sensors else NOT_RECORDED)
+        self.sensors_label = sensors_label or (MACMON_LABEL if _builtin_macmon(self.sensors) else
+                                               "the command " + repr(self.sensors) if self.sensors else NOT_RECORDED)
         self.ambient_cmd = ambient
         self.root = root or os.getpid()
+        # A function with no arguments that returns the pids of the tool's own processes outside root's tree (a
+        # detached server); called on every OS sample, so a server that starts or restarts mid-run is followed.
+        self.also = also
         self.series = series
         self.clock = clock
         self._cpu = _CpuTicks()
@@ -389,15 +508,28 @@ class Recorder:
         self.last_failure = {}
 
     # one reading of each kind
+    def _also(self, rows: list):
+        """(the pids also gives that are running, how many) or ((), None) when the function failed."""
+        try:
+            pids = {int(p) for p in (self.also() or ())}
+        except Exception:  # the caller's function: a failure is counted, never fatal to the run
+            return (), None
+        running = pids & {r[0] for r in rows}
+        return tuple(running), len(running)
+
     def _sample_os(self) -> dict:
         rows = _ps_rows()
-        rss, busy = processes(self.root, rows)
+        extra, counted = self._also(rows) if self.also else ((), None)
+        rss, busy = processes(self.root, rows, extra)
         mem = memory()
-        return {"t": self.clock(), "cpu_pct": self._cpu.pct(), "gpu_pct": gpu_pct(), "load1": os.getloadavg()[0],
-                "load5": os.getloadavg()[1], "pressure": thermal_pressure(), "tool_rss_gb": rss,
-                "free_gb": mem["free_gb"], "swap_used_gb": mem["swap_used_gb"], "mem_pressure": mem["pressure"],
-                "others_max_cpu": busy[0][0] if busy else 0.0, "busy": [f"{n} {c:.0f}%" for c, n in busy],
-                "background": background(rows)}
+        out = {"t": self.clock(), "cpu_pct": self._cpu.pct(), "gpu_pct": gpu_pct(), "load1": os.getloadavg()[0],
+               "load5": os.getloadavg()[1], "pressure": thermal_pressure(), "tool_rss_gb": rss,
+               "free_gb": mem["free_gb"], "swap_used_gb": mem["swap_used_gb"], "mem_pressure": mem["pressure"],
+               "others_max_cpu": busy[0][0] if busy else 0.0, "busy": [f"{n} {c:.0f}%" for c, n in busy],
+               "background": background(rows)}
+        if self.also:
+            out["extra_roots"] = counted
+        return out
 
     def _fail(self, kind: str, why: str) -> dict:
         self.failures[kind] += 1
@@ -485,7 +617,7 @@ class Recorder:
         if any((s.get("pressure") or 0) > GATE["pressure"] for s in os_s):
             why.append("thermal pressure above nominal")
         if sen:
-            if any((s.get("die_max_c") or 0) > GATE["die_max_c"] for s in sen):
+            if any((_die(s) or 0) > GATE["die_max_c"] for s in sen):
                 why.append("die above %g °C" % GATE["die_max_c"])
             if any((s.get("fan_max_rpm") or 0) > GATE["fan_max_rpm"] for s in sen):
                 why.append("fans above idle")
@@ -502,8 +634,7 @@ class Recorder:
             waited = self.clock() - t0
             if not why or waited >= max_wait:
                 self.idle, self.idle_sensors = os_s, sen
-                self.gate = {"rule": GATE_TEXT if sen else GATE_TEXT + " (no temperature or fan reader: those "
-                             "two not checked)", "met": not why, "waited_s": round(waited), "why_not": why}
+                self.gate = {"rule": gate_rule(sen), "met": not why, "waited_s": round(waited), "why_not": why}
                 return not why
 
     def baseline(self, seconds: float = GATE["window_s"]):
@@ -563,6 +694,12 @@ class Recorder:
                          "swap_used_gb": swaps[-1] if swaps else None,
                          "swap_growth_gb": round(max(swaps) - swaps[0], 2) if swaps else None,
                          "pressure_max": {1: "normal", 2: "warning", 4: "critical"}.get(max(mp), max(mp)) if mp else None}
+        if self.also:
+            # The most of the tool's extra processes running in one sample, and the samples in which the function
+            # that names them failed (there the tool's figures miss them, and its CPU may count as another's).
+            roots = [s["extra_roots"] for s in os_s if "extra_roots" in s]
+            out["memory"]["extra_roots"] = max((n for n in roots if n is not None), default=0)
+            out["memory"]["extra_roots_failed"] = sum(1 for n in roots if n is None)
         busy = [b for s in os_s for b in s.get("busy", [])]
         names = sorted({b.rsplit(" ", 1)[0] for b in busy})
         out["others"] = {"max_cpu_pct": max((s.get("others_max_cpu") or 0 for s in os_s), default=0.0),
@@ -602,12 +739,16 @@ class Recorder:
         if su["priority"] is not None and su["priority"] <= LOW_PRIORITY:
             not_clean.append("ran at scheduling priority %d, where macOS keeps multi-threaded work on the smaller "
                              "cores (a launchd job with no ProcessType runs at 20)" % su["priority"])
+        if su.get("other_accounts"):
+            not_clean.append("%d other account%s logged in" % (su["other_accounts"],
+                                                             " was" if su["other_accounts"] == 1 else "s were"))
         if (run["others"]["busy_share"] or 0) > 0.1:
             not_clean.append("other processes busy in %d %% of samples" % round(100 * run["others"]["busy_share"]))
         for fam, v in run["background"].items():
             if v["avg_pct"] >= BACKGROUND_CPU:
                 not_clean.append("%s ran during the run (%s, %g %% of a core on average)" % (fam, v["top"], v["avg_pct"]))
-        block = {"schema": SCHEMA, "recorder": "bench_conditions.py", "machine": machine(), "setup": su,
+        block = {"schema": SCHEMA, "recorder": "bench_conditions.py", "recorder_version": VERSION,
+                 "machine": machine(), "setup": su,
                  "start": {"time": dt.datetime.fromtimestamp(self.start).astimezone().isoformat(timespec="seconds"),
                            "gate": self.gate},
                  "idle_before": idle, "run": run,
@@ -623,15 +764,95 @@ class Recorder:
         return block
 
 
-# --- checking -----------------------------------------------------------------------------------------------
+# --- checking ---
 
 REQUIRED = {"schema": int, "machine": dict, "setup": dict, "start": dict, "run": dict, "sensors": dict,
             "clean": bool, "not_clean": list}
+PUBLISHED = "reduced"
+# Written without the home folders spelled out, so a vendoring tool's check for private paths passes this file.
+_HOME = re.compile(r"/(?:Users|home)/[^/\s'\"]+|~/")
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
-def check(block) -> list[str]:
-    if isinstance(block, dict) and "conditions" in block and "schema" not in block:
-        block = block["conditions"]
+def _unwrap(block):
+    """The block itself, from a block or a run file that holds one under "conditions"."""
+    return block["conditions"] if isinstance(block, dict) and "conditions" in block and "schema" not in block else block
+
+
+def public(block: dict) -> dict:
+    """The block as a published run file shows it: the start date with no time of day or UTC offset; other busy
+    processes as a count (busy_count, beside busy_share), while Apple's background families keep their names under
+    background; the room as a temperature only, with no room name, reading time or humidity; and no failure
+    messages, which can carry local paths. Marked "published": "reduced". Idempotent; the input is left unchanged."""
+    out = json.loads(json.dumps(block))
+    start = out.get("start")
+    if isinstance(start, dict) and "time" in start:
+        start["date"] = str(start.pop("time"))[:10]
+    for part in ("run", "idle_before"):
+        others = out[part].get("others") if isinstance(out.get(part), dict) else None
+        if isinstance(others, dict) and isinstance(others.get("busy"), list):
+            others["busy_count"] = len(others.pop("busy"))
+    amb = out.get("ambient")
+    if isinstance(amb, dict):
+        for k in ("start", "end"):
+            if isinstance(amb.get(k), dict):
+                amb[k] = {"temp_c": amb[k]["temp_c"]} if amb[k].get("temp_c") is not None else {}
+        if not any(amb.get(k) for k in ("start", "end")):
+            out["ambient"] = NOT_RECORDED
+    out.pop("ambient_failure", None)
+    if isinstance(out.get("sensors"), dict):
+        out["sensors"].pop("last_failure", None)
+    out["published"] = PUBLISHED
+    return out
+
+
+def _strings(value, path: str = ""):
+    """(dotted path, text) of every string in a JSON value."""
+    if isinstance(value, str):
+        yield path, value
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            yield from _strings(v, f"{path}.{k}" if path else str(k))
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            yield from _strings(v, f"{path}[{i}]")
+
+
+def private_fields(block) -> list[str]:
+    """What a published block mustn't hold, each with why; public() removes all but a home folder path in a text
+    the caller chose (a sensors label, extra), which only the caller can fix."""
+    block = _unwrap(block)
+    if not isinstance(block, dict):
+        return []
+    found = []
+    start = block.get("start")
+    if isinstance(start, dict):
+        if "time" in start:
+            found.append("start.time: a time of day and UTC offset (a published block holds start.date)")
+        if "date" in start and not _DATE.fullmatch(str(start["date"])):
+            found.append("start.date: not a YYYY-MM-DD date")
+    for part in ("run", "idle_before"):
+        others = block[part].get("others") if isinstance(block.get(part), dict) else None
+        if isinstance(others, dict) and "busy" in others:
+            found.append(f"{part}.others.busy: process names (a published block holds busy_count)")
+    amb = block.get("ambient")
+    if isinstance(amb, dict):
+        for k in ("start", "end"):
+            more = sorted(set(amb[k]) - {"temp_c"}) if isinstance(amb.get(k), dict) else []
+            if more:
+                found.append(f"ambient.{k}: {', '.join(more)} (a published block holds the temperature only)")
+    if "ambient_failure" in block:
+        found.append("ambient_failure: a failure message, which can carry local paths")
+    if isinstance(block.get("sensors"), dict) and "last_failure" in block["sensors"]:
+        found.append("sensors.last_failure: a failure message, which can carry local paths")
+    found += [f"{path}: a home folder path" for path, text in _strings(block) if _HOME.search(text)]
+    return found
+
+
+def check(block, public: bool = False) -> list[str]:
+    """Problems with a conditions block, or a run file that holds one; with public, also what a published block
+    mustn't hold (private_fields)."""
+    block = _unwrap(block)
     if not isinstance(block, dict):
         return ["not a JSON object"]
     errs = [f"{k}: missing or not {t.__name__}" for k, t in REQUIRED.items() if not isinstance(block.get(k), t)]
@@ -653,10 +874,10 @@ def check(block) -> list[str]:
         errs.append("clean and not_clean disagree")
     if not block["sensors"].get("source"):
         errs.append("sensors.source empty")
-    return errs
+    return errs + (private_fields(block) if public else [])
 
 
-# --- the page -----------------------------------------------------------------------------------------------
+# --- the page ---
 
 def _stat(value, unit: str) -> str:
     if not isinstance(value, dict) or value.get("avg") is None:
@@ -665,10 +886,10 @@ def _stat(value, unit: str) -> str:
 
 
 def table(block: dict, tool: str, per: tuple | None = None) -> str:
-    """The *Test conditions* table a benchmarks page shows under a run (bench-history.md → *Test conditions*), in
-    Markdown. ``tool`` names whose peak memory it is; ``per`` = (work name, factor, words) adds the energy per unit
-    of work, ``("pages", 100, "100 pages")`` giving "12.3 Wh per 100 pages". Every tool's page uses this one table,
-    so the same conditions read the same everywhere."""
+    """The *Test conditions* table a benchmarks page shows under a run, in Markdown. ``tool`` names whose peak
+    memory it is; ``per`` = (work name, factor, words) adds the energy per unit of work, ``("pages", 100, "100
+    pages")`` giving "12.3 Wh per 100 pages". Every tool's page uses this one table, so the same conditions read the
+    same everywhere. It never shows the room's name, so a private block reads the same as its public() form."""
     if "conditions" in block and "schema" not in block:
         block = block["conditions"]
     m, su, run = block.get("machine") or {}, block.get("setup") or {}, block.get("run") or {}
@@ -695,8 +916,9 @@ def table(block: dict, tool: str, per: tuple | None = None) -> str:
         s0, s1 = amb["start"], amb.get("end") if isinstance(amb.get("end"), dict) else {}
         room = f"{s0['temp_c']:g} °C at the start" + (f", {s1['temp_c']:g} °C at the end"
                                                       if s1.get("temp_c") is not None else "")
-        if s0.get("room"):
-            room += f"; {s0['room']}"
+    chip = _stat(run.get("die_max_c"), "°C")
+    if chip == NOT_RECORDED and _stat(run.get("die_avg_c"), "°C") != NOT_RECORDED:
+        chip = _stat(run.get("die_avg_c"), "°C") + " (the sensors' average: the reader gives no hottest-sensor reading)"
     power = _stat(run.get("system_w"), "W")
     energy = run.get("energy")
     if per and isinstance(energy, dict):
@@ -707,7 +929,7 @@ def table(block: dict, tool: str, per: tuple | None = None) -> str:
     mem = (run.get("memory") or {}).get("tool_peak_rss_gb") if isinstance(run.get("memory"), dict) else None
     rows = ["| Condition | |", "|---|---|", f"| The Mac | {mac or NOT_RECORDED} |", f"| Setup | {setup_} |",
             f"| Started cool and idle | {start} |", f"| The room | {room} |",
-            f"| Chip temperature | {_stat(run.get('die_max_c'), '°C')} |",
+            f"| Chip temperature | {chip} |",
             f"| Fans | {_stat(run.get('fan_rpm'), 'rpm')} |", f"| System power | {power} |",
             f"| {tool}{chr(39) if tool.endswith('s') else chr(39) + 's'} peak memory | "
             f"{f'{mem:g} GB' if isinstance(mem, (int, float)) else NOT_RECORDED} |",
@@ -717,7 +939,7 @@ def table(block: dict, tool: str, per: tuple | None = None) -> str:
     return "\n".join(rows)
 
 
-# --- command line -------------------------------------------------------------------------------------------
+# --- command line ---
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="bench_conditions.py", description="Record the conditions a benchmark ran under.")
@@ -739,25 +961,72 @@ def main(argv=None) -> int:
     w.add_argument("--work", action="append", default=[], metavar="NAME=AMOUNT")
     w.add_argument("command", nargs=argparse.REMAINDER)
     c = sub.add_parser("check")
+    c.add_argument("--public", action="store_true", help="also refuse what a published block leaves out")
     c.add_argument("file")
+    pu = sub.add_parser("public", help="reduce the block in FILE to what a published run file shows")
+    pu.add_argument("file")
+    pu.add_argument("--out", help="write here instead of rewriting FILE")
     bg = sub.add_parser("background", help="exit 0 when none of Apple's heavy background jobs is running")
     bg.add_argument("--window", type=float, default=10.0, help="seconds to watch (default 10)")
     bg.add_argument("--interval", type=float, default=2.0)
+    mm = sub.add_parser("macmon", help="print one sensor reading from macmon in the reader format")
+    mm.add_argument("--window", type=float, default=3.0, help="seconds to sample, one sample a second (default 3)")
+    mm.add_argument("--macmon", help="the macmon binary (default: on PATH, or where Homebrew puts it)")
     a = ap.parse_args(argv)
     if a.cmd == "machine":
         print(json.dumps({"machine": machine(), "setup": setup()}, indent=1, ensure_ascii=False))
         return 0
-    if a.cmd == "check":
+    if a.cmd in ("check", "public"):
         try:
             with open(a.file, encoding="utf-8") as f:
-                errs = check(json.load(f))
+                data = json.load(f)
         except (OSError, ValueError) as e:
             print(f"{a.file}: {e}", file=sys.stderr)
             return 2
-        for e in errs:
-            print(e)
-        print("conditions: OK" if not errs else f"conditions: {len(errs)} problem(s)")
-        return 1 if errs else 0
+        if a.cmd == "check":
+            errs = check(data, public=a.public)
+            for e in errs:
+                print(e)
+            print("conditions: OK" if not errs else f"conditions: {len(errs)} problem(s)")
+            return 1 if errs else 0
+        block = _unwrap(data)
+        if not isinstance(block, dict) or "schema" not in block:
+            print(f"{a.file}: no conditions block", file=sys.stderr)
+            return 2
+        before, reduced = private_fields(block), public(block)
+        left = private_fields(reduced)
+        if block is not data:
+            data["conditions"] = reduced
+        with open(a.out or a.file, "w", encoding="utf-8") as f:
+            json.dump(data if block is not data else reduced, f, indent=1, ensure_ascii=False)
+            f.write("\n")
+        for r in before:
+            if r not in left:
+                print("removed " + r.split(":")[0])
+        for r in left:
+            print("still there, fix it where it was written: " + r, file=sys.stderr)
+        if not before:
+            print("nothing to remove")
+        return 1 if left else 0
+    if a.cmd == "macmon":
+        exe = a.macmon or macmon_path()
+        if not exe:
+            print("bench_conditions.py: macmon not found; install it (brew install macmon) or leave --sensors out",
+                  file=sys.stderr)
+            return 2
+        argv_ = [exe, "pipe", "-s", str(max(1, round(a.window))), "-i", "1000"]
+        try:
+            p = subprocess.run(argv_, capture_output=True, text=True, timeout=a.window + 30)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"bench_conditions.py: {exe}: {e.__class__.__name__}: {e}", file=sys.stderr)
+            return 2
+        got = macmon_reading(p.stdout)
+        if p.returncode or not got:
+            print(f"bench_conditions.py: macmon exited {p.returncode} with no temperature, fan or power reading: "
+                  f"{p.stderr.strip()[-200:]}", file=sys.stderr)
+            return 1
+        print(json.dumps(got))
+        return 0
     if a.cmd == "background":
         samples, end = [], time.time() + max(0.0, a.window)
         while True:

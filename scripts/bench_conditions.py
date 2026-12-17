@@ -44,8 +44,8 @@ maximum, and its rule says which. The ambient command prints a JSON object with 
 optionally the reading's time; {} when it has no current reading.
 
 A run is clean when it started cool and idle (GATE), on mains power, outside Low Power Mode, above scheduling
-priority 20, with no other account logged in, no other process using real CPU for long and none of Apple's heavy
-background jobs (BACKGROUND) running. Timed, energy and memory
+priority 20, with no other account logged in, the process list readable in every sample, no other process using
+real CPU for long and none of Apple's heavy background jobs (BACKGROUND) running. Timed, energy and memory
 figures are published only from clean runs.
 
 The block keeps everything it read, for the person who ran it. A published run file holds public(block) instead: the
@@ -78,7 +78,7 @@ import sys
 import threading
 import time
 
-VERSION = "0.1.4"
+VERSION = "0.1.5"
 SCHEMA = 1
 GATE = {"die_max_c": 45.0, "fan_max_rpm": 1500.0, "pressure": 0, "cpu_pct": 8.0, "window_s": 180}
 
@@ -236,8 +236,14 @@ def memory():
             "pressure": int(level) if level.isdigit() else None}
 
 
+# ps always lists at least itself and launchd, so an empty list means it couldn't run: it is setuid, and a sandbox
+# (sandbox-exec, even a profile that only denies the network) refuses to start a setuid program.
+PS_UNREADABLE = ("/bin/ps listed no processes (a sandbox refuses to start it), so other processes, Apple's "
+                 "background jobs and the tool's memory can't be read")
+
+
 def _ps_rows() -> list:
-    """(pid, ppid, rss KB, cpu %, name) of every process."""
+    """(pid, ppid, rss KB, cpu %, name) of every process; empty when ps can't run (PS_UNREADABLE)."""
     rows = []
     for line in _out(["/bin/ps", "-A", "-o", "pid=,ppid=,rss=,%cpu=,comm="]).splitlines():
         p = line.split(None, 4)
@@ -526,7 +532,7 @@ class Recorder:
                "load5": os.getloadavg()[1], "pressure": thermal_pressure(), "tool_rss_gb": rss,
                "free_gb": mem["free_gb"], "swap_used_gb": mem["swap_used_gb"], "mem_pressure": mem["pressure"],
                "others_max_cpu": busy[0][0] if busy else 0.0, "busy": [f"{n} {c:.0f}%" for c, n in busy],
-               "background": background(rows)}
+               "background": background(rows), "processes_read": bool(rows)}
         if self.also:
             out["extra_roots"] = counted
         return out
@@ -555,6 +561,8 @@ class Recorder:
         """Read each reader command once; why each one gave nothing (an empty list when both work). An ambient
         command that prints {} has no current reading, which isn't a fault."""
         why = []
+        if self._sample == self._sample_os and not _ps_rows():
+            why.append("processes: " + PS_UNREADABLE)
         if self.sensors and not self._sensor_cmd():
             why.append("sensors: " + self.last_failure["sensors"])
         if self.ambient_cmd:
@@ -622,6 +630,8 @@ class Recorder:
             if any((s.get("fan_max_rpm") or 0) > GATE["fan_max_rpm"] for s in sen):
                 why.append("fans above idle")
         why += background_running(os_s)
+        if any(s.get("processes_read") is False for s in os_s):
+            why.append("process list unreadable")
         return why
 
     def wait_until_cool(self, max_wait: float = 5400, window: float = GATE["window_s"]) -> bool:
@@ -704,7 +714,9 @@ class Recorder:
         names = sorted({b.rsplit(" ", 1)[0] for b in busy})
         out["others"] = {"max_cpu_pct": max((s.get("others_max_cpu") or 0 for s in os_s), default=0.0),
                          "busy_share": round(sum(1 for s in os_s if s.get("busy")) / len(os_s), 2) if os_s else None,
-                         "busy": names}
+                         "busy": names,
+                         # samples in which ps listed nothing: there no other process could be seen
+                         "unread_samples": sum(1 for s in os_s if s.get("processes_read") is False)}
         out["background"] = background_means(os_s)
         return out
 
@@ -742,6 +754,10 @@ class Recorder:
         if su.get("other_accounts"):
             not_clean.append("%d other account%s logged in" % (su["other_accounts"],
                                                              " was" if su["other_accounts"] == 1 else "s were"))
+        if run["others"]["unread_samples"]:
+            not_clean.append("the process list couldn't be read in %d of %d samples, so other processes and Apple's "
+                             "background jobs weren't checked (/bin/ps can't run, as in a sandbox)"
+                             % (run["others"]["unread_samples"], run["samples"]))
         if (run["others"]["busy_share"] or 0) > 0.1:
             not_clean.append("other processes busy in %d %% of samples" % round(100 * run["others"]["busy_share"]))
         for fam, v in run["background"].items():
@@ -1030,7 +1046,11 @@ def main(argv=None) -> int:
     if a.cmd == "background":
         samples, end = [], time.time() + max(0.0, a.window)
         while True:
-            samples.append({"background": background()})
+            rows = _ps_rows()
+            if not rows:
+                print("bench_conditions.py: " + PS_UNREADABLE, file=sys.stderr)
+                return 2
+            samples.append({"background": background(rows)})
             if time.time() >= end:
                 break
             time.sleep(max(0.0, min(a.interval, end - time.time())))
@@ -1063,7 +1083,9 @@ def main(argv=None) -> int:
     if problems:
         for why in problems:
             print("bench_conditions.py: " + why, file=sys.stderr)
-        print("bench_conditions.py: fix the reader command (quote paths with spaces) or leave it out", file=sys.stderr)
+        if any(not why.startswith("processes:") for why in problems):
+            print("bench_conditions.py: fix the reader command (quote paths with spaces) or leave it out",
+                  file=sys.stderr)
         return 2
     if a.gate is not None:
         rec.wait_until_cool(a.gate)

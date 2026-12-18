@@ -100,6 +100,7 @@ Test conditions:
 - **The figures.** Within a pack the accuracies are pooled over its pages (all errors over all characters) and seconds and KB are means per page. A release's figure in the chart and the table above is the plain mean of the ten packs' figures, so each language counts the same whatever its page count.
 - **The variants.** `standard` is the default readers. `thorough` is thorough mode, which also reads every page with its model on a Mac with Apple silicon; it's its own series, measured from 0.5.6 on.
 - **The Mac.** Each entry names the Mac it ran on. Runs on another Mac start their own line.
+- **The conditions.** Each run file holds the conditions block, reduced for publishing: the start date without the time of day, and other busy programs as a count and their share of the Mac. The table under each release on this page is drawn from it.
 
 A release that can't be measured the same way, or that changed nothing a run touches, is listed with the reason instead of numbers.
 
@@ -117,3 +118,7 @@ python tools/bench_release.py table
 ```
 
 `render` draws the pages outside the repo (they hold the corpus text, which stays out of the repo). `run` installs the release in its own folder, reads every page and writes the run file; `--variant thorough` measures thorough mode instead, and `--candidate` measures a wheel built for a release that isn't published yet. `backfill` measures several releases together, turn by turn: it installs and sets up all of them first, keeps each scored page as it goes so a second start picks up where the first stopped, and writes how far it is to `progress.json` in the scratch folder. `record` adds the run to `history.json`, and `no-run` adds a release without a run, with the reason. The release script refuses to tag a version that has no entry, or while the chart isn't drawn from `history.json` as it stands; the tests do the same for the per-pack table.
+
+## Run it yourself
+
+Each run waits until the Mac has been cool and idle for three minutes, then records the conditions it ran under with `scripts/bench_conditions.py` ([bench-conditions](https://github.com/RazorII/bench-conditions) 0.1.9; what it records and the rule it waits for are in its [METHOD.md](https://github.com/RazorII/bench-conditions/blob/v0.1.9/METHOD.md)). To get a run that counts, plug the Mac in, turn Low Power Mode off, pause backups and run from Terminal. For temperatures, fans and power, install [macmon](https://github.com/vladkens/macmon) (`brew install macmon`, no sudo) and add `--sensors "python3 scripts/bench_conditions.py macmon"` to `bench_release.py run`; without it those rows say *not recorded*. A run that doesn't start cool and idle keeps its times in its file, but they aren't published.

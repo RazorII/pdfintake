@@ -182,7 +182,7 @@ pdfintake thorough decline         # "no thanks": records stop offering it (enab
 
 Some PDFs look perfect but search and copy as garbage: their fonts carry no map from glyphs to letters, which drawing doesn't need and searching does. pdfintake finds those glyphs, works out which letter each one draws and adds the missing map. Nothing else in the file changes, and every page must render exactly as before (in pdfium, and on a Mac in Quartz too), or nothing is written.
 
-It identifies a glyph from, in order: the font's own data; a font of the same family installed on your computer, matched by outline (read where it is, never copied or sent); another font in the same PDF whose map works; and last, OCR of a few chosen pages, aligned with the glyphs and voted letter by letter. Letters that look alike across Latin, Greek and Cyrillic (a and а) are decided by the other letters in their words. A letter nothing proves is never guessed: it reads as � and the page gets the warning `font_map_partial`. A page with nothing proven keeps `garbled_text`, as before.
+It identifies a glyph from, in order: the font's own data; a font of the same family installed on your computer, matched by outline (read where it is, never copied or sent); another font in the same PDF whose map works; and last, OCR of a few chosen pages, aligned with the glyphs and voted letter by letter. A few fonts are known to give a Greek letter or a symbol the name of a Latin letter (the glyph named a draws α), so for those the names count for nothing and each glyph needs one of the other sources. Letters that look alike across Latin, Greek and Cyrillic (a and а) are decided by the other letters in their words. A letter nothing proves is never guessed: it reads as � and the page gets the warning `font_map_partial`. A page with nothing proven keeps `garbled_text`, as before.
 
 It covers embedded TrueType and CFF fonts drawn as Type0 (Identity) fonts, and simple CFF and symbolic TrueType fonts. Fonts that aren't embedded, Type3 fonts, Type1 programs and simple TrueType fonts with an encoding are left as they are, as is a map that's complete but wrong. OCR evidence covers any language pack's script whose glyphs are stored in reading order (Latin and Thai today); a glyph that draws several letters (a ligature) is mapped only from font data.
 
@@ -190,14 +190,14 @@ It covers embedded TrueType and CFF fonts drawn as Type0 (Identity) fonts, and s
 
 ![pdfintake benchmarks across releases](docs/benchmarks/history.svg)
 
-| 0.5.7 on a MacBook Pro with Apple M5 Pro | Character accuracy | Digit accuracy | Seconds per page | Size per page |
+| 0.5.8 on a MacBook Pro with Apple M5 Pro | Character accuracy | Digit accuracy | Seconds per page | Size per page |
 |---|---|---|---|---|
-| Standard | 95.84% | 97.50% | 8.6 s | 1019 KB |
-| Thorough mode | 95.77% | 96.47% | 21.2 s | 1019 KB |
+| Standard | 95.91% | 97.36% | 8.6 s | 1019 KB |
+| Thorough mode | 95.83% | 96.21% | 21.2 s | 1019 KB |
 
 Thorough mode now writes each line it adds where that line is printed, so it scores close to standard. On the scanned mixed-script pages it reads the Greek lines right, where standard gets about 150 characters wrong on each. It still scores a little lower overall, for two reasons. On the clean and small-print versions of those pages, the language pack's own reader already reads the Greek, without its accents, and thorough adds its correct reading beside that one instead of replacing it. On tiny print it also sometimes adds a wrong number (see [Thorough mode](#thorough-mode-apple-silicon-opt-in)).
 
-Every release from 0.1.0 on reads the same 261 test pages in ten languages, installed the way you'd install it. Per-language numbers, the data and how to rerun them: [docs/benchmarks.md](docs/benchmarks.md).
+From 0.5.8 on, every run starts on a cool, idle Mac and records the conditions it ran under. To run them yourself, see [Run it yourself](docs/benchmarks.md#run-it-yourself). Every release from 0.1.0 on reads the same 261 test pages in ten languages, installed the way you'd install it. Per-language numbers, the data and how to rerun them: [docs/benchmarks.md](docs/benchmarks.md).
 
 ## What it doesn't do (yet)
 

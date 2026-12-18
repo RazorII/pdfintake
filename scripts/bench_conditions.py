@@ -78,9 +78,13 @@ import sys
 import threading
 import time
 
-VERSION = "0.1.7"
+VERSION = "0.1.8"
 SCHEMA = 1
-GATE = {"die_max_c": 45.0, "fan_max_rpm": 1500.0, "pressure": 0, "cpu_pct": 8.0, "window_s": 180}
+GATE = {"die_max_c": 45.0, "fan_max_rpm": 1500.0, "pressure": 0, "cpu_pct": 8.0, "cpu_quiet_share": 0.95,
+        "window_s": 180}
+# The whole Mac at or under cpu_pct in cpu_quiet_share of the window's samples: a daemon's burst of a few seconds
+# (Spotlight, a launchd job starting) passes, sustained load doesn't. Die, fans, pressure and load are checked in
+# every sample, so a burst that warms the chip still holds the start back.
 
 
 def load_limit(cores: int | None = None) -> float:
@@ -110,7 +114,8 @@ BACKGROUND = {
 _FAMILY = {name: fam for fam, names in BACKGROUND.items() for name in names}
 BACKGROUND_CPU = 10.0  # a family at or above this share of one core, on average over the window, counts as running
 
-_GATE_REST = ("thermal pressure nominal, CPU <= 8 %, 1- and 5-minute load under the CPU core count / 4.5 (never under "
+_GATE_REST = (f"thermal pressure nominal, CPU <= {GATE['cpu_pct']:g} % in at least "
+              f"{100 * GATE['cpu_quiet_share']:g} % of samples, 1- and 5-minute load under the CPU core count / 4.5 (never under "
               f"2.5; {load_limit():g} here), no {', '.join(list(BACKGROUND)[:-1])} or {list(BACKGROUND)[-1]} "
               f"(each under {BACKGROUND_CPU:g} % of a core), for the whole window")
 GATE_TEXT = "die <= 45 °C, fans idle (<= 1500 rpm), " + _GATE_REST
@@ -136,7 +141,29 @@ def gate_rule(sensor_samples) -> str:
 PRESSURE = {0: "nominal", 1: "moderate", 2: "heavy", 3: "trapping", 4: "sleeping"}
 ENERGY_MODE = {"0": "automatic", "1": "low power", "2": "high power"}
 SENSOR_FIELDS = ("die_avg_c", "die_max_c", "ssd_max_c", "fan_max_rpm", "system_w")
-BUSY_CPU = 20.0        # another process at or above this share of one core counts as busy
+BUSY_CPU = 20.0        # another process at or above this share of one core is named in the record
+
+
+# A sample counts as busy when other processes together use more than this share of the whole Mac's CPU: the most
+# the gate lets the whole Mac use when idle, so ordinary idle activity never counts, and in cores it scales with the
+# Mac (1.44 of 18, 0.64 of 8). More than BUSY_SHARE of a run's samples busy makes the run not clean.
+OTHERS_PCT = GATE["cpu_pct"]
+BUSY_SHARE = 0.1
+
+
+def _busy(sample: dict) -> bool:
+    """Whether other processes were busy in this sample. A sample from a caller's own sampler that carries no
+    others_pct falls back to whether it named a busy process."""
+    if sample.get("others_pct") is not None:
+        return sample["others_pct"] > OTHERS_PCT
+    return bool(sample.get("busy"))
+
+
+def others_rule(cores: int | None = None) -> str:
+    """The busy rule as applied on a Mac with this many cores (default: this Mac's)."""
+    n = cores or os.cpu_count() or 1
+    return ("a sample is busy when other processes together use more than %g %% of the Mac's CPU (%.2f of %d "
+            "cores); not clean above %g %% busy samples" % (OTHERS_PCT, OTHERS_PCT * n / 100, n, 100 * BUSY_SHARE))
 NOT_RECORDED = "not recorded"
 
 
@@ -296,11 +323,56 @@ def background_running(samples: list) -> list[str]:
             for fam, v in background_means(samples).items() if v["avg_pct"] >= BACKGROUND_CPU]
 
 
-def processes(root: int, rows: list | None = None, also=()):
-    """(resident GB of the tool's processes, [(cpu %, name)] of every other process at BUSY_CPU or above). The
-    tool's processes are root's process tree and the tree of each pid in also: a server the tool starts detached
-    (in a new session, so launchd adopts it) is nobody's child, and also names it."""
-    rows = _ps_rows() if rows is None else rows
+# Interpreters, whose process name says nothing about what runs in them: a busy one is named with its script.
+INTERPRETERS = re.compile(r"(Python|python[0-9.]*|node|ruby|perl[0-9.]*|sh|bash|zsh|dash|osascript)")
+_OPT_VALUE = {"-W", "-X"}          # Python options whose value is the next argument
+
+
+def argv_of(pid: int) -> list[str] | None:
+    """A process's arguments as the kernel holds them (sysctl KERN_PROCARGS2), so a path with spaces stays one
+    argument. None when they can't be read: another user's process, or a process that has ended."""
+    try:
+        import ctypes
+        lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+        mib = (ctypes.c_int * 3)(1, 49, pid)                       # CTL_KERN, KERN_PROCARGS2
+        size = ctypes.c_size_t(0)
+        if lib.sysctl(mib, 3, None, ctypes.byref(size), None, 0) != 0 or size.value < 4:
+            return None
+        buf = ctypes.create_string_buffer(size.value)
+        if lib.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) != 0:
+            return None
+    except (OSError, AttributeError, ValueError):
+        return None
+    raw = buf.raw[:size.value]
+    argc = int.from_bytes(raw[:4], sys.byteorder)
+    rest = raw[4:].split(b"\0", 1)[1].lstrip(b"\0") if b"\0" in raw[4:] else b""   # skip the executable path
+    args = [a.decode("utf-8", "replace") for a in rest.split(b"\0")[:argc]]
+    return args if len(args) == argc else None
+
+
+def script_name(args: list[str] | None) -> str | None:
+    """What an interpreter runs, as a file name only, never a folder: python3 -I /x/y.py → y.py, -m pkg.mod → -m
+    pkg.mod, -c or -e code → -c / -e. None for no arguments or none that names a script."""
+    if not args:
+        return None
+    it = iter(args[1:])
+    for a in it:
+        if a in ("-m",):
+            mod = next(it, "")
+            return f"-m {mod}" if mod else None
+        if a in ("-c", "-e"):
+            return a
+        if a in _OPT_VALUE:
+            next(it, None)
+            continue
+        if a.startswith("-"):
+            continue
+        return os.path.basename(a.rstrip("/")) or None
+    return None
+
+
+def tool_tree(root: int, rows: list, also=()) -> set:
+    """The pids of root's process tree and of each tree rooted at a pid in also."""
     kids: dict[int, list[int]] = {}
     for pid, ppid, *_ in rows:
         kids.setdefault(ppid, []).append(pid)
@@ -310,9 +382,39 @@ def processes(root: int, rows: list | None = None, also=()):
         if p not in tree:
             tree.add(p)
             todo += kids.get(p, [])
+    return tree
+
+
+def _others(rows: list, tree: set) -> list:
+    """Every process that is neither the tool's nor the recorder's own (this process, and the ps it runs)."""
+    me = os.getpid()
+    return [r for r in rows if r[0] not in tree and r[0] != me and r[4] != "ps"]
+
+
+def others_pct(root: int, rows: list, also=(), cores: int | None = None):
+    """The share of the whole Mac's CPU that every other process used together (100 = all cores busy), from ps;
+    None when ps listed nothing."""
+    if not rows:
+        return None
+    n = cores or os.cpu_count() or 1
+    return round(sum(r[3] for r in _others(rows, tool_tree(root, rows, also))) / n, 1)
+
+
+def processes(root: int, rows: list | None = None, also=(), argv=None):
+    """(resident GB of the tool's processes, [(cpu %, name)] of every other process at BUSY_CPU or above). The
+    tool's processes are root's process tree and the tree of each pid in also: a server the tool starts detached
+    (in a new session, so launchd adopts it) is nobody's child, and also names it. A busy interpreter is named with
+    its script's file name, "Python (build.py)", so the private record says what ran; a published block keeps only
+    the count. argv (default argv_of) is for tests."""
+    rows = _ps_rows() if rows is None else rows
+    tree = tool_tree(root, rows, also)
     rss = sum(r[2] for r in rows if r[0] in tree) * 1024 / 2**30
-    busy = sorted(((r[3], r[4]) for r in rows if r[0] not in tree and r[3] >= BUSY_CPU and r[4] != "ps"), reverse=True)
-    return round(rss, 2), busy[:5]
+    busy = sorted(((r[3], r[4], r[0]) for r in _others(rows, tree) if r[3] >= BUSY_CPU), reverse=True)[:5]
+    out = []
+    for cpu, name, pid in busy:
+        script = script_name((argv or argv_of)(pid)) if INTERPRETERS.fullmatch(name) else None
+        out.append((cpu, f"{name} ({script})" if script else name))
+    return round(rss, 2), out
 
 
 def parse_sensors(text: str) -> dict:
@@ -540,11 +642,13 @@ class Recorder:
         rows = _ps_rows()
         extra, counted = self._also(rows) if self.also else ((), None)
         rss, busy = processes(self.root, rows, extra)
+        others = others_pct(self.root, rows, extra)
         mem = memory()
         out = {"t": self.clock(), "cpu_pct": self._cpu.pct(), "gpu_pct": gpu_pct(), "load1": os.getloadavg()[0],
                "load5": os.getloadavg()[1], "pressure": thermal_pressure(), "tool_rss_gb": rss,
                "free_gb": mem["free_gb"], "swap_used_gb": mem["swap_used_gb"], "mem_pressure": mem["pressure"],
-               "others_max_cpu": busy[0][0] if busy else 0.0, "busy": [f"{n} {c:.0f}%" for c, n in busy],
+               "others_max_cpu": busy[0][0] if busy else 0.0, "others_pct": others,
+               "busy": [f"{n} {c:.0f}%" for c, n in busy],
                "background": background(rows), "processes_read": bool(rows), "power": power_source()}
         if self.also:
             out["extra_roots"] = counted
@@ -631,8 +735,11 @@ class Recorder:
     def _cool(os_s, sen) -> list[str]:
         """What keeps these readings from counting as cool and idle (empty when they do)."""
         why = []
-        if any((s.get("cpu_pct") or 0) > GATE["cpu_pct"] for s in os_s[1:]):
-            why.append("CPU above %g %%" % GATE["cpu_pct"])
+        cpu = [s.get("cpu_pct") or 0 for s in os_s[1:]]
+        over = sum(1 for c in cpu if c > GATE["cpu_pct"])
+        if over > (1 - GATE["cpu_quiet_share"]) * len(cpu):
+            why.append("CPU above %g %% in %d of %d samples (at most %g %% may be)"
+                       % (GATE["cpu_pct"], over, len(cpu), round(100 * (1 - GATE["cpu_quiet_share"]))))
         if any(max(s.get("load1") or 0, s.get("load5") or 0) >= load_limit() for s in os_s):
             why.append("load at or above %g" % load_limit())
         if any((s.get("pressure") or 0) > GATE["pressure"] for s in os_s):
@@ -692,7 +799,7 @@ class Recorder:
     # results
     def write_series(self, path: str):
         cols = ["t", "kind", "cpu_pct", "gpu_pct", "load1", "pressure", "tool_rss_gb", "free_gb", "swap_used_gb",
-                "mem_pressure", "others_max_cpu", *SENSOR_FIELDS]
+                "mem_pressure", "others_max_cpu", "others_pct", *SENSOR_FIELDS]
         rows = [dict(s, kind="os") for s in self.samples] + [dict(s, kind="sensors") for s in self.sensor_samples]
         with open(path, "w", newline="") as f:
             w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
@@ -728,7 +835,9 @@ class Recorder:
         busy = [b for s in os_s for b in s.get("busy", [])]
         names = sorted({b.rsplit(" ", 1)[0] for b in busy})
         out["others"] = {"max_cpu_pct": max((s.get("others_max_cpu") or 0 for s in os_s), default=0.0),
-                         "busy_share": round(sum(1 for s in os_s if s.get("busy")) / len(os_s), 2) if os_s else None,
+                         "total_pct": stats(s.get("others_pct") for s in os_s),
+                         "busy_share": round(sum(1 for s in os_s if _busy(s)) / len(os_s), 2) if os_s else None,
+                         "rule": others_rule(),
                          "busy": names,
                          # samples in which ps listed nothing: there no other process could be seen
                          "unread_samples": sum(1 for s in os_s if s.get("processes_read") is False)}
@@ -780,8 +889,11 @@ class Recorder:
             not_clean.append("the process list couldn't be read in %d of %d samples, so other processes and Apple's "
                              "background jobs weren't checked (/bin/ps can't run, as in a sandbox)"
                              % (run["others"]["unread_samples"], run["samples"]))
-        if (run["others"]["busy_share"] or 0) > 0.1:
-            not_clean.append("other processes busy in %d %% of samples" % round(100 * run["others"]["busy_share"]))
+        if (run["others"]["busy_share"] or 0) > BUSY_SHARE:
+            n = os.cpu_count() or 1
+            not_clean.append("other processes busy in %d %% of samples (together above %g %% of the Mac's CPU, "
+                             "%.2f of %d cores)" % (round(100 * run["others"]["busy_share"]), OTHERS_PCT,
+                                                     OTHERS_PCT * n / 100, n))
         for fam, v in run["background"].items():
             if v["avg_pct"] >= BACKGROUND_CPU:
                 not_clean.append("%s ran during the run (%s, %g %% of a core on average)" % (fam, v["top"], v["avg_pct"]))

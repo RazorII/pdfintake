@@ -554,6 +554,85 @@
         }
       },
       "variant": "thorough"
+    },
+    {
+      "version": "0.5.8",
+      "date": "2026-12-18",
+      "mac": {
+        "id": "mac17-8",
+        "description": "MacBook Pro, Apple M5 Pro, 64 GB"
+      },
+      "dataset": {
+        "id": "public-v1",
+        "revision": "7df6bfc9dfb5b2ae"
+      },
+      "run": "docs/benchmarks/run-0.5.8-standard-2026-12-18.json",
+      "metrics": {
+        "char_acc": {
+          "label": "Character accuracy",
+          "value": 95.91,
+          "unit": "%",
+          "better": "higher"
+        },
+        "digit_acc": {
+          "label": "Digit accuracy",
+          "value": 97.36,
+          "unit": "%",
+          "better": "higher"
+        },
+        "sec_per_page": {
+          "label": "Seconds per page",
+          "value": 8.63,
+          "unit": "s",
+          "better": "lower"
+        },
+        "kb_per_page": {
+          "label": "Output size per page",
+          "value": 1018.6,
+          "unit": "KB",
+          "better": "lower"
+        }
+      }
+    },
+    {
+      "version": "0.5.8",
+      "date": "2026-12-18",
+      "mac": {
+        "id": "mac17-8",
+        "description": "MacBook Pro, Apple M5 Pro, 64 GB"
+      },
+      "dataset": {
+        "id": "public-v1",
+        "revision": "7df6bfc9dfb5b2ae"
+      },
+      "run": "docs/benchmarks/run-0.5.8-thorough-2026-12-18.json",
+      "metrics": {
+        "char_acc": {
+          "label": "Character accuracy",
+          "value": 95.83,
+          "unit": "%",
+          "better": "higher"
+        },
+        "digit_acc": {
+          "label": "Digit accuracy",
+          "value": 96.21,
+          "unit": "%",
+          "better": "higher"
+        },
+        "sec_per_page": {
+          "label": "Seconds per page",
+          "value": 21.19,
+          "unit": "s",
+          "better": "lower"
+        },
+        "kb_per_page": {
+          "label": "Output size per page",
+          "value": 1018.7,
+          "unit": "KB",
+          "better": "lower"
+        }
+      },
+      "variant": "thorough"
     }
   ]
 }

@@ -78,7 +78,7 @@ import sys
 import threading
 import time
 
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 SCHEMA = 1
 GATE = {"die_max_c": 45.0, "fan_max_rpm": 1500.0, "pressure": 0, "cpu_pct": 8.0, "window_s": 180}
 
@@ -94,18 +94,24 @@ def load_limit(cores: int | None = None) -> float:
 # Spotlight rebuilding its index, Photos analysing the library, Apple Intelligence compiling and running its on-device
 # models. Photos and the model work also use the GPU and the Neural Engine, which the CPU share undercounts, and on a
 # Mac with many cores one busy daemon is a few percent of the whole, so a total-CPU bar lets them through: the gate
-# names them on their own.
+# names them on their own. The list holds every program launchd starts for a background task Apple marks
+# ResourceIntensive (/System/Library/LaunchDaemons and LaunchAgents, read on macOS 27.3). Many of those tasks wait for
+# mains power and for nobody to have used the Mac for a while, which is what an unattended run looks like, so one can
+# start after the gate has passed; the run then isn't clean, and the block names the job.
 BACKGROUND = {
     "Spotlight indexing": ("mds", "mds_stores", "mdworker", "mdworker_shared", "mdbulkimport", "corespotlightd",
                            "hybridsearchd", "spotlightknowledged", "spotlightknowledged.updater"),
     "Photos analysis": ("mediaanalysisd", "photoanalysisd", "visualintelligenced", "photolibraryd"),
-    "Apple Intelligence model work": ("ANECompilerService", "TGOnDeviceInferenceProviderService"),
+    "Apple Intelligence model work": ("ANECompilerService", "TGOnDeviceInferenceProviderService", "knowledgeconstructiond",
+                                      "intelligencetasksd"),
+    "App suggestions learning": ("duetexpertd",),
+    "Apple analytics reporting": ("signpost_reporter",),
 }
 _FAMILY = {name: fam for fam, names in BACKGROUND.items() for name in names}
 BACKGROUND_CPU = 10.0  # a family at or above this share of one core, on average over the window, counts as running
 
 _GATE_REST = ("thermal pressure nominal, CPU <= 8 %, 1- and 5-minute load under the CPU core count / 4.5 (never under "
-              f"2.5; {load_limit():g} here), no Spotlight indexing, Photos analysis or Apple Intelligence model work "
+              f"2.5; {load_limit():g} here), no {', '.join(list(BACKGROUND)[:-1])} or {list(BACKGROUND)[-1]} "
               f"(each under {BACKGROUND_CPU:g} % of a core), for the whole window")
 GATE_TEXT = "die <= 45 °C, fans idle (<= 1500 rpm), " + _GATE_REST
 

@@ -15,7 +15,7 @@ it can and says what it couldn't.
     bench_conditions.py gate [--wait S] [--window S] [--sensors CMD]
                                                        exit 0 once the Mac has been cool and idle for the window
     bench_conditions.py wrap --out FILE [--series CSV] [--gate S] [--idle S] [--interval S] [--sensors CMD]
-                             [--sensors-label TEXT] [--ambient CMD] [--work NAME=AMOUNT]... -- COMMAND...
+                             [--sensors-label TEXT] [--work NAME=AMOUNT]... -- COMMAND...
                                                        run COMMAND and write the conditions block to FILE
     bench_conditions.py check [--public] FILE          check a conditions block, or a run file that holds one;
                                                        --public also refuses what a published block leaves out
@@ -26,7 +26,7 @@ it can and says what it couldn't.
 
 In Python:
 
-    rec = Recorder(interval=2, sensors=CMD, sensors_label=TEXT, ambient=CMD)
+    rec = Recorder(interval=2, sensors=CMD, sensors_label=TEXT)
                                              # also=FUNC: pids of the tool's own processes that aren't children of
                                              # this one (a server it starts detached), read on every sample
     rec.wait_until_cool(max_wait=5400)      # optional; its last window becomes the idle baseline
@@ -40,8 +40,7 @@ from macOS's own interfaces, without root. Die temperature, fans and system powe
 or the BENCH_CONDITIONS_SENSORS environment variable) that samples for a few seconds and prints one JSON object, or a
 CSV header and one row, with any of die_avg_c, die_max_c, ssd_max_c, fan_max_rpm and system_w. Without one those
 fields say "not recorded" and energy isn't computed. The gate checks die_max_c, or die_avg_c when the reader gives no
-maximum, and its rule says which. The ambient command prints a JSON object with room, temp_c, humidity_pct and
-optionally the reading's time; {} when it has no current reading.
+maximum, and its rule says which.
 
 A run is clean when it started cool and idle (GATE), on mains power throughout, outside Low Power Mode, above scheduling
 priority 20, with no other account logged in, the process list readable in every sample, no other process using
@@ -50,7 +49,8 @@ figures are published only from clean runs.
 
 The block keeps everything it read, for the person who ran it. A published run file holds public(block) instead: the
 date with no time of day or UTC offset, other busy processes as a count and share (Apple's background families keep
-their names), the room as a temperature with no room name, and no failure messages, which can carry local paths.
+their names), no room readings (a block from 0.1.8 or before may hold one), and no failure messages, which can carry
+local paths.
 
 Exit codes: 0 fine; 1 the gate wasn't met in time, check found problems, public left something only the caller can
 fix, or macmon gave no reading; 2 the command line or input is wrong, or macmon isn't installed; wrap returns the
@@ -78,7 +78,7 @@ import sys
 import threading
 import time
 
-VERSION = "0.1.8"
+VERSION = "0.1.9"
 SCHEMA = 1
 GATE = {"die_max_c": 45.0, "fan_max_rpm": 1500.0, "pressure": 0, "cpu_pct": 8.0, "cpu_quiet_share": 0.95,
         "window_s": 180}
@@ -371,6 +371,41 @@ def script_name(args: list[str] | None) -> str | None:
     return None
 
 
+_RUSAGE: list = []      # [libproc, struct] once loaded; [None] when it can't be
+
+
+def _footprint_bytes(pid: int):
+    """A process's memory footprint as Activity Monitor and the kernel's memory limits count it (proc_pid_rusage's
+    ri_phys_footprint: memory it dirtied, compressed or wired, not the clean pages of files it mapped); None when it
+    can't be read (another user's process, or one that has ended)."""
+    if not _RUSAGE:
+        try:
+            import ctypes
+
+            class RU(ctypes.Structure):            # rusage_info_v2, up to and including ri_phys_footprint
+                _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [(n, ctypes.c_uint64) for n in (
+                    "user_time", "system_time", "pkg_idle_wkups", "interrupt_wkups", "pageins", "wired_size",
+                    "resident_size", "phys_footprint", "proc_start_abstime", "proc_exit_abstime", "child_user_time",
+                    "child_system_time", "child_pkg_idle_wkups", "child_interrupt_wkups", "child_pageins",
+                    "child_elapsed_abstime", "diskio_bytesread", "diskio_byteswritten")]
+            _RUSAGE.extend([ctypes.CDLL("/usr/lib/libproc.dylib"), RU, ctypes])
+        except (OSError, AttributeError):
+            _RUSAGE.append(None)
+    if _RUSAGE[0] is None:
+        return None
+    lib, RU, ctypes = _RUSAGE
+    ru = RU()
+    if lib.proc_pid_rusage(pid, 2, ctypes.byref(ru)) != 0:          # RUSAGE_INFO_V2
+        return None
+    return ru.phys_footprint
+
+
+def footprint_gb(pids, read=None):
+    """The memory footprint of these processes together, in GiB; None when none of them could be read."""
+    got = [b for b in ((read or _footprint_bytes)(p) for p in pids) if b is not None]
+    return round(sum(got) / 2**30, 2) if got else None
+
+
 def tool_tree(root: int, rows: list, also=()) -> set:
     """The pids of root's process tree and of each tree rooted at a pid in also."""
     kids: dict[int, list[int]] = {}
@@ -590,6 +625,15 @@ def stats(xs, digits: int = 1):
     return {"avg": round(sum(xs) / len(xs), digits), "max": round(xs[-1], digits), "p95": round(p95, digits)}
 
 
+def _sig(x: float, digits: int = 4) -> float:
+    return float(f"{x:.{digits}g}")
+
+
+def _figure(x: float) -> str:
+    """A figure for the page: three significant digits, whole numbers from 1,000 up."""
+    return f"{x:,.0f}" if abs(x) >= 1000 else f"{x:.3g}"
+
+
 def _mean(xs):
     xs = [x for x in xs if x is not None]
     return sum(xs) / len(xs) if xs else None
@@ -599,13 +643,12 @@ def _mean(xs):
 
 class Recorder:
     def __init__(self, interval: float = 2.0, sensors: str | None = None, sensors_label: str | None = None,
-                 ambient: str | None = None, root: int | None = None, series: str | None = None,
-                 sample=None, read_sensors=None, read_ambient=None, clock=time.time, also=None):
+                 root: int | None = None, series: str | None = None,
+                 sample=None, read_sensors=None, clock=time.time, also=None):
         self.interval = interval
         self.sensors = sensors if sensors is not None else os.environ.get("BENCH_CONDITIONS_SENSORS") or None
         self.sensors_label = sensors_label or (MACMON_LABEL if _builtin_macmon(self.sensors) else
                                                "the command " + repr(self.sensors) if self.sensors else NOT_RECORDED)
-        self.ambient_cmd = ambient
         self.root = root or os.getpid()
         # A function with no arguments that returns the pids of the tool's own processes outside root's tree (a
         # detached server); called on every OS sample, so a server that starts or restarts mid-run is followed.
@@ -615,17 +658,15 @@ class Recorder:
         self._cpu = _CpuTicks()
         self._sample = sample or self._sample_os
         self._read_sensors = read_sensors or (self._sensor_cmd if self.sensors else None)
-        self._read_ambient = read_ambient or (self._ambient_cmd if ambient else None)
         self.gate = None
         self.idle: list[dict] = []
         self.idle_sensors: list[dict] = []
         self.samples: list[dict] = []
         self.sensor_samples: list[dict] = []
         self.start = self.end = None
-        self.ambient = {}
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
-        self.failures = {"sensors": 0, "ambient": 0}
+        self.failures = {"sensors": 0}
         self.last_failure = {}
 
     # one reading of each kind
@@ -643,9 +684,11 @@ class Recorder:
         extra, counted = self._also(rows) if self.also else ((), None)
         rss, busy = processes(self.root, rows, extra)
         others = others_pct(self.root, rows, extra)
+        footprint = footprint_gb(tool_tree(self.root, rows, extra))
         mem = memory()
         out = {"t": self.clock(), "cpu_pct": self._cpu.pct(), "gpu_pct": gpu_pct(), "load1": os.getloadavg()[0],
                "load5": os.getloadavg()[1], "pressure": thermal_pressure(), "tool_rss_gb": rss,
+               "tool_footprint_gb": footprint,
                "free_gb": mem["free_gb"], "swap_used_gb": mem["swap_used_gb"], "mem_pressure": mem["pressure"],
                "others_max_cpu": busy[0][0] if busy else 0.0, "others_pct": others,
                "busy": [f"{n} {c:.0f}%" for c, n in busy],
@@ -664,30 +707,15 @@ class Recorder:
         got = parse_sensors(out)
         return got or self._fail("sensors", err or f"{self.sensors!r} printed none of {', '.join(SENSOR_FIELDS)}")
 
-    def _ambient_cmd(self) -> dict:
-        out, err = _run(self.ambient_cmd)
-        try:
-            v = json.loads(out or "{}")
-        except ValueError:
-            v = None
-        if err or not isinstance(v, dict):
-            return self._fail("ambient", err or f"{self.ambient_cmd!r} printed no JSON object")
-        return {k: v[k] for k in ("room", "temp_c", "humidity_pct", "time") if k in v}
-
     def probe(self) -> list[str]:
-        """Read each reader command once; why each one gave nothing (an empty list when both work). An ambient
-        command that prints {} has no current reading, which isn't a fault."""
+        """Read the process list and the sensor reader once; why each one gave nothing (an empty list when both
+        work)."""
         why = []
         if self._sample == self._sample_os and not _ps_rows():
             why.append("processes: " + PS_UNREADABLE)
         if self.sensors and not self._sensor_cmd():
             why.append("sensors: " + self.last_failure["sensors"])
-        if self.ambient_cmd:
-            before = self.failures["ambient"]
-            self._ambient_cmd()
-            if self.failures["ambient"] > before:
-                why.append("ambient: " + self.last_failure["ambient"])
-        self.failures = {"sensors": 0, "ambient": 0}
+        self.failures = {"sensors": 0}
         self.last_failure = {}
         return why
 
@@ -773,7 +801,6 @@ class Recorder:
         self.idle, self.idle_sensors = self._collect(seconds)
 
     def __enter__(self):
-        self.ambient["start"] = self._read_ambient() if self._read_ambient else None
         self.start = self.clock()
         self._cpu.pct()
         self._stop.clear()
@@ -791,14 +818,14 @@ class Recorder:
         self._stop.set()
         for th in self._threads:
             th.join(timeout=90)
-        self.ambient["end"] = self._read_ambient() if self._read_ambient else None
         if self.series:
             self.write_series(self.series)
         return False
 
     # results
     def write_series(self, path: str):
-        cols = ["t", "kind", "cpu_pct", "gpu_pct", "load1", "pressure", "tool_rss_gb", "free_gb", "swap_used_gb",
+        cols = ["t", "kind", "cpu_pct", "gpu_pct", "load1", "pressure", "tool_rss_gb", "tool_footprint_gb", "free_gb",
+                "swap_used_gb",
                 "mem_pressure", "others_max_cpu", "others_pct", *SENSOR_FIELDS]
         rows = [dict(s, kind="os") for s in self.samples] + [dict(s, kind="sensors") for s in self.sensor_samples]
         with open(path, "w", newline="") as f:
@@ -821,7 +848,9 @@ class Recorder:
                                    "seconds_above_nominal": round(sum(1 for p in ps if p > 0) * self.interval)}
         swaps = [s.get("swap_used_gb") for s in os_s if s.get("swap_used_gb") is not None]
         mp = [s.get("mem_pressure") for s in os_s if s.get("mem_pressure") is not None]
+        fps = [s["tool_footprint_gb"] for s in os_s if s.get("tool_footprint_gb") is not None]
         out["memory"] = {"tool_peak_rss_gb": max((s.get("tool_rss_gb") or 0 for s in os_s), default=None),
+                         "tool_peak_footprint_gb": max(fps) if fps else None,
                          "free_min_gb": min((s["free_gb"] for s in os_s if s.get("free_gb") is not None), default=None),
                          "swap_used_gb": swaps[-1] if swaps else None,
                          "swap_growth_gb": round(max(swaps) - swaps[0], 2) if swaps else None,
@@ -858,13 +887,15 @@ class Recorder:
         w = _mean(s.get("system_w") for s in self.sensor_samples)
         w0 = _mean(s.get("system_w") for s in self.idle_sensors)
         if w is not None:
-            e = {"total_wh": round(w * dur / 3600, 3),
-                 "over_idle_wh": round((w - w0) * dur / 3600, 3) if w0 is not None else None, "per": {}}
+            total = w * dur / 3600
+            over = (w - w0) * dur / 3600 if w0 is not None else None
+            e = {"total_wh": round(total, 3), "over_idle_wh": round(over, 3) if over is not None else None, "per": {}}
             for name, amount in (work or {}).items():
                 if amount:
-                    e["per"][name] = {"total_wh": round(e["total_wh"] / amount, 3),
-                                      "over_idle_wh": round(e["over_idle_wh"] / amount, 3)
-                                      if e["over_idle_wh"] is not None else None}
+                    # four significant digits, not three decimals: a document's share of a run is a fraction of a
+                    # milliwatt-hour, which three decimals turned into 0 (0.1.8 and before)
+                    e["per"][name] = {"total_wh": _sig(total / amount),
+                                      "over_idle_wh": _sig(over / amount) if over is not None else None}
             run["energy"] = e
         else:
             run["energy"] = NOT_RECORDED
@@ -902,13 +933,10 @@ class Recorder:
                  "start": {"time": dt.datetime.fromtimestamp(self.start).astimezone().isoformat(timespec="seconds"),
                            "gate": self.gate},
                  "idle_before": idle, "run": run,
-                 "ambient": self.ambient if any(self.ambient.values()) else NOT_RECORDED,
                  "sensors": {"source": self.sensors_label, "failed_reads": self.failures["sensors"],
                              **({"last_failure": self.last_failure["sensors"]} if "sensors" in self.last_failure else {})},
                  "work": work or {}, "clean": not not_clean,
                  "not_clean": not_clean}
-        if "ambient" in self.last_failure:
-            block["ambient_failure"] = self.last_failure["ambient"]
         if extra:
             block["extra"] = extra
         return block
@@ -929,11 +957,34 @@ def _unwrap(block):
     return block["conditions"] if isinstance(block, dict) and "conditions" in block and "schema" not in block else block
 
 
+def _older_than(version, than: tuple) -> bool:
+    try:
+        return tuple(int(x) for x in str(version).split(".")[:3]) < than
+    except ValueError:
+        return True
+
+
+def _per_from_total(block: dict):
+    """A block recorded before 0.1.9 rounded its energy per unit of work to three decimals, which turned a small unit's
+    share into 0.0; work it out again from the run's own total and the block's work amounts."""
+    energy = (block.get("run") or {}).get("energy") if isinstance(block.get("run"), dict) else None
+    if not isinstance(energy, dict) or not _older_than(block.get("recorder_version"), (0, 1, 9)):
+        return
+    total, over = energy.get("total_wh"), energy.get("over_idle_wh")
+    for name, amount in (block.get("work") or {}).items():
+        if isinstance(amount, (int, float)) and amount and isinstance(total, (int, float)):
+            energy.setdefault("per", {})[name] = {
+                "total_wh": _sig(total / amount),
+                "over_idle_wh": _sig(over / amount) if isinstance(over, (int, float)) else None}
+
+
 def public(block: dict) -> dict:
     """The block as a published run file shows it: the start date with no time of day or UTC offset; other busy
     processes as a count (busy_count, beside busy_share), while Apple's background families keep their names under
-    background; the room as a temperature only, with no room name, reading time or humidity; and no failure
-    messages, which can carry local paths. Marked "published": "reduced". Idempotent; the input is left unchanged."""
+    background; no room readings (0.1.9 stopped reading the room; a block from 0.1.8 or before may hold "ambient",
+    which is dropped); and no failure messages, which can carry local paths. For a block from before 0.1.9 it also works
+    out the energy per unit of work again from the run's total (those versions rounded it to three decimals). Marked "published": "reduced". Idempotent; the
+    input is left unchanged."""
     out = json.loads(json.dumps(block))
     start = out.get("start")
     if isinstance(start, dict) and "time" in start:
@@ -942,14 +993,9 @@ def public(block: dict) -> dict:
         others = out[part].get("others") if isinstance(out.get(part), dict) else None
         if isinstance(others, dict) and isinstance(others.get("busy"), list):
             others["busy_count"] = len(others.pop("busy"))
-    amb = out.get("ambient")
-    if isinstance(amb, dict):
-        for k in ("start", "end"):
-            if isinstance(amb.get(k), dict):
-                amb[k] = {"temp_c": amb[k]["temp_c"]} if amb[k].get("temp_c") is not None else {}
-        if not any(amb.get(k) for k in ("start", "end")):
-            out["ambient"] = NOT_RECORDED
+    out.pop("ambient", None)
     out.pop("ambient_failure", None)
+    _per_from_total(out)
     if isinstance(out.get("sensors"), dict):
         out["sensors"].pop("last_failure", None)
     out["published"] = PUBLISHED
@@ -985,12 +1031,8 @@ def private_fields(block) -> list[str]:
         others = block[part].get("others") if isinstance(block.get(part), dict) else None
         if isinstance(others, dict) and "busy" in others:
             found.append(f"{part}.others.busy: process names (a published block holds busy_count)")
-    amb = block.get("ambient")
-    if isinstance(amb, dict):
-        for k in ("start", "end"):
-            more = sorted(set(amb[k]) - {"temp_c"}) if isinstance(amb.get(k), dict) else []
-            if more:
-                found.append(f"ambient.{k}: {', '.join(more)} (a published block holds the temperature only)")
+    if "ambient" in block:
+        found.append("ambient: the room's readings, from a block recorded before 0.1.9 (a published block holds none)")
     if "ambient_failure" in block:
         found.append("ambient_failure: a failure message, which can carry local paths")
     if isinstance(block.get("sensors"), dict) and "last_failure" in block["sensors"]:
@@ -1039,7 +1081,7 @@ def table(block: dict, tool: str, per: tuple | None = None) -> str:
     """The *Test conditions* table a benchmarks page shows under a run, in Markdown. ``tool`` names whose peak
     memory it is; ``per`` = (work name, factor, words) adds the energy per unit of work, ``("pages", 100, "100
     pages")`` giving "12.3 Wh per 100 pages". Every tool's page uses this one table, so the same conditions read the
-    same everywhere. It never shows the room's name, so a private block reads the same as its public() form."""
+    same everywhere. A private block and its public() form give the same table."""
     if "conditions" in block and "schema" not in block:
         block = block["conditions"]
     m, su, run = block.get("machine") or {}, block.get("setup") or {}, block.get("run") or {}
@@ -1063,31 +1105,44 @@ def table(block: dict, tool: str, per: tuple | None = None) -> str:
                                                         if gate.get("waited_s") else "")
     else:
         start = "not checked"
-    amb, room = block.get("ambient"), NOT_RECORDED
-    if isinstance(amb, dict) and isinstance(amb.get("start"), dict) and amb["start"].get("temp_c") is not None:
-        s0, s1 = amb["start"], amb.get("end") if isinstance(amb.get("end"), dict) else {}
-        room = f"{s0['temp_c']:g} °C at the start" + (f", {s1['temp_c']:g} °C at the end"
-                                                      if s1.get("temp_c") is not None else "")
     chip = _stat(run.get("die_max_c"), "°C")
     if chip == NOT_RECORDED and _stat(run.get("die_avg_c"), "°C") != NOT_RECORDED:
         chip = _stat(run.get("die_avg_c"), "°C") + " (the sensors' average: the reader gives no hottest-sensor reading)"
+    clean = not block.get("not_clean")
+    withheld = "not published: the run wasn't clean"
     power = _stat(run.get("system_w"), "W")
     energy = run.get("energy")
-    if per and isinstance(energy, dict):
+    if per and isinstance(energy, dict) and clean:
         name, factor, words = per
+        amount = (block.get("work") or {}).get(name)
         unit = (energy.get("per") or {}).get(name)
-        if isinstance(unit, dict) and unit.get("total_wh") is not None:
-            power += f"; {factor * unit['total_wh']:.1f} Wh per {words}"
-    mem = (run.get("memory") or {}).get("tool_peak_rss_gb") if isinstance(run.get("memory"), dict) else None
+        if isinstance(energy.get("total_wh"), (int, float)) and isinstance(amount, (int, float)) and amount:
+            wh = energy["total_wh"] / amount       # from the run's total, so a block from before 0.1.9 reads right too
+        elif isinstance(unit, dict) and isinstance(unit.get("total_wh"), (int, float)):
+            wh = unit["total_wh"]
+        else:
+            wh = None
+        if wh is not None:
+            power += f"; {_figure(factor * wh)} Wh per {words}"
+    memory = run.get("memory") if isinstance(run.get("memory"), dict) else {}
+    fp, rss = memory.get("tool_peak_footprint_gb"), memory.get("tool_peak_rss_gb")
+    if not clean and (isinstance(fp, (int, float)) or isinstance(rss, (int, float))):
+        mem = withheld
+    elif isinstance(fp, (int, float)):
+        mem = f"{fp:g} GiB (memory footprint, as Activity Monitor counts it)"
+    elif isinstance(rss, (int, float)):
+        mem = f"{rss:g} GiB resident (RSS, which also counts the files it mapped)"
+    else:
+        mem = NOT_RECORDED
     rows = ["| Condition | |", "|---|---|", f"| The Mac | {mac or NOT_RECORDED} |", f"| Setup | {setup_} |",
-            f"| Started cool and idle | {start} |", f"| The room | {room} |",
+            f"| Started cool and idle | {start} |",
             f"| Chip temperature | {chip} |",
             f"| Fans | {_stat(run.get('fan_rpm'), 'rpm')} |", f"| System power | {power} |",
-            f"| {tool}{chr(39) if tool.endswith('s') else chr(39) + 's'} peak memory | "
-            f"{f'{mem:g} GB' if isinstance(mem, (int, float)) else NOT_RECORDED} |",
+            f"| {tool}{chr(39) if tool.endswith('s') else chr(39) + 's'} peak memory | {mem} |",
             f"| Sensors | {(block.get('sensors') or {}).get('source') or NOT_RECORDED} |"]
     if block.get("not_clean"):
-        rows.append("| Not clean, so its timings aren't published | " + "; ".join(block["not_clean"]) + " |")
+        rows.append("| Not clean, so its timings, energy and memory aren't published | "
+                    + "; ".join(block["not_clean"]) + " |")
     return "\n".join(rows)
 
 
@@ -1109,7 +1164,6 @@ def main(argv=None) -> int:
     w.add_argument("--interval", type=float, default=2.0)
     w.add_argument("--sensors")
     w.add_argument("--sensors-label")
-    w.add_argument("--ambient")
     w.add_argument("--work", action="append", default=[], metavar="NAME=AMOUNT")
     w.add_argument("command", nargs=argparse.REMAINDER)
     c = sub.add_parser("check")
@@ -1213,7 +1267,7 @@ def main(argv=None) -> int:
         if _num(amount) is None or not name:
             ap.error(f"--work {item!r}: NAME=AMOUNT")
         work[name] = float(amount)
-    rec = Recorder(interval=a.interval, sensors=a.sensors, sensors_label=a.sensors_label, ambient=a.ambient,
+    rec = Recorder(interval=a.interval, sensors=a.sensors, sensors_label=a.sensors_label,
                    series=a.series)
     problems = rec.probe()
     if problems:

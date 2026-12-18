@@ -699,7 +699,7 @@ def _conditions(clean: bool = True) -> dict[str, Any]:
                     "system_w": {"avg": 30.1, "max": 41.0, "p95": 40.0},
                     "energy": {"total_wh": 3.0, "over_idle_wh": 2.0, "per": {"pages": {"total_wh": 0.25, "over_idle_wh": 0.2}}},
                     "memory": {"tool_peak_rss_gb": 1.8}},
-            "ambient": {"start": {"room": "Made-up room", "temp_c": 25.5}, "end": {"temp_c": 26.0}},
+            "ambient": {"start": {"room": "Made-up room", "temp_c": 25.5}, "end": {"temp_c": 26.0}},   # a block from before 0.1.9
             "sensors": {"source": "made-up sensors"}, "clean": clean,
             "not_clean": [] if clean else ["didn't start cool and idle"]}
 
@@ -724,7 +724,7 @@ def test_a_run_without_a_recorder_has_no_conditions(tmp_path: Path, no_network):
 def test_no_conditions_means_no_recorder_and_the_vendored_recorder_loads(tmp_path: Path):
     args = argparse.Namespace(no_conditions=True)
     assert br.recorder_for(args) is None
-    args = argparse.Namespace(no_conditions=False, sensors=None, sensors_label=None, ambient=None, series=None)
+    args = argparse.Namespace(no_conditions=False, sensors=None, sensors_label=None, series=None)
     rec = br.recorder_for(args)
     assert type(rec).__name__ == "Recorder" and rec.sensors_label == "not recorded"
 
@@ -750,13 +750,20 @@ def test_the_table_states_the_conditions_under_a_run(tmp_path: Path):
     assert "Test conditions:" in table and "scheduling priority 31" in table
     assert "| The Mac | Made-up Mac, Made-up chip, 6 CPU cores (4 Fast, 2 Slow), 8 GPU cores, 16 GB, macOS 99.0 (00A0) |" in table
     assert "| Started cool and idle | no, after waiting 200 s |" in table
-    assert "| The room | 25.5 °C at the start, 26 °C at the end |" in table and "Made-up room" not in table
+    assert "room" not in table.lower() and "25.5" not in table                 # the room is never published
     assert "| Chip temperature | 61.5 °C on average, 70.2 at most |" in table and "| Fans | not recorded |" in table
-    assert "25.0 Wh per 100 pages" in table and "| pdfintake's peak memory | 1.8 GB |" in table
-    assert "| Not clean, so its timings aren't published | didn't start cool and idle |" in table
+    assert "Wh per 100 pages" not in table and "| pdfintake's peak memory | not published: the run wasn't clean |" in table
+    assert "| Not clean, so its timings, energy and memory aren't published | didn't start cool and idle |" in table
+    run["conditions"] = _conditions(True)
+    path.write_text(json.dumps(run), encoding="utf-8")
+    entry = br.history_entry(run, "docs/benchmarks/run-9.8.7.json", "test-mac", "Made-up Mac")
+    table = br.packs_table({"entries": [entry]}, tmp_path)
+    assert "| System power | 30.1 W on average, 41 at most; 25 Wh per 100 pages |" in table
+    assert "| pdfintake's peak memory | 1.8 GiB resident (RSS, which also counts the files it mapped) |" in table
+    assert "room" not in table.lower() and "Not clean" not in table
 
 
-def test_a_published_block_shows_the_date_counts_and_temperatures_only():
+def test_a_published_block_shows_the_date_and_counts_and_never_the_room():
     c = _conditions(True)
     c["start"]["time"] = "2031-02-03T04:05:06+09:30"
     c["run"]["others"] = {"max_cpu_pct": 40.0, "busy_share": 0.05, "busy": ["Made-up App", "Other Made-up App"]}
@@ -772,7 +779,7 @@ def test_a_published_block_shows_the_date_counts_and_temperatures_only():
     assert pub["run"]["others"] == {"max_cpu_pct": 40.0, "busy_share": 0.05, "busy_count": 2}
     assert pub["idle_before"]["others"]["busy_count"] == 1 and "Made-up App" not in text
     assert pub["run"]["background"]["Photos analysis"]["top"] == "mediaanalysisd"
-    assert pub["ambient"] == {"start": {"temp_c": 25.5}, "end": {"temp_c": 26.0}} and "Made-up room" not in text
+    assert "ambient" not in pub and "ambient_failure" not in pub and "Made-up room" not in text and "25.5" not in text
     assert "made-up-dir" not in text and pub["published"] == "reduced"
     assert br.public_conditions(pub) == pub
     assert "start" in c and c["start"]["time"]                      # the private block is left as it was

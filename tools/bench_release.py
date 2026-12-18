@@ -4,7 +4,7 @@
     python tools/bench_release.py run --version X.Y.Z --inputs DIR --scratch DIR [--pack ID ...]
                                       [--variant standard|thorough] [--deps release-day|today]
                                       [--thorough-from CACHE] [--out FILE] [--date YYYY-MM-DD]
-                                      [--sensors CMD] [--sensors-label TEXT] [--ambient CMD] [--gate S]
+                                      [--sensors CMD] [--sensors-label TEXT] [--gate S]
                                       [--series CSV] [--no-conditions]
     python tools/bench_release.py record --run FILE --mac-id ID [--mac-description TEXT] [--history FILE]
     python tools/bench_release.py no-run --version X.Y.Z --date YYYY-MM-DD --reason TEXT [--history FILE]
@@ -42,13 +42,13 @@ outside the repo. Every version is then read from the same bytes: ``run`` checks
 6. The run records the conditions it ran under (``scripts/bench_conditions.py``, vendored byte for
    byte): after the install it waits until the Mac is cool and idle (``--gate`` seconds at most), then
    samples the machine every 2 s while the pages are read and writes a ``conditions`` block into the
-   run file: the Mac, its power and energy settings, whether it started cool and idle, the room
-   (``--ambient``), temperatures, fans and power from ``--sensors`` (a command; "not recorded" without
-   one), energy per page, the tool's peak memory, and every reason the run isn't clean. The seconds of
-   a run that isn't clean stay in the run file but out of ``history.json`` and the tables.
+   run file: the Mac, its power and energy settings, whether it started cool and idle, temperatures,
+   fans and power from ``--sensors`` (a command; "not recorded" without one), energy per page, the
+   tool's peak memory, and every reason the run isn't clean. The seconds of a run that isn't clean stay
+   in the run file but out of ``history.json`` and the tables.
    A run file under ``docs/benchmarks`` is published, so it keeps a reduced block (``public_conditions``):
-   the start date with no time of day, other busy processes as a count, the room as a temperature only,
-   and no failure messages. ``run`` writes it reduced there, and ``record`` reduces one that isn't.
+   the start date with no time of day, other busy processes as a count, no failure messages and no room
+   temperature. ``run`` writes it reduced there, and ``record`` reduces one that isn't.
 
 Per pack, the figures are pooled over its pages (errors over characters; mean seconds and KB). The
 release's figures, the ones ``history.json`` gets, are the plain mean of the per-pack figures, so
@@ -891,7 +891,7 @@ def recorder_for(args: argparse.Namespace) -> Any:
     if getattr(args, "no_conditions", False):
         return None
     return _bench_conditions().Recorder(interval=2, sensors=args.sensors, sensors_label=args.sensors_label,
-                                        ambient=args.ambient, series=args.series)
+                                        series=args.series)
 
 
 def clean(run: Mapping[str, Any]) -> bool:
@@ -902,7 +902,7 @@ def clean(run: Mapping[str, Any]) -> bool:
 
 def public_conditions(c: Mapping[str, Any]) -> dict[str, Any]:
     """The conditions block as a published run file shows it: ``bench_conditions.public`` (the start date only,
-    other busy processes as a count, the room as a temperature only, no failure messages). Idempotent."""
+    other busy processes as a count, no failure messages). Idempotent."""
     return _bench_conditions().public(dict(c))
 
 
@@ -1117,7 +1117,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--sensors", help="a command printing the Mac's temperatures, fans and power "
                                      "(bench_conditions.py's reader format); without it they're not recorded")
     p.add_argument("--sensors-label", help="where the sensor readings come from, in words, for the run file")
-    p.add_argument("--ambient", help="a command printing the room's temperature and humidity")
     p.add_argument("--gate", type=float, default=5400, metavar="S",
                    help="wait at most this long for a cool, idle Mac before reading (default 5400)")
     p.add_argument("--series", metavar="CSV", help="also write every sample to this file")

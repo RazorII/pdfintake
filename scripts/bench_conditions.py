@@ -43,7 +43,7 @@ fields say "not recorded" and energy isn't computed. The gate checks die_max_c, 
 maximum, and its rule says which. The ambient command prints a JSON object with room, temp_c, humidity_pct and
 optionally the reading's time; {} when it has no current reading.
 
-A run is clean when it started cool and idle (GATE), on mains power, outside Low Power Mode, above scheduling
+A run is clean when it started cool and idle (GATE), on mains power throughout, outside Low Power Mode, above scheduling
 priority 20, with no other account logged in, the process list readable in every sample, no other process using
 real CPU for long and none of Apple's heavy background jobs (BACKGROUND) running. Timed, energy and memory
 figures are published only from clean runs.
@@ -78,7 +78,7 @@ import sys
 import threading
 import time
 
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 SCHEMA = 1
 GATE = {"die_max_c": 45.0, "fan_max_rpm": 1500.0, "pressure": 0, "cpu_pct": 8.0, "window_s": 180}
 
@@ -428,6 +428,13 @@ def priority(pid: int | None = None) -> int | None:
     return int(p) if p.isdigit() else None
 
 
+def power_source() -> str | None:
+    """"AC" or "battery", as ``pmset -g batt`` says the Mac is drawing power right now; None when it can't tell.
+    Read in every sample, so a charger pulled for a few minutes during a run shows, not only at the end."""
+    first = _out(["/usr/bin/pmset", "-g", "batt"]).split("\n", 1)[0]
+    return "AC" if "AC Power" in first else "battery" if "Battery Power" in first else None
+
+
 def other_accounts(me: str | None = None) -> int | None:
     """How many other accounts are logged in, at the Mac or in a terminal, as ``who`` lists them. Another logged-in
     account holds memory and can run short bursts the busy-process check misses. An account that isn't logged in
@@ -532,7 +539,7 @@ class Recorder:
                "load5": os.getloadavg()[1], "pressure": thermal_pressure(), "tool_rss_gb": rss,
                "free_gb": mem["free_gb"], "swap_used_gb": mem["swap_used_gb"], "mem_pressure": mem["pressure"],
                "others_max_cpu": busy[0][0] if busy else 0.0, "busy": [f"{n} {c:.0f}%" for c, n in busy],
-               "background": background(rows), "processes_read": bool(rows)}
+               "background": background(rows), "processes_read": bool(rows), "power": power_source()}
         if self.also:
             out["extra_roots"] = counted
         return out
@@ -632,6 +639,8 @@ class Recorder:
         why += background_running(os_s)
         if any(s.get("processes_read") is False for s in os_s):
             why.append("process list unreadable")
+        if any(s.get("power") == "battery" for s in os_s):
+            why.append("on battery")
         return why
 
     def wait_until_cool(self, max_wait: float = 5400, window: float = GATE["window_s"]) -> bool:
@@ -718,6 +727,10 @@ class Recorder:
                          # samples in which ps listed nothing: there no other process could be seen
                          "unread_samples": sum(1 for s in os_s if s.get("processes_read") is False)}
         out["background"] = background_means(os_s)
+        # samples taken on battery, and those where the power source couldn't be read (older samples have no field)
+        bat = sum(1 for s in os_s if s.get("power") == "battery")
+        out["power"] = {"battery_samples": bat, "battery_s": round(bat * self.interval),
+                        "unread_samples": sum(1 for s in os_s if "power" in s and s["power"] is None)}
         return out
 
     def result(self, work: dict | None = None, extra: dict | None = None) -> dict:
@@ -746,6 +759,9 @@ class Recorder:
             not_clean.append("didn't start cool and idle" if self.gate else "no cool-and-idle check at the start")
         if su["power"] != "AC":
             not_clean.append("not on mains power")
+        if run["power"]["battery_samples"]:
+            not_clean.append("on battery during the run (%d of %d samples, about %d s)"
+                             % (run["power"]["battery_samples"], run["samples"], run["power"]["battery_s"]))
         if su["low_power_mode"] or su["energy_mode"] == "low power":
             not_clean.append("Low Power Mode")
         if su["priority"] is not None and su["priority"] <= LOW_PRIORITY:
@@ -917,7 +933,9 @@ def table(block: dict, tool: str, per: tuple | None = None) -> str:
                                      f"{m['gpu_cores']} GPU cores" if m.get("gpu_cores") else None,
                                      f"{m['memory_gb']} GB" if m.get("memory_gb") else None, m.get("os")) if x)
     setup_ = ", ".join(str(x) for x in (
-        {"AC": "on mains power", "battery": "on battery"}.get(su.get("power"), "power source not recorded"),
+        (f"on battery for about {run['power']['battery_s']} s of the run"
+         if (run.get("power") or {}).get("battery_samples")
+         else {"AC": "on mains power", "battery": "on battery"}.get(su.get("power"), "power source not recorded")),
         f"Energy Mode {su['energy_mode']}" if su.get("energy_mode") else None,
         "Low Power Mode on" if su.get("low_power_mode") else None,
         f"lid {su['lid']}" if su.get("lid") else None, f"nice {su.get('nice')}",

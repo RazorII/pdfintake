@@ -789,11 +789,25 @@ def test_record_reduces_the_run_file_it_publishes(tmp_path: Path):
     path = _run_file(tmp_path, "run-9.8.7.json", ["xa"])
     run = json.loads(path.read_text())
     run["conditions"] = _conditions(True)
-    run["conditions"]["start"]["time"] = "2031-02-03T04:05:06+09:30"
+    run["conditions"]["start"]["time"] = "2030-01-03T04:05:06+09:30"
     path.write_text(json.dumps(run), encoding="utf-8")
     history = path.parent / "history.json"
     args = argparse.Namespace(run=str(path), history=str(history), partial=True, mac_description="Made-up Mac",
                               mac_id="test-mac")
     br.cmd_record(args)
     stored = json.loads(path.read_text())["conditions"]
-    assert stored["published"] == "reduced" and stored["start"]["date"] == "2031-02-03" and "time" not in stored["start"]
+    assert stored["published"] == "reduced" and stored["start"]["date"] == "2030-01-03" and "time" not in stored["start"]
+
+
+def test_record_refuses_a_run_dated_another_day_than_it_started(tmp_path: Path):
+    path = _run_file(tmp_path, "run-9.8.7.json", ["xa"])
+    run = json.loads(path.read_text())
+    run["conditions"] = _conditions(True)
+    run["conditions"]["start"]["time"] = "2030-01-04T00:10:00+09:30"     # queued on the 3rd, ran after midnight
+    path.write_text(json.dumps(run), encoding="utf-8")
+    history = path.parent / "history.json"
+    args = argparse.Namespace(run=str(path), history=str(history), partial=True, mac_description="Made-up Mac",
+                              mac_id="test-mac")
+    with pytest.raises(br.BenchError, match="dated 2030-01-03 but its conditions say it started on 2030-01-04"):
+        br.cmd_record(args)
+    assert not history.exists()

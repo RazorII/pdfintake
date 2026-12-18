@@ -982,6 +982,10 @@ def cmd_record(args: argparse.Namespace) -> int:
         run["conditions"] = public_conditions(run["conditions"])     # the run file is published: reduce it first
         run_file.write_text(json.dumps(run, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         print(f"reduced the conditions block in {run_file} to what a published run shows")
+    started = ((run.get("conditions") or {}).get("start") or {}).get("date") if isinstance(run.get("conditions"), Mapping) else None
+    if started and "no_run" not in run and run.get("date") != started:
+        raise BenchError(f"the run file is dated {run.get('date')} but its conditions say it started on {started}; "
+                         "a run is dated the day it ran (leave --date out of run)")
     history = Path(args.history).resolve()
     root = history.parent.parent.parent
     try:

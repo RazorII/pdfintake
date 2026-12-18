@@ -69,7 +69,6 @@ import math
 import os
 import platform
 import plistlib
-import pwd
 import re
 import shlex
 import shutil
@@ -78,7 +77,7 @@ import sys
 import threading
 import time
 
-VERSION = "0.1.9"
+VERSION = "0.1.10"
 SCHEMA = 1
 GATE = {"die_max_c": 45.0, "fan_max_rpm": 1500.0, "pressure": 0, "cpu_pct": 8.0, "cpu_quiet_share": 0.95,
         "window_s": 180}
@@ -584,8 +583,12 @@ def other_accounts(me: str | None = None) -> int | None:
     doesn't count, although macOS keeps a few background processes running for every account. A count, never a
     name. Under sudo the account that ran sudo is this one. None when who can't be run."""
     if me is None:
-        me = (os.environ.get("SUDO_USER") if os.getuid() == 0 and os.environ.get("SUDO_USER")
-              else pwd.getpwuid(os.getuid()).pw_name)
+        try:
+            import pwd            # imported here: Windows has no pwd, and a tool reads and draws blocks there too
+            uid = os.getuid()
+        except (ImportError, AttributeError):
+            return None
+        me = os.environ.get("SUDO_USER") if uid == 0 and os.environ.get("SUDO_USER") else pwd.getpwuid(uid).pw_name
     out, err = _run("/usr/bin/who", timeout=20)
     if err:
         return None

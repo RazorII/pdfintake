@@ -20,9 +20,10 @@ Conventions:
 Copies (§10.2, decided 2026-11-05): in copy mode ``BuildContext.original_sha256`` is set and the
 reference is the work copy before the layer. ``renders_identical`` draws form appearances on both
 sides, so each signature stamp ``strip.flatten_signatures`` drew into its page must look exactly as
-the widget did. ``images_identical`` then counts, for a signature widget of the reference, only the
-appearance the flattening draws. Two checks run on copies only: ``not_encrypted`` and
-``derived_from_present``. ``no_signature_material`` runs on every build, with
+the widget did: in grey or, where grey differs, in colour, since pdfium turns a widget's colour
+picture into grey in another order than a page's. ``images_identical`` then counts, for a signature
+widget of the reference, only the appearance the flattening draws. Two checks run on copies only:
+``not_encrypted`` and ``derived_from_present``. ``no_signature_material`` runs on every build, with
 ``refusals.output_signature_material`` (its raw scan and its walk) as well as its own walk.
 """
 
@@ -360,6 +361,23 @@ def _render_gray(page: Any, scale: float, rotation: int, *, forms: bool = False)
         bitmap.close()
 
 
+def _render_colour(page: Any, scale: float, rotation: int) -> Any:
+    """The page in colour, form-field widgets drawn: height x width x 4.
+
+    With an alpha channel, because without one pdfium smooths a widget's text differently from a page's.
+    """
+    import numpy as np
+    from pypdfium2 import raw
+
+    bitmap = page.render(scale=scale, rotation=rotation, may_draw_forms=True, force_bitmap_format=raw.FPDFBitmap_BGRA)
+    try:
+        width, height, stride = bitmap.width, bitmap.height, bitmap.stride
+        pixels = np.frombuffer(bitmap.buffer, dtype=np.uint8, count=stride * height).reshape(height, stride)
+        return pixels[:, :width * 4].reshape(height, width, 4).copy()
+    finally:
+        bitmap.close()
+
+
 def _size(page: Any) -> tuple[float, float]:
     w, h = page.get_size()
     return max(float(w), 0.0), max(float(h), 0.0)
@@ -376,12 +394,17 @@ def _capped_scale(scale: float, size: tuple[float, float]) -> float:
 
 
 @_guard("renders_identical")
-def renders_identical(reference: Path, built: Path, turns: Mapping[int, int]) -> Check:
+def renders_identical(reference: Path, built: Path, turns: Mapping[int, int], *,
+                      flattened_signatures: bool = False) -> Check:
     """Every page of ``built`` renders exactly like ``reference`` turned by ``turns[page]`` clockwise.
 
     pdfium, 72 dpi, grayscale, with form-field widgets drawn (what a viewer shows); the reference
     page is rendered with pdfium's own rotation = turn, the built page with none. Equality is exact.
     A huge page is scaled down to ``RENDER_MAX_PIXELS``, from the larger of the two pages.
+
+    ``flattened_signatures`` (copies): a page that differs in grey is rendered in colour, and that
+    has to be equal, exactly. The same colour picture drawn as a widget and as page content comes out
+    of pdfium's grey conversion a level or two apart, but alike in colour.
     """
     import numpy as np
 
@@ -403,6 +426,8 @@ def renders_identical(reference: Path, built: Path, turns: Mapping[int, int]) ->
                 scale = min(_capped_scale(RENDER_DPI / 72.0, _size(rp)), _capped_scale(RENDER_DPI / 72.0, _size(bp)))
                 a = _render_gray(rp, scale, turn, forms=True)
                 b = _render_gray(bp, scale, 0, forms=True)
+                if flattened_signatures and a.shape == b.shape and not np.array_equal(a, b):
+                    a, b = _render_colour(rp, scale, turn), _render_colour(bp, scale, 0)
             finally:
                 rp.close()
                 bp.close()
@@ -410,7 +435,8 @@ def renders_identical(reference: Path, built: Path, turns: Mapping[int, int]) ->
                 differ.append((i, f"{a.shape[1]}x{a.shape[0]} px against {b.shape[1]}x{b.shape[0]} px"))
             elif not np.array_equal(a, b):
                 delta = np.abs(a.astype(np.int16) - b.astype(np.int16))
-                differ.append((i, f"{int(np.count_nonzero(delta))} pixel(s) differ, by up to {int(delta.max())}"))
+                count_differ = int(np.count_nonzero(delta if delta.ndim == 2 else delta.any(axis=2)))
+                differ.append((i, f"{count_differ} pixel(s) differ, by up to {int(delta.max())}"))
     if differ:
         first, why = differ[0]
         pages = [p for p, _w in differ]
@@ -1322,7 +1348,7 @@ def verify_build(ctx: BuildContext) -> list[Check]:
     if ctx.expected:
         checks.extend(text_retention(ctx.built, ctx.expected))
     checks.append(off_page_glyphs(ctx.built, pages=set(ctx.touched) | {int(i) for i in ctx.expected}))
-    checks.append(renders_identical(ctx.reference, ctx.built, ctx.turns))
+    checks.append(renders_identical(ctx.reference, ctx.built, ctx.turns, flattened_signatures=copy))
     if ctx.font_expected:
         checks.append(fonts_mapped(ctx.built, ctx.font_expected))
         quartz = renders_identical_quartz(ctx.reference, ctx.built, set(ctx.font_expected))

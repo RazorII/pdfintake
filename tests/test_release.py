@@ -448,10 +448,14 @@ def test_the_wheel_job_rebuilds_as_the_release_does():
     runs = [str(st.get("run", "")) for st in job["steps"]]
     uv, build = (next(i for i, r in enumerate(runs) if has in r) for has in ("uv==", "tools/build_wheel.py --out"))
     assert uv < build == len(runs) - 2
-    assert '"$RUNNER_TEMP/rebuilt"' in runs[build] and '"$RUNNER_TEMP/rebuilt"' in runs[-1]
-    assert "shasum -a 256 *.whl" in runs[-1]
+    assert '"$RUNNER_TEMP/rebuilt"' in runs[build]
+    assert runs[-1].splitlines() == ['cd "$RUNNER_TEMP/rebuilt"', "shasum -a 256 *.whl"]
+    # Nothing switches the job or a step off or lets it fail unseen: no `if`, no `continue-on-error`.
+    assert set(job) == {"runs-on", "steps"}
+    for st in job["steps"]:
+        assert not {"if", "continue-on-error"} & set(st), st.get("name", st.get("uses"))
     # It needs no token and no release, and keeps nothing: the two actions above and no gh.
-    assert wf["permissions"] == {"contents": "read"} and "permissions" not in job and "env" not in job
+    assert wf["permissions"] == {"contents": "read"}
     assert [str(st["uses"]).split("@", 1)[0] for st in job["steps"] if "uses" in st] == [
         "actions/checkout", "actions/setup-python"]
     assert not any("env" in st for st in job["steps"]) and not any(re.search(r"\bgh ", r) for r in runs)

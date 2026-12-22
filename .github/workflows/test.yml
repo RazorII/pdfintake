@@ -1,8 +1,10 @@
 name: test
 
 # The test matrix (DESIGN §7.3). Every job but `wheel` builds the English data wheel from its pinned
-# upstream files, its canary drawn by kit/render.py (scripts/dev-install.sh), runs `pdfintake doctor
-# --json --canary`, then the suite. Actions are pinned to commit SHAs (tests/test_workflows.py).
+# upstream files, its canary drawn by kit/render.py (scripts/dev-install.sh), and runs `pdfintake
+# doctor --json`, then its tests: `suite` the whole suite, `sandbox` only its smoke test, `network`
+# only the tests that fetch packs, `offline` only the end-to-end run tests, the second time with no
+# network. Actions are pinned to commit SHAs (tests/test_workflows.py).
 # Every job but `wheel` restores the data wheels keyed on the pack manifests; only the suite also
 # restores the pack store, because the network job must fetch the packs and the offline job warms its
 # own store first. `wheel` builds the release wheel the way wheel-provenance.yml rebuilds it and

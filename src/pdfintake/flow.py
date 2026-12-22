@@ -895,7 +895,47 @@ def _note(d: _Doc, code: str, page: int | None = None) -> None:
     d.rec.notes.append(record.note(code, page))
 
 
+@dataclass
+class _Built:
+    """What ``_build`` hands to ``_finish``: the build saved in the work folder, before it is shrunk,
+    and everything the run found out on the way there."""
+
+    built: Path                                  # the PDF with the layer in it
+    classes: list[PageClass]
+    adds_layer: bool                             # at least one page was read with OCR
+    copy: bool                                   # a searchable copy beside the original, not an ordinary output
+    content_changed: bool                        # the build differs from the source by more than a re-save
+    fm: Any = None                               # the font-map repair's result, or None
+    mapped: bool = False                         # that repair wrote at least one map
+    signals: Any = None
+    lp: LanguagePlan | None = None
+    packs: dict[str, InstalledPack] = field(default_factory=dict)
+    fetched: list[str] = field(default_factory=list)
+    broken: set[str] = field(default_factory=set)
+    ocr: list[Any] = field(default_factory=list)
+    decisions: dict[int, Any] = field(default_factory=dict)
+    orient_rep: Any = None
+    strip_rep: Any = None
+    layer_rep: Any = None
+    stripped: list[int] = field(default_factory=list)      # pages whose old layer was taken out
+    expected: dict[int, str] = field(default_factory=dict)  # page -> the layer text written on it
+    flattened: list[str] = field(default_factory=list)     # the signature fields removed from a copy
+    claims: list[str] = field(default_factory=list)        # the conformance claims a copy dropped
+
+    @property
+    def layered(self) -> bool:
+        return bool(self.expected)
+
+
 def _process(d: _Doc) -> None:
+    b = _build(d)
+    if b is not None:
+        _finish(d, b)
+
+
+def _build(d: _Doc) -> _Built | None:
+    """Steps 1 to 6 (see the module docstring): everything up to the build saved in the work folder.
+    None when the file is finished without one (``_done_without_output``, ``_plan_record``)."""
     opts, rec = d.opts, d.rec
     d.step = "seal"
     d.seal = InputSeal.take(d.inputs)
@@ -908,7 +948,7 @@ def _process(d: _Doc) -> None:
         _prepare_pdf(d)
         if d.skipped:
             _done_without_output(d, "skipped_no_password")
-            return
+            return None
     else:
         rec.input["kind"] = "images"
         _prepare_images(d)
@@ -944,11 +984,11 @@ def _process(d: _Doc) -> None:
           copy_reasons=d.copy_reasons)
     if opts.plan_only and not adds_layer:
         _plan_record(d, None, None, classes)
-        return
+        return None
     if copy and not adds_layer and not mapped and not d.encrypted:
         # The original already reads as it should, and a rewrite would only lose what it carries.
         _done_without_output(d, "nothing_written")
-        return
+        return None
     if (adds_layer or mapped) and not opts.plan_only:
         _guard_dest(d, _dest_for(d, _suffix(d, copy, layered=True)), copy)   # fail early, before any OCR
 
@@ -993,7 +1033,7 @@ def _process(d: _Doc) -> None:
         lp = _language_plan(d, signals, index, installed)
         if opts.plan_only:
             _plan_record(d, lp, index, classes)
-            return
+            return None
         d.step = "packs"
         lp, packs, fetched, broken = _ensure_packs(d, lp, index, base)
         d.step = "ocr"
@@ -1005,12 +1045,12 @@ def _process(d: _Doc) -> None:
         _step(d, "ocr", "ok", pages=len(ocr), packs=list(lp.packs_needed), thorough=d.thorough)
     elif opts.plan_only:
         _plan_record(d, None, None, classes)
-        return
+        return None
 
     # ---- the build
     import pikepdf
 
-    from .pdf import meta, shrink, textlayer
+    from .pdf import meta, textlayer
 
     d.step = "layer"
     layer_rep = None
@@ -1051,10 +1091,20 @@ def _process(d: _Doc) -> None:
     if copy:
         _step(d, "signatures", "changed" if flattened else "ok", fields_removed=len(flattened))
         _step(d, "metadata", "changed", derived_from=True, claims_dropped=claims)
+    return _Built(built=built, classes=classes, adds_layer=adds_layer, copy=copy, content_changed=changed, fm=fm,
+                  mapped=mapped, signals=signals, lp=lp, packs=packs, fetched=fetched, broken=broken, ocr=ocr,
+                  decisions=decisions, orient_rep=orient_rep, strip_rep=strip_rep, layer_rep=layer_rep,
+                  stripped=stripped, expected=expected, flattened=flattened, claims=claims)
 
+
+def _finish(d: _Doc, b: _Built) -> None:
+    """Steps 7 and 8: shrink, record the pages, decide whether to write, verify, commit, and the offers."""
+    from .pdf import meta, shrink
+
+    assert d.work is not None and d.seal is not None and d.reference is not None
     d.step = "shrink"
     final = d.work / "final.pdf"
-    shrink_rep = shrink.lossless_shrink(built, final, content_changed=changed)
+    shrink_rep = shrink.lossless_shrink(b.built, final, content_changed=b.content_changed)
     d.rec.shrink = to_jsonable(shrink_rep)
     _step(d, "shrink", "ok", before=shrink_rep.before, after=shrink_rep.after, byte_copy=shrink_rep.byte_copy)
     if shrink_rep.revisions_dropped:
@@ -1063,25 +1113,21 @@ def _process(d: _Doc) -> None:
         _warn(d, "objects_dropped")
 
     # ---- what the run produced, page by page
-    if lp is not None and signals is not None:
-        _page_records(d, classes, signals, lp, ocr, decisions, orient_rep, strip_rep, stripped, layer_rep, index_of=d.batch.index())
-        _language_record(d, lp, d.batch.index(), fetched, broken)
-    else:
-        d.rec.language = {"plan": "not_needed", "packs": [], "canaries": [], "detection": {}}
+    _record_pages(d, b)
 
     # ---- write or not
     d.step = "decide"
-    suffix = _suffix(d, copy, layered or mapped)
-    if d.kind == "pdf" and copy and not layered and not mapped and not d.encrypted:
+    suffix = _suffix(d, b.copy, b.layered or b.mapped)
+    if d.kind == "pdf" and b.copy and not b.layered and not b.mapped and not d.encrypted:
         # No text came out of the pages, so a copy would add nothing searchable to the original.
         _done_without_output(d, "nothing_written")
         return
-    if d.kind == "pdf" and d.opts.add_only and not layered and not mapped:
+    if d.kind == "pdf" and d.opts.add_only and not b.layered and not b.mapped:
         # --add-only found nothing to add: the file is left as it is, however much a re-save would save.
         _done_without_output(d, "nothing_written")
         return
-    if d.kind == "pdf" and not copy and not layered and not mapped:
-        if stripped:
+    if d.kind == "pdf" and not b.copy and not b.layered and not b.mapped:
+        if b.stripped:
             # An old layer was removed and nothing replaced it: the original keeps more text.
             _done_without_output(d, "nothing_written")
             return
@@ -1092,13 +1138,13 @@ def _process(d: _Doc) -> None:
     d.step = "verify"
     from .pdf import verify
 
-    turns = _turns(decisions, orient_rep)
-    touched = _touched(orient_rep, expected)
+    turns = _turns(b.decisions, b.orient_rep)
+    touched = _touched(b.orient_rep, b.expected)
     ctx = verify.BuildContext(
-        reference=d.reference, built=final, turns=turns, touched=frozenset(touched), expected=expected,
-        assembled=d.assembled, allowed_meta_changes=frozenset({"XMP"}) if copy else frozenset(),
-        original_sha256=d.seal.sha256[0] if copy else None, original_name=d.inputs[0].name if copy else None,
-        font_expected=dict(fm.expected) if mapped and fm is not None else {})
+        reference=d.reference, built=final, turns=turns, touched=frozenset(touched), expected=b.expected,
+        assembled=d.assembled, allowed_meta_changes=frozenset({"XMP"}) if b.copy else frozenset(),
+        original_sha256=d.seal.sha256[0] if b.copy else None, original_name=d.inputs[0].name if b.copy else None,
+        font_expected=dict(b.fm.expected) if b.mapped and b.fm is not None else {})
     checks = verify.verify_build(ctx)
     d.rec.verify = list(checks)
     failed = [c for c in checks if not c.ok]
@@ -1109,36 +1155,47 @@ def _process(d: _Doc) -> None:
 
     d.step = "commit"
     dest = _dest_for(d, suffix)
-    ref = commit(final, dest, d.seal, d.reports or None, d.opts.provenance, adds_layer=adds_layer or mapped,
+    ref = commit(final, dest, d.seal, d.reports or None, d.opts.provenance, adds_layer=b.adds_layer or b.mapped,
                  inputs=_all_inputs(d), overwrite=d.opts.overwrite, replaces=d.replaces, journal=d.lock)
     d.batch.reserved.add(_fold(ref.path))
-    if copy:
+    if b.copy:
         d.rec.output = record.output_entry(ref.path, ref.sha256, ref.bytes, original=d.inputs[0],
                                            original_sha256=d.seal.sha256[0], copy_reasons=d.copy_reasons)
     else:
         d.rec.output = record.output_entry(ref.path, ref.sha256, ref.bytes)
     _step(d, "commit", "ok", bytes=ref.bytes)
-    if adds_layer and not d.thorough and _thorough_offered():
+    if b.adds_layer and not d.thorough and _thorough_offered():
         d.rec.offers.append(record.thorough_offer())
     d.rec.metadata = to_jsonable(meta.diff(meta.snapshot(d.reference), meta.snapshot(final)))
-    if copy:
-        if flattened or set(d.copy_reasons) & _SIGNATURE_REASONS:
+    if b.copy:
+        if b.flattened or set(d.copy_reasons) & _SIGNATURE_REASONS:
             _note(d, "signature_not_carried")
-        if claims:
+        if b.claims:
             _note(d, "conformance_claim_dropped")
         if d.encrypted:
             _note(d, "copy_unlocked")
-    if lp is not None:
-        _language_offers(d, lp)
+    if b.lp is not None:
+        _language_offers(d, b.lp)
 
-    if not copy:
+    if not b.copy:
         d.step = "smaller"
-        _smaller(d, final, ref, adds_layer)
+        _smaller(d, final, ref, b.adds_layer)
 
     d.step = "seal"
     d.seal.check()
     _note(d, "input_unchanged")
     d.rec.status, d.rec.exit = "done", 0
+
+
+def _record_pages(d: _Doc, b: _Built) -> None:
+    """The record's ``pages`` and ``language``, and each page's warnings and notes from the read."""
+    if b.lp is None or b.signals is None:
+        d.rec.language = {"plan": "not_needed", "packs": [], "canaries": [], "detection": {}}
+        return
+    index = d.batch.index()
+    _page_records(d, b.classes, b.signals, b.lp, b.ocr, b.decisions, b.orient_rep, b.strip_rep, b.stripped,
+                  b.layer_rep, index_of=index)
+    _language_record(d, b.lp, index, b.fetched, b.broken)
 
 
 def _kept_layer(c: PageClass, opts: RunOptions) -> bool:

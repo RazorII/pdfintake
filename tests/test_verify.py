@@ -1158,6 +1158,61 @@ def test_a_flattened_pyhanko_stamp_renders_like_the_signed_original(tmp_path: Pa
     assert not lost.ok and lost.page == 1
 
 
+def _colour_stamp(path: Path, *, rect: tuple[float, ...] = (347.5, 792.5, 595.0, 842.0), flattened: bool = False,
+                  drawn: bool = True, tint: int = 0) -> Path:
+    """A page with a signature widget as e-signing services build it: a colour picture, scaled down
+    through nested forms, with a line of text under it. ``drawn`` False leaves the appearance out."""
+    import numpy as np
+    from pdfintake.pdf.strip import flatten_signatures
+
+    y, x = np.mgrid[0:172, 0:860]
+    art = np.stack([120 + 100 * np.sin(x / 9 + y / 5), 128 + 110 * np.cos(x / 13), 90 + 80 * np.sin(y / 7)], -1)
+    art = (art + [tint, 0, 0]).clip(0, 255).astype(np.uint8)
+    pdf = pikepdf.new()
+    page = pdf.add_blank_page(page_size=(595, 842))
+    name, wide, high = pikepdf.Name, rect[2] - rect[0], rect[3] - rect[1]
+
+    def form(data: bytes, box: list[float], **resources: Any) -> Any:
+        return pdf.make_stream(data, Type=name.XObject, Subtype=name.Form, BBox=box,
+                               Resources=pikepdf.Dictionary(**resources))
+
+    picture = pdf.make_stream(art.tobytes(), Type=name.XObject, Subtype=name.Image, Width=860, Height=172,
+                              ColorSpace=name.DeviceRGB, BitsPerComponent=8)
+    inner = form(b"q 860 0 0 172 0 0 cm /Im0 Do Q", [0, 0, 860, 172], XObject=pikepdf.Dictionary(Im0=picture))
+    font = pikepdf.Dictionary(Type=name.Font, Subtype=name.Type1, BaseFont=name.Helvetica)
+    shown = form(f"q {wide / 860:.5f} 0 0 {high / 172:.5f} 0 0 cm /Fm0 Do Q ".encode()
+                 + b"BT /F1 7 Tf 9 9 Td (Example stamp 4521) Tj ET", [0, 0, wide, high],
+                 XObject=pikepdf.Dictionary(Fm0=inner), Font=pikepdf.Dictionary(F1=font))
+    widget = pdf.make_indirect(pikepdf.Dictionary(
+        Type=name.Annot, Subtype=name.Widget, FT=name.Sig, T=pikepdf.String("Signature1"), F=132,
+        Rect=list(rect), P=page.obj))
+    if drawn:
+        widget.AP = pikepdf.Dictionary(N=shown)
+    page.obj.Annots = pikepdf.Array([widget])
+    pdf.Root.AcroForm = pikepdf.Dictionary(Fields=pikepdf.Array([widget]), SigFlags=3)
+    if flattened:
+        flatten_signatures(pdf)
+    pdf.save(path)
+    return path
+
+
+def test_a_flattened_colour_stamp_renders_like_the_signed_original(tmp_path: Path):
+    signed = _colour_stamp(tmp_path / "signed.pdf")
+    flat = _colour_stamp(tmp_path / "flat.pdf", flattened=True)
+    assert not verify.renders_identical(signed, flat, {}).ok           # a level or two apart in grey
+    check = verify.renders_identical(signed, flat, {}, flattened_signatures=True)
+    assert check.ok, check.detail
+
+
+@pytest.mark.parametrize("change", [{"drawn": False}, {"rect": (348.0, 792.5, 595.5, 842.0)}, {"tint": 3}],
+                         ids=["left out", "half a point to the right", "a shade off"])
+def test_a_flattened_colour_stamp_that_changed_still_fails(tmp_path: Path, change: dict[str, Any]):
+    signed = _colour_stamp(tmp_path / "signed.pdf")
+    other = _colour_stamp(tmp_path / "other.pdf", flattened=True, **change)
+    check = verify.renders_identical(signed, other, {}, flattened_signatures=True)
+    assert not check.ok and check.page == 1
+
+
 def _sig_widget_with_states(path: Path, *, flattened: bool) -> Path:
     """A signature widget whose /N shows text and whose /D (down) state draws an image."""
     from pdfintake.pdf.strip import flatten_signatures

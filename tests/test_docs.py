@@ -37,9 +37,11 @@
   the page, each in backticks, and so do the step statuses.
 * Every download host (``langpacks.index.ALLOWED_HOSTS`` and the pyproject pin of the English
   data wheel) is named in the plugin README and in PRIVACY.md.
-* The plugin manifest's ``network.hosts`` is exactly the hosts pdfintake connects to: those, the
-  one ``doctor --check-network`` tries, and thorough mode's (``thorough.HOST``, and its download
-  hosts under hf.co as ``*.hf.co``). PRIVACY.md names each one.
+* PRIVACY.md names every host pdfintake connects to: those, the one ``doctor --check-network``
+  tries, and thorough mode's (``thorough.HOST``, and its download hosts under hf.co). The plugin
+  manifest has no ``network`` field, which the plugin directory refuses from a publisher it hasn't verified.
+* docs/text-output.md lists exactly the options, error codes, ``options`` keys and kinds of line that
+  ``text`` and ``read`` have in the code (its other keys, its flags and its examples are test_text.py's).
 * Every runtime dependency in pyproject has a row in THIRD-PARTY.md (its first column).
 * The ``steps[]`` details in docs/decision-record.md name exactly the keywords ``flow.py`` passes to
   ``_step(d, "detect", ...)`` and ``_step(d, "orientation", ...)`` (read with ``ast``), plus record
@@ -73,6 +75,7 @@ THIRD_PARTY = ROOT / "THIRD-PARTY.md"
 PLUGIN_README = ROOT / "claude-plugin" / "README.md"
 SKILL = ROOT / "claude-plugin" / "skills" / "pdfintake" / "SKILL.md"
 RECORD_DOC = ROOT / "docs" / "decision-record.md"
+TEXT_DOC = ROOT / "docs" / "text-output.md"
 PLUGIN_MANIFEST = ROOT / "claude-plugin" / ".claude-plugin" / "plugin.json"
 
 KIT_CODES = {errors.EXIT_KIT_FLOOR, errors.EXIT_KIT_DRIFT, errors.EXIT_KIT_PRIVACY}
@@ -718,14 +721,63 @@ def _contacted_hosts() -> list[str]:
     return sorted(hosts | {thorough.HOST, "*" + thorough.CDN_SUFFIX})
 
 
-def test_the_plugin_manifest_declares_the_hosts_pdfintake_contacts():
-    manifest = json.loads(_read(PLUGIN_MANIFEST))
-    declared = (manifest.get("network") or {}).get("hosts")
-    assert isinstance(declared, list) and len(declared) == len(set(declared)), declared
-    assert sorted(declared) == _contacted_hosts()
-    privacy = _read(PRIVACY)
-    missing = [h for h in declared if h.removeprefix("*.") not in privacy]
+def test_privacy_names_every_host_pdfintake_contacts():
+    names = set(re.findall(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", _read(PRIVACY)))    # whole hosts, not parts of longer ones
+    missing = [h for h in _contacted_hosts() if h.removeprefix("*.") not in names]
     assert missing == [], f"PRIVACY.md doesn't name {missing}"
+
+
+def test_the_plugin_manifest_has_no_network_field():
+    # The plugin directory refuses it from a publisher it hasn't verified; PRIVACY.md names the hosts instead.
+    assert "network" not in json.loads(_read(PLUGIN_MANIFEST))
+
+
+# --- docs/text-output.md follows the code of text and read
+
+_OPTION = re.compile(r"(?<![\w-])--[a-z][a-z-]*")
+
+
+def _text_doc_column(heading: str) -> list[str]:
+    """The first cells of the first table under ``heading`` in docs/text-output.md."""
+    return [row[0] for row in tables(section(_read(TEXT_DOC), heading))[0][1:]]
+
+
+@pytest.mark.parametrize("command", ["text", "read"])
+def test_the_text_document_names_every_option_of_the_command(command: str, capsys: pytest.CaptureFixture[str]):
+    from pdfintake import cli
+
+    assert cli.main([command, "--help"]) == errors.EXIT_OK
+    # argparse starts each option's own entry on a new line, two spaces in.
+    entries = re.findall(r"^  (-\S.*?)(?:  |$)", capsys.readouterr().out, flags=re.M)
+    options = {o for entry in entries for o in _OPTION.findall(entry)} - {"--help"}
+    assert len(options) >= 6
+    named_in_table = {o for cell in _text_doc_column(f"The `{command}` command") for o in _OPTION.findall(cell)}
+    assert named_in_table == options
+    usage = section(_read(TEXT_DOC), f"The `{command}` command").split("```")[1]
+    assert {o for o in options if o not in usage} == {"--out"}, "the usage line gives -o for --out and every other option"
+
+
+def test_the_text_document_lists_the_error_codes_and_options_keys_of_the_code():
+    from pdfintake import ocrtext
+
+    assert [c.strip("`") for c in _text_doc_column("Error codes")] == list(ocrtext.ERROR_MESSAGES)
+    assert ([c.strip("`") for c in _text_doc_column("`options`")]
+            == list(ocrtext.ReadOptions().to_json(font_maps_repaired=False)))
+
+
+def test_the_text_document_names_the_four_kinds_of_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                        capsys: pytest.CaptureFixture[str]):
+    pytest.importorskip("pikepdf")
+    from fixtures import build
+    from pdfintake import cli
+
+    monkeypatch.setenv("PDFINTAKE_CACHE", str(tmp_path / "cache"))
+    letter = build.write_pdf(tmp_path / "letter.pdf", 1)
+    assert cli.main(["text", str(letter), str(tmp_path / "nowhere.pdf")]) == errors.EXIT_USAGE
+    lines = [json.loads(ln) for ln in capsys.readouterr().out.splitlines()]
+    keys = [row[1].strip("`") for row in tables(section(_read(TEXT_DOC), "JSON lines"))[0][1:]]
+    assert [[k for k in keys if k in line] for line in lines] == [["format"], ["page"], ["error"], ["done"]]
+    assert len(keys) == 4
 
 
 def test_every_runtime_dependency_has_a_third_party_row():

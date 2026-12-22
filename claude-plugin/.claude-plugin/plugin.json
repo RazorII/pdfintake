@@ -12,8 +12,5 @@
   "documentationUrl": "https://github.com/RazorII/pdfintake#readme",
   "license": "MIT",
   "keywords": ["pdf", "ocr", "scan", "searchable", "image-to-pdf", "lossless", "compress", "multilingual"],
-  "privacyPolicyUrl": "https://github.com/RazorII/pdfintake/blob/main/PRIVACY.md",
-  "network": {
-    "hosts": ["github.com", "release-assets.githubusercontent.com", "huggingface.co", "*.hf.co"]
-  }
+  "privacyPolicyUrl": "https://github.com/RazorII/pdfintake/blob/main/PRIVACY.md"
 }

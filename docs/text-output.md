@@ -40,7 +40,7 @@ pdfintake read INPUT... [--paths-from FILE] [-o FILE|-] [--format jsonl|txt] [--
 
 | Flag | What it does |
 |---|---|
-| `INPUT` | One or more PDFs or images, mixed as you like. Every file is an input of its own: images aren't put together, as `run` does. |
+| `INPUT` | One or more PDFs or images, mixed as you like. Every file is an input of its own. Unlike `run`, `read` never puts several images together. |
 | `--paths-from FILE` | As for `text`. |
 | `-o FILE`, `--out FILE` | As for `text`. |
 | `--format jsonl\|txt` | As for `text`. |
@@ -253,7 +253,7 @@ The record also gives each page it read with OCR its `lang`, `lang_basis` and `p
 | `garbled_text` | the PDF | Letters whose font has no map to text, so they read as something else. |
 | `font_map_partial` | `read`, or `--record` | The font's map to text was rebuilt only in part. The letters that couldn't be identified read as �. |
 | `image_text_not_read` | the PDF | The page has printed text and pictures, and the pictures weren't read. Words inside them are missing. |
-| `layer_dropped_chars` | no page | Kept for a later version. Today this is said about a whole file, never about a page: from `read` in the header's `warnings`, from `run` in the record's. `text --record` doesn't pass it on. |
+| `layer_dropped_chars` | no page | No page has this code today, because it's said about a whole file: from `read` in the header's `warnings`, from `run` in the record's. `text --record` doesn't pass it on. |
 | `number_with_letter` | `read`, or `--record` | A number was read with a letter where a digit belongs, so check it against the page. |
 | `agreement_low` | `read`, or `--record` | The readers agreed less than usual, so some words may be wrong. |
 | `fallback_used` | `read`, or `--record` | The readers couldn't settle the page, so the text comes from the fallback reader alone. |

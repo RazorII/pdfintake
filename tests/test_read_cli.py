@@ -25,19 +25,23 @@ from typing import Any
 
 import pytest
 
+from conftest import pinned_asset
 from fixtures import build
 from pdfintake import cli, errors, flow, integrity, ocrtext, record
 from pdfintake.errors import (EXIT_FAILED, EXIT_OK, EXIT_REFUSED, EXIT_SETUP, EXIT_STALE, EXIT_USAGE, PdfIntakeError,
                               SetupError)
 from pdfintake.ocr import engines
+from pdfintake.ocr.engines import rapid
 from pdfintake.pdf import layertext, verify
 
 from test_flow import (EN_LINES, PASSWORD, REPO, Env, _locked_pdf, env, image_pdf, page_image, private_file,  # noqa: F401
                        text_pdf, untouched)
+from test_no_text_stop import LETTER, paper, scene, write
 
 SCHEMA = REPO / "docs" / "schemas" / "pdfintake-text.v1.schema.json"
 WORD = "Zanzibarblau"                                  # in no message of pdfintake's
 COMMANDS = ("read", "text")
+REAL = {name: getattr(flow, name) for name in ("_platform_key", "_load_index", "_ensure", "_installed", "_open_voter")}
 
 
 @pytest.fixture(autouse=True)
@@ -880,6 +884,111 @@ def test_every_kind_of_real_line_validates(env: Env, tmp_path: Path, untouched, 
     assert not any_line.is_valid({**head, "producer": {**head["producer"], "route": "guessed"}})
     assert not any_line.is_valid({"input": 1}) and not any_line.is_valid({})
     assert not any_line.is_valid({**found["error"], "error": {**found["error"]["error"], "exit": 0}})
+
+
+# --------------------------------------------------------------------------- the no-text stop, through the command
+
+@pytest.fixture
+def looks(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Every answer the real detector gave in the test, in order: whether it found text."""
+    answers: list[bool] = []
+    has_text = rapid._Detector.has_text
+
+    def counted(self: Any, *args: Any, **kwargs: Any) -> bool:
+        answers.append(has_text(self, *args, **kwargs))
+        return answers[-1]
+
+    monkeypatch.setattr(rapid._Detector, "has_text", counted)
+    return answers
+
+
+def test_a_stopped_photo_between_other_inputs_has_its_header_and_number(env: Env, tmp_path: Path, untouched,
+                                                                        looks: list[bool],
+                                                                        monkeypatch: pytest.MonkeyPatch,
+                                                                        capsys: pytest.CaptureFixture[str]):
+    """The real detector, and test_flow's readers, which read something on every page they are given."""
+    models = {f"en:{key}": pinned_asset("en", key) for key in (rapid.VOTER_DET_KEY, rapid.VOTER_REC_KEY)}
+    monkeypatch.setattr(flow, "_open_text_detector", lambda base: rapid.open_detector(models))
+    empty, page, letter = tmp_path / "Empty.png", tmp_path / "Page.png", text_pdf(tmp_path / "Letter.pdf")
+    scene(3).save(empty)
+    write(paper(), LETTER, 40, (30, 30, 30), (300, 300)).save(page, dpi=(200, 200))
+    untouched(empty, page, letter)
+    code, out, _ = call(capsys, "read", "--no-text-stop", "on", empty, page, letter)
+    rows = rows_of(out)
+    assert code == EXIT_OK and looks == [False, True]  # the PDF is never asked about
+    assert [kind_of(r) for r in rows] == ["format", "page"] * 3 + ["done"]
+    assert [r["input"] for r in rows[::2][:3]] == [1, 2, 3]
+    assert [r["producer"]["route"] for r in rows[::2][:3]] == ["ocr", "ocr", "layer"]
+    assert all(r["producer"]["options"]["no_text_stop"] is True for r in rows[::2][:3])
+    assert (rows[1]["text"], rows[1]["layer"], rows[1]["flags"]) == ("", "none", ["no_text_found"])
+    assert "4521" in rows[3]["text"] and "no_text_found" not in rows[3]["flags"]
+    assert rows[5]["text"] == "Example text that is printed."
+    assert rows[-1] == {"done": {"inputs": 3, "read": 3, "failed": 0}}
+
+
+@pytest.mark.parametrize("option", [(), ("--no-text-stop", "off")], ids=["no option", "off"])
+def test_every_image_is_read_unless_the_stop_is_on(env: Env, tmp_path: Path, untouched, option: tuple[str, ...],
+                                                   monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    class FindsNothing:
+        def has_text(self, page: Any) -> bool:
+            return False
+
+        def close(self) -> None:
+            pass
+
+    opened: list[str] = []
+    monkeypatch.setattr(flow, "_open_text_detector", lambda base: opened.append(base.manifest.id) or FindsNothing())
+    photos = [tmp_path / f"Photo {n}.png" for n in (1, 2, 3)]
+    for path in photos:
+        page_image().save(path)
+    untouched(*photos)
+    rows = rows_of(call(capsys, "read", *option, *photos)[1])
+    assert ["4521" in r["text"] for r in rows if kind_of(r) == "page"] == [True] * 3
+    assert [r["producer"]["options"]["no_text_stop"] for r in rows if kind_of(r) == "format"] == [False] * 3
+    assert opened == []
+    rows = rows_of(call(capsys, "read", "--no-text-stop", "on", *photos)[1])
+    assert [r["text"] for r in rows if kind_of(r) == "page"] == [""] * 3 and opened == ["en"]
+
+
+def test_the_stop_and_the_real_readers_share_nothing_over_ten_images(env: Env, tmp_path: Path, untouched,
+                                                                     looks: list[bool],
+                                                                     monkeypatch: pytest.MonkeyPatch,
+                                                                     capsys: pytest.CaptureFixture[str]):
+    """rapidocr keeps the detector's ``use_rec=False`` in the object it was given to. If a reader or the
+    orientation check had the same object, the pages after the first look would come out empty or upside
+    down, so the same ten images are read with the stop off and on. Tesseract's second opinion on the
+    orientation is off: only the check that uses rapidocr can turn a page."""
+    from pdfintake.langpacks import store
+
+    try:
+        store.base()
+    except PdfIntakeError as exc:
+        pytest.skip(f"the English base pack (pdfintake-data-en) can't be loaded: {exc.code}")
+    for name, function in REAL.items():
+        monkeypatch.setattr(flow, name, function)
+    written = {2, 3, 5, 8, 9}                          # after an empty photo, after a page, and before both
+    paths = [tmp_path / f"{n}.png" for n in range(1, 11)]
+    for n, path in enumerate(paths, start=1):
+        if n in written:
+            page = write(paper(), (*LETTER[:2], f"Total {4520 + n} units"), 40, (30, 30, 30), (300, 300))
+            (page.rotate(180) if n in (3, 8) else page).save(path, dpi=(200, 200))
+        else:
+            scene(n).save(path)
+    untouched(*paths)
+    read = {}
+    for option in ("off", "on"):
+        code, out, _ = call(capsys, "read", "--no-text-stop", option, "--fetch", "never", *paths)
+        rows = rows_of(out)
+        assert code == EXIT_OK and rows[-1] == {"done": {"inputs": 10, "read": 10, "failed": 0}}
+        read[option] = by_input(rows)
+        assert list(read[option]) == list(range(1, 11))
+        assert looks == ([] if option == "off" else [n in written for n in range(1, 11)])
+    for n in range(1, 11):
+        got = read["on"][n][1]
+        if n in written:
+            assert got == read["off"][n][1] and f"{4520 + n}" in got["text"] and "Friday" in got["text"]
+        else:
+            assert (got["text"], got["flags"]) == ("", ["no_text_found"])
 
 
 # --------------------------------------------------------------------------- doctor's names, standard input

@@ -9,18 +9,42 @@ The JSON lines also have a JSON Schema (Draft 2020-12), [schemas/pdfintake-text.
 ## The command
 
 ```
-pdfintake text INPUT [-o FILE|-] [--format jsonl|txt] [--pages N|N-M] [--record RECORD-ID] [--overwrite] [--json]
+pdfintake text INPUT... [--paths-from FILE] [-o FILE|-] [--format jsonl|txt] [--pages N|N-M] [--record RECORD-ID] [--overwrite] [--json]
 ```
 
 | Flag | What it does |
 |---|---|
-| `INPUT` | One PDF. An image is refused (`unsupported_input`, exit 2): `pdfintake run` makes a searchable PDF of it first. |
+| `INPUT` | One or more PDFs. With several, or with `--paths-from`, the output is the one for many inputs (below). An image is refused (`unsupported_input`, exit 2): `pdfintake run` makes a searchable PDF of it first. |
+| `--paths-from FILE` | Read more input paths from `FILE`, one UTF-8 path per line; they come after the inputs given as arguments. Never standard input. |
 | `-o FILE`, `--out FILE` | Write the export to `FILE` instead of standard output. `-o -` is standard output. |
-| `--format jsonl\|txt` | `jsonl` (the default): a header line, then one JSON line per page. `txt`: plain text with a form feed after each page. |
-| `--pages N\|N-M` | Only page `N`, or pages `N` to `M`, counting from 1. A range the PDF doesn't have is `bad_pages` (exit 2). |
-| `--record RECORD-ID` | The `pdfintake run` that wrote this PDF. Its languages, packs, font-map outcome and page warnings are added. |
+| `--format jsonl\|txt` | `jsonl` (the default): a header line, then one JSON line per page. `txt`: plain text with a form feed after each page, of one input only. |
+| `--pages N\|N-M` | Only page `N`, or pages `N` to `M`, counting from 1. One input only. A range the PDF doesn't have is `bad_pages` (exit 2). |
+| `--record RECORD-ID` | The `pdfintake run` that wrote this PDF. Its languages, packs, font-map outcome and page warnings are added. One input only. |
 | `--overwrite` | With `-o FILE`: replace `FILE` when it exists. |
-| `--json` | An error becomes one JSON object on standard output. With `-o FILE`, a summary is printed on success too. |
+| `--json` | An error that stops the command becomes one JSON object on standard output. With `-o FILE`, a summary is printed on success too. |
+
+## The `read` command
+
+```
+pdfintake read INPUT... [--paths-from FILE] [-o FILE|-] [--format jsonl|txt] [--lang CODE[,CODE]|none | --force-lang CODE[,CODE]|none] [--keep-existing-layer] [--fetch auto|never] [--thorough] [--no-text-stop on|off] [--passwords-file FILE] [--workers N] [--overwrite] [--json]
+```
+
+| Flag | What it does |
+|---|---|
+| `INPUT` | One or more PDFs or images. Every file is an input of its own. |
+| `--paths-from FILE` | As for `text`. |
+| `-o FILE`, `--out FILE` | As for `text`. |
+| `--format jsonl\|txt` | As for `text`. |
+| `--lang CODE[,CODE]\|none` | The language of pages detection was unsure about. |
+| `--force-lang CODE[,CODE]\|none` | The language of every page that is read. |
+| `--keep-existing-layer` | Take the text of pages that carry another tool's invisible text layer from that layer. |
+| `--fetch auto\|never` | `auto` (the default) downloads the language packs a file needs; `never` stays offline. |
+| `--thorough` | Also read every OCR page with thorough mode's reader. A saved setting for thorough mode doesn't count here. |
+| `--no-text-stop on\|off` | `on`: look for any text in each image first, and don't read an image that has none. `off` is the default. |
+| `--passwords-file FILE` | The saved passwords to try on a password-protected file. |
+| `--workers N` | How many engine reads run at once, 1 to 16. |
+| `--overwrite` | As for `text`. |
+| `--json` | As for `text`. |
 
 ## JSON lines
 
@@ -48,7 +72,7 @@ pdfintake text INPUT [-o FILE|-] [--format jsonl|txt] [--pages N|N-M] [--record 
 | `font_maps` | string | What decided which pages' fonts can't be mapped to text: `record`, `checked` or `failed` (below). |
 | `warnings` | array | Document-level warnings, each `{code, message, page}` (below). |
 | `record` | object or null | What `--record` added (below); `null` without it. |
-| `input` | integer | Optional: only from `read`, or from `text` with several inputs. The input's number in the call, counting from 1. |
+| `input` | integer | Optional: only from `read`, or from `text` with several inputs. The input's number in the call, counting from 1: the arguments first, then the paths of `--paths-from`. Page lines carry no such number; a page belongs to the header before it. |
 
 ### `producer`
 
@@ -88,6 +112,65 @@ A caller that keys its stored text by producer can hash this object as it is: a 
 | `pack` | string or null | The language pack that run read the page with; `null` otherwise. |
 
 **`text`** is pdfium's text with every line break as `\n`, pdfium's mark for a hyphen that ends a line written back as `-` and a line break, any lone surrogate as U+FFFD, and the whole in NFC.
+
+### Error lines
+
+| Key | Type | Meaning |
+|---|---|---|
+| `input` | integer | The number of the input that failed, as in the header. |
+| `error` | object | What stopped it (below). The input has no header and no pages. |
+
+### `error`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `code` | string | What went wrong, as a code (below). |
+| `exit` | integer | The exit code this input alone would give. |
+| `message` | string | The same for a person. Never a path or a file name. |
+
+### Error codes
+
+These codes have a message of their own (`ocrtext.ERROR_MESSAGES`). Any other code comes with one general sentence.
+
+| Code | Exit | What it means |
+|---|---|---|
+| `input_missing` | 2 or 5 | The input doesn't exist or can't be read; 5 when it went missing during the read. |
+| `input_not_file` | 2 | The input is a folder, a pipe or a device. |
+| `unsupported_input` | 2 | The input isn't a kind of file this command reads. |
+| `input_changed` | 5 | The input changed while it was being read. |
+| `encrypted` | 4 | The PDF needs a password to open, and `read` found no saved password that opens it. `text` never tries one. |
+| `damaged` | 4 | The PDF is damaged and can't be read. |
+| `verify_failed` | 1 | The text `read` made didn't pass its check, and the file has no text of its own. |
+| `unreadable_image` | 1 | The image can't be decoded. |
+| `assemble_check` | 1 | The image couldn't be put on a page unchanged. |
+| `too_many_pixels` | 1 | The image has more than 200 megapixels. |
+| `jpeg_precision` | 1 | A JPEG that doesn't have 8 bits per color. |
+| `jpeg_process` | 1 | A lossless or hierarchical JPEG. |
+| `multi_frame` | 1 | The file holds several images, such as a TIFF with several pages or an animated GIF. |
+| `image_mode` | 1 | The image stores its colors in a way pdfintake can't read. |
+| `bit_depth` | 1 | The image has more bits per color than pdfintake can read without losing some. |
+| `sub_images` | 1 | The TIFF holds a preview or more than one version of its picture. |
+| `associated_alpha` | 1 | The TIFF stores its transparency in a way pdfintake can't read exactly. |
+| `passwords_file_unsafe` | 2 | The saved passwords file can't be used as it is. |
+| `bad_pages` | 2 | The PDF doesn't have the pages `--pages` asks for. |
+| `bad_record_id` | 2 | What `--record` was given isn't a record id. |
+| `unknown_record` | 2 | There is no saved record with that id. |
+| `record_mismatch` | 5 | The PDF isn't the one the record describes. |
+| `internal_error` | 1 | An unexpected error. |
+
+### The last line
+
+| Key | Type | Meaning |
+|---|---|---|
+| `done` | object | The call's counts (below). Without this line, the output isn't complete. |
+
+### `done`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `inputs` | integer | How many inputs the call was given. |
+| `read` | integer | How many of them have a header and pages. |
+| `failed` | integer | How many of them have an error line. |
 
 ### `record`
 
@@ -189,6 +272,19 @@ With `-o FILE --json`, success prints one JSON object on standard output. It nev
 | `record` | The record id given with `--record`, or `null`. |
 | `notes` | `[{"code": "input_unchanged", "message": "…"}]`. |
 
+### The `--json` summary for many inputs
+
+From `read`, and from `text` with several inputs or `--paths-from`:
+
+| Key | Meaning |
+|---|---|
+| `exit` | The exit code of the whole call. |
+| `inputs` | One object for each input, in order: `{input, path, sha256, pages, range, layers, font_maps, flags, warnings}`, or `{input, path, error}` for one that failed. |
+| `done` | As in the last line. |
+| `format` | `jsonl` or `txt`. |
+| `output` | `{path, sha256, bytes}` of the file written. |
+| `notes` | `[{"code": "input_unchanged", "message": "…"}]`. |
+
 An error under `--json` is `{"exit": N, "error": {"code": …, "message": …}}`, with `refusal` (`{code, message}`) added for exit 4.
 
 ## Exit codes
@@ -197,7 +293,7 @@ An error under `--json` is `{"exit": N, "error": {"code": …, "message": …}}`
 |---|---|---|
 | 0 | Done, including a PDF without a text layer. | |
 | 1 | An unexpected error. Its message names only the kind of error, never a page's text. | `internal_error` |
-| 2 | Usage: the input is missing, isn't a regular file, or is an image or not a PDF at all; a page range the PDF doesn't have; an output that exists or would be the input; a bad or unknown record id. | `input_missing`, `input_not_file`, `unsupported_input`, `bad_pages`, `output_exists`, `output_is_input`, `bad_record_id`, `unknown_record` |
+| 2 | Usage: the input is missing, isn't a regular file, or is an image or not a PDF at all; no input at all, or several with an option that takes one; a page range the PDF doesn't have; an output that exists or would be the input; a bad or unknown record id. | `input_missing`, `input_not_file`, `unsupported_input`, `no_inputs`, `one_input_only`, `bad_pages`, `output_exists`, `output_is_input`, `bad_record_id`, `unknown_record` |
 | 4 | Refused: the PDF needs a password to open (`run` writes a searchable copy without one when a saved password opens it), or can't be read as a PDF. | `encrypted`, `damaged` |
 | 5 | Stale: the PDF isn't the record's output, or it changed while it was read. | `record_mismatch`, `input_changed` |
 

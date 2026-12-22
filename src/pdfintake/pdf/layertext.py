@@ -36,7 +36,7 @@ which pages were repaired, so a partly repaired page is flagged ``font_map_parti
 
 The text goes only to the caller: standard output, or a file the caller names, which ``stage``
 builds in ``<cache>/staging`` and the CLI hands to ``flow.commit``, the one writer into a user's
-folder. Nothing here logs or raises a page's text; errors carry codes, counts and page numbers.
+folder. ``text`` with several inputs goes through the loop ``read`` uses (ocrtext.py ``export_all``). Nothing here logs or raises a page's text; errors carry codes, counts and page numbers.
 
 A password-protected PDF is refused (``encrypted``, exit 4): ``run`` makes a searchable copy
 without a password when a saved password opens it, and ``text`` reads that copy. A file pdfium
@@ -54,7 +54,7 @@ import unicodedata
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TextIO
 
 from .. import __version__
 from ..errors import InputChanged, PdfIntakeError, Refused, StaleRecord, UsageError
@@ -109,8 +109,8 @@ class TextExport:
     record: dict[str, Any] | None       # what --record contributed, or None
     seal: "InputSeal"
     font_maps: str = "checked"          # record, checked or failed: what said which pages' fonts lack maps
+    input: int | None = None            # the input's number in the call, from 1; None for ``text`` with one input
     # ``pdfintake read`` only (ocrtext.py); None leaves the key, or the value ``text`` has, as it is.
-    input: int | None = None            # the input's number in the call, from 1
     route: str = "layer"                # ``ocr`` when a reader or the no-text detector looked at a page
     engines: dict[str, str] | None = None
     packs: list[dict[str, str]] | None = None
@@ -455,15 +455,20 @@ def chunks(export: TextExport, fmt: str) -> Iterator[str]:
     raise UsageError("bad_format", f"--format is jsonl or txt, not {fmt!r}.")
 
 
+def open_stage(folder: Path, fmt: str) -> TextIO:
+    """A new text file in ``folder`` (a folder of the cache), whose path is the handle's ``name``. What is
+    written into it goes to the caller's path through ``flow.commit``."""
+    return open(Path(folder) / f"text.{fmt}", "w", encoding="utf-8", newline="")
+
+
 def stage(export: TextExport, fmt: str, folder: Path) -> Path:
     """The export written into ``folder`` (a ``<cache>/staging`` folder) for ``flow.commit`` to copy
     to the caller's path."""
-    built = Path(folder) / f"text.{fmt}"
-    with open(built, "w", encoding="utf-8", newline="") as fh:
+    with open_stage(folder, fmt) as fh:
         for chunk in chunks(export, fmt):
             fh.write(chunk)
-    return built
+    return Path(fh.name)
 
 
 __all__ = ["FORMAT", "FORMAT_VERSION", "FORMATS", "LAYER_KINDS", "PageText", "TextExport", "check_input",
-           "chunks", "clean", "ordered", "parse_pages", "producer", "read", "record_parts", "stage"]
+           "chunks", "clean", "open_stage", "ordered", "parse_pages", "producer", "read", "record_parts", "stage"]

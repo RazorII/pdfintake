@@ -8,8 +8,10 @@ given (``--record``) is built and saved here too.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -513,6 +515,70 @@ def test_help_and_parse_pages():
     assert cli.main(["text", "--help"]) == EXIT_OK
 
 
+# --------------------------------------------------------------------------- one input keeps its form
+
+def _as_ever(pdf: Path) -> tuple[list[str], str]:
+    """What ``text`` printed for ``mixed_pdf`` before it took several inputs, as JSON lines and as plain
+    text, written out here key by key: a line that moved, came or went shows."""
+    version, engines = json.dumps(__version__), json.dumps(layertext._pdfium_versions())
+    rows = [(1, f"{FIRST}\n{SECOND}", "other", []), (2, "", "none", ["no_text_layer"]), (3, OURS, "pdfintake", []),
+            (4, "", "none", []), (5, OTHER, "other", [])]
+    lines = [f'{{"format": "pdfintake-text", "format_version": 1, "source_sha256": "{sha(pdf)}", '
+             f'"tool_version": {version}, "pages": 5, "range": [1, 5], "producer": {{"tool": "pdfintake", '
+             f'"tool_version": {version}, "route": "layer", "engines": {engines}, "packs": []}}, '
+             '"layers": {"pdfintake": 1, "other": 2, "none": 2}, "font_maps": "checked", "warnings": [], '
+             '"record": null}\n']
+    lines += [f'{{"page": {n}, "text": {json.dumps(text)}, "chars": {len(text)}, "layer": "{layer}", '
+              f'"flags": {json.dumps(flags)}, "lang": null, "lang_basis": null, "pack": null}}\n'
+              for n, text, layer, flags in rows]
+    return lines, "".join((f"{text}\n" if text else "") + "\f" for _, text, _, _ in rows)
+
+
+class _Console:
+    """A standard output in front of bytes that writes ``\\r\\n`` for a line break, as Windows does."""
+
+    def __init__(self) -> None:
+        self.raw = io.BytesIO()
+        self.text = io.TextIOWrapper(self.raw, encoding="utf-8", newline="\r\n")
+
+
+def test_one_input_prints_what_it_always_printed(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    pdf = mixed_pdf(tmp_path / "Mixed.pdf")
+    lines, plain = _as_ever(pdf)
+    for fmt, want in (("jsonl", "".join(lines)), ("txt", plain)):
+        assert call(capsys, "text", str(pdf), "--format", fmt) == (EXIT_OK, want, "")
+        assert call(capsys, "text", str(pdf), "--format", fmt, "--json") == (EXIT_OK, want, "")
+        dest = tmp_path / f"out.{fmt}"
+        code, out, err = call(capsys, "text", str(pdf), "--format", fmt, "-o", str(dest))
+        assert dest.read_bytes() == want.encode("utf-8") and code == EXIT_OK and err == ""
+        assert out == f"text: Mixed.pdf -> {dest} [pages 1-5: 1 pdfintake, 2 other, 2 none]\n"
+        code, out, _ = call(capsys, "text", str(pdf), "--format", fmt, "-o", str(dest), "--overwrite", "--json")
+        assert out == json.dumps({
+            "exit": 0, "input": {"path": str(pdf), "sha256": sha(pdf), "pages": 5}, "range": [1, 5], "format": fmt,
+            "output": {"path": str(dest), "sha256": sha(dest), "bytes": len(want.encode("utf-8"))},
+            "layers": {"pdfintake": 1, "other": 2, "none": 2}, "font_maps": "checked", "flags": {"no_text_layer": [2]},
+            "warnings": [], "record": None,
+            "notes": [{"code": "input_unchanged", "message": "The input file was not modified."}]},
+            ensure_ascii=False, indent=2) + "\n"
+
+
+@pytest.mark.parametrize("command,many", [("text", False), ("text", True), ("read", True)])
+def test_every_line_ends_in_a_bare_line_feed_on_windows_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                            capsys: pytest.CaptureFixture[str], command: str, many: bool):
+    pdf = build.write_pdf(tmp_path / "Letter.pdf", [build.PageSpec(texts=(build.TextSpec(FIRST, y=720),
+                                                                          build.TextSpec(SECOND, y=700)))])
+    argv = [str(pdf)] * 2 if many else [str(pdf)]
+    for fmt in ("jsonl", "txt"):
+        given = argv if fmt == "jsonl" else argv[:1]
+        want = call(capsys, command, *given, "--format", fmt)[1]
+        console = _Console()
+        with monkeypatch.context() as mp:
+            mp.setattr(sys, "stdout", console.text)
+            assert cli.main([command, *given, "--format", fmt]) == EXIT_OK
+        got = console.raw.getvalue()
+        assert b"\r" not in got and b"\n" in got and got == want.encode("utf-8")
+
+
 # --------------------------------------------------------------------------- the format's own document
 
 TEXT_DOC = Path(__file__).resolve().parents[1] / "docs" / "text-output.md"
@@ -568,6 +634,31 @@ def test_the_document_names_every_summary_key(tmp_path: Path, capsys: pytest.Cap
     code, out, _ = call(capsys, "text", str(pdf), "-o", str(tmp_path / "Mixed.jsonl"), "--json")
     assert code == EXIT_OK
     assert _doc_keys("The `--json` summary") == list(json.loads(out))
+
+
+def test_the_document_names_every_key_of_a_call_with_many_inputs(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    pdf, dest = mixed_pdf(tmp_path / "Mixed.pdf"), tmp_path / "out.jsonl"
+    code, out, _ = call(capsys, "text", str(pdf), str(tmp_path / "Gone.pdf"), "-o", str(dest), "--json")
+    summary = json.loads(out)
+    assert code == EXIT_USAGE and _doc_keys("The `--json` summary for many inputs") == list(summary)
+    row = next(r for r in _doc_table("The `--json` summary for many inputs") if r[0] == "`inputs`")
+    good, failed = (set(m.split(", ")) for m in re.findall(r"`{([a-z0-9_, ]+)}`", row[1]))
+    assert good == set(summary["inputs"][0]) and failed == set(summary["inputs"][1])
+    header, *_, error, done = [json.loads(ln) for ln in dest.read_text(encoding="utf-8").splitlines()]
+    assert set(header) == {*_doc_keys("Header keys"), *_doc_keys("Header keys", optional=True)}
+    assert _doc_keys("Error lines") == list(error) and _doc_keys("`error`") == list(error["error"])
+    assert _doc_keys("The last line") == list(done) and _doc_keys("`done`") == list(done["done"])
+
+
+def test_the_document_lists_the_error_codes_in_their_order():
+    from pdfintake import ocrtext
+    from pdfintake.intake.sniff import MAX_IMAGE_PIXELS
+
+    rows = {r[0].strip("`"): r for r in _doc_table("Error codes")}
+    assert list(rows) == list(ocrtext.ERROR_MESSAGES)
+    assert f"{MAX_IMAGE_PIXELS // 1_000_000} megapixels" in rows["too_many_pixels"][2]
+    for name, exits in (("input_missing", "2 or 5"), ("encrypted", "4"), ("record_mismatch", "5"), ("bad_pages", "2")):
+        assert rows[name][1] == exits
 
 
 def test_the_document_lists_the_flags_in_their_order():
@@ -675,7 +766,14 @@ def test_the_schema_matches_the_document_and_the_code():
                              "pdfintake-text.v1.schema.json")
     assert f"v{layertext.FORMAT_VERSION}.schema.json" in SCHEMA.name
     header, page = schema["$defs"]["header"], schema["$defs"]["page"]
-    assert schema["oneOf"] == [{"$ref": "#/$defs/header"}, {"$ref": "#/$defs/page"}]
+    assert schema["oneOf"] == [{"$ref": f"#/$defs/{kind}"} for kind in ("header", "page", "error", "done")]
+    # Each kind of line needs a key no other kind has, so a line that is none of them is refused.
+    error, done = schema["$defs"]["error"], schema["$defs"]["done"]
+    needed = [set(kind["required"]) for kind in (header, page, error, done)]
+    assert all(mine - set().union(*(o for o in needed if o is not mine)) for mine in needed)
+    assert error["required"] == _doc_keys("Error lines") and done["required"] == _doc_keys("The last line")
+    assert error["properties"]["error"]["required"] == _doc_keys("`error`")
+    assert done["properties"]["done"]["required"] == _doc_keys("`done`")
     assert header["required"] == _doc_keys("Header keys") and page["required"] == _doc_keys("Page keys")
     props = header["properties"]
     assert props["producer"]["required"] == _doc_keys("`producer`")

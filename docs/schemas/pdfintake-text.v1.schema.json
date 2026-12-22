@@ -2,10 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/RazorII/pdfintake/main/docs/schemas/pdfintake-text.v1.schema.json",
   "title": "pdfintake text, JSON lines, format version 1",
-  "description": "One line of `pdfintake text --format jsonl`: the header line first, then one line per page. docs/text-output.md is the format's contract. A reader ignores keys it doesn't know, so every object here allows keys it doesn't name.",
+  "description": "One line of `pdfintake text --format jsonl` or `pdfintake read`: a header line, then one line per page. `read`, and `text` with several inputs, give that for each input, an error line for an input that failed, and a last line. docs/text-output.md is the format's contract. A reader ignores keys it doesn't know, so every object here allows keys it doesn't name.",
   "oneOf": [
     {"$ref": "#/$defs/header"},
-    {"$ref": "#/$defs/page"}
+    {"$ref": "#/$defs/page"},
+    {"$ref": "#/$defs/error"},
+    {"$ref": "#/$defs/done"}
   ],
   "$defs": {
     "header": {
@@ -162,6 +164,45 @@
         "lang": {"type": ["array", "null"], "items": {"type": "string"}},
         "lang_basis": {"type": ["string", "null"], "enum": ["forced", "hinted", "detected", null]},
         "pack": {"type": ["string", "null"]}
+      }
+    },
+    "error": {
+      "title": "An error line",
+      "description": "Only `pdfintake read`, or `pdfintake text` with several inputs, gives it: in the place of the header and the pages of an input that failed.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["input", "error"],
+      "properties": {
+        "input": {"type": "integer", "minimum": 1},
+        "error": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["code", "exit", "message"],
+          "properties": {
+            "code": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+            "exit": {"type": "integer", "enum": [1, 2, 3, 4, 5]},
+            "message": {"type": "string"}
+          }
+        }
+      }
+    },
+    "done": {
+      "title": "The last line",
+      "description": "Only `pdfintake read`, or `pdfintake text` with several inputs, gives it. Without it, the output isn't complete.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["done"],
+      "properties": {
+        "done": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["inputs", "read", "failed"],
+          "properties": {
+            "inputs": {"type": "integer", "minimum": 1},
+            "read": {"type": "integer", "minimum": 0},
+            "failed": {"type": "integer", "minimum": 0}
+          }
+        }
       }
     }
   }

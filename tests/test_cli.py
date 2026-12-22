@@ -126,6 +126,14 @@ def test_help_exits_0(capsys: pytest.CaptureFixture[str]):
     ["passwords", "add", "--from-file", "x", "--password", PASSWORD],
     ["packs"],
     ["record", "show"],
+    ["text"],
+    ["read"],
+    ["read", "a.pdf", "--bogus"],
+    ["read", "a.pdf", "--pages", "1"],                          # a page read alone can get another language
+    ["read", "a.pdf", "--no-thorough"],                         # read never uses the saved setting
+    ["read", "a.pdf", "--password-file", "pw.txt"],
+    ["read", "a.pdf", "--lang", ""],
+    ["read", "a.pdf", "--lang", "de", "--force-lang", "fr"],
 ])
 def test_argument_errors_exit_2(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, argv: list[str]):
     rec = Recorder([make_record([Path("/tmp/a.pdf")])])
@@ -560,7 +568,9 @@ def test_no_command_reads_stdin(capsys: pytest.CaptureFixture[str], monkeypatch:
     monkeypatch.setattr(sys, "stdin", _NoReads())
     monkeypatch.setattr(flow, "run", Recorder([make_record([tmp_path / "a.pdf"])]).run)
     for argv in (["--version"], ["run", "a.pdf", "--json"], ["run", "--json"],
-                 ["apply", "r-20261105-1a2b3c4d", "--choice", "smaller", "--json"], ["packs", "path"]):
+                 ["apply", "r-20261105-1a2b3c4d", "--choice", "smaller", "--json"], ["packs", "path"],
+                 ["read", "--json"], ["text", "--json"], ["read", "-", "--json"], ["text", "-", "--json"],
+                 ["read", "--paths-from", "-", "--json"]):
         cli.main(argv)
     capsys.readouterr()
 

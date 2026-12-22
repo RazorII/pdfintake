@@ -15,7 +15,7 @@
   codes and either all three kit codes or none of them.
   A table counts when its first header cell is ``Code``, ``Exit``, ``Exit code``, ``Exit status`` or
   ``Outcome``; the skill may instead give one bold bullet per outcome (``- **0.** …``, ``- **1:** …``).
-* Where SKILL.md, README.md or docs/decision-record.md give the order in which several records decide
+* Where SKILL.md, README.md, docs/decision-record.md or docs/text-output.md give the order in which several records decide
   the process exit ("2, then 3, 1, 4, 5, 0"), it is ``record.EXIT_PRIORITY`` exactly.
 * Every warning code in ``record.WARNING_CODES`` is explained in SKILL.md, and so are
   ``copy_unlocked`` and ``skipped_no_password``, which the skill always reports (DESIGN §10.2, §12.6).
@@ -356,8 +356,8 @@ def test_record_doc_exit_table_is_exactly_the_run_and_apply_codes():
     assert codes == MAIN_CODES, f"decision-record.md documents {sorted(codes)}; a record carries {sorted(MAIN_CODES)}"
 
 
-@pytest.mark.parametrize("doc,required", [(SKILL, True), (RECORD_DOC, True), (README, False)],
-                         ids=["SKILL", "decision-record", "README"])
+@pytest.mark.parametrize("doc,required", [(SKILL, True), (RECORD_DOC, True), (TEXT_DOC, True), (README, False)],
+                         ids=["SKILL", "decision-record", "text-output", "README"])
 def test_the_exit_priority_order_is_the_records(doc: Path, required: bool):
     record = _record_module()
     found = priority_sequences(_read(doc))
@@ -647,6 +647,22 @@ def test_the_skill_merges_images_by_default():
     assert "Otherwise pass `--separate`" not in flags
     line = next((ln for ln in flags.splitlines() if "Several images" in ln), "")
     assert "one PDF" in line and "default" in line and "--separate" in line
+
+
+def test_the_skill_gets_the_words_in_the_form_that_carries_page_flags():
+    # Plain text has no page flags and nothing prints them, so doubtful words would be passed on as good ones.
+    body = titled_section(_read(SKILL), "Only the words")
+    commands = [ln for block in re.findall(r"```\n(.*?)```", body, flags=re.S) for ln in block.splitlines()]
+    assert [c.split()[:2] for c in commands] == [["pdfintake", "read"], ["pdfintake", "text"], ["pdfintake", "read"]]
+    assert [c for c in commands if "txt" in c] == []
+    assert "Don't pass `--format txt`: plain text leaves out the page flags" in body
+
+
+def test_the_readme_says_that_a_shorter_new_read_can_win():
+    # test_read.py: a much shorter read in a language pdfintake recognized replaces the old layer (layer_shrank),
+    # and a page with a broken font map is read with OCR as evidence.
+    body = titled_section(_read(README), "Text without a PDF")
+    assert "`layer_shrank`" in body and "never read with OCR" not in body
 
 
 def test_the_skill_chmods_only_a_path_it_chose():

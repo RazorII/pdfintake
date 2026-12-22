@@ -690,6 +690,18 @@ def test_the_document_pins_the_values_and_the_version():
     assert maps == ["record", "checked", "failed"]
 
 
+# Exit-2 codes neither text nor read can give: apply's, those of run's own options, export's and packs', and the
+# checks of values the two commands' argument parser or their own code has already settled.
+NOT_FROM_TEXT_OR_READ = {
+    "already_applied", "bad_choice", "no_offer", "no_output", "not_an_option", "one_answer",
+    "add_only_and_layer_flag", "copy_never_overwrites", "mixed_inputs", "no_free_name", "out_and_outdir",
+    "out_needs_one_output",
+    "bad_provenance", "export_dest_invalid", "export_dest_outside_cache", "not_a_pdf",
+    "bad_pack_id", "base_pack_kept", "unknown_pack",
+    "bad_fetch", "bad_format", "bad_work_key", "bad_work_kind", "not_an_image", "prune_outside_cache",
+}
+
+
 def test_the_document_gives_every_exit_and_its_codes():
     from pdfintake import ocrtext, passwords, refusals
     from pdfintake.errors import EXIT_SETUP
@@ -701,12 +713,74 @@ def test_the_document_gives_every_exit_and_its_codes():
     assert all(code in rows[int(exit_[0])] for code, exit_ in exits.items())
     assert rows[EXIT_OK] == set() and rows[EXIT_FAILED] == {code for code, exit_ in exits.items() if exit_ == "1"}
     assert rows[EXIT_SETUP] == {"base_pack_missing"}
-    src = "\n".join(f.read_text(encoding="utf-8") for f in (Path(__file__).resolve().parents[1] / "src").rglob("*.py"))
-    raised = set(re.findall(r'UsageError\(\s*"([a-z_]+)"', src)) | {passwords.UNSAFE}
-    assert rows[EXIT_USAGE] <= raised, rows[EXIT_USAGE] - raised
-    assert {"input_missing", "input_not_file", "unsupported_input", "bad_pages"} <= rows[EXIT_USAGE]
+    package = Path(__file__).resolve().parents[1] / "src" / "pdfintake"
+    src = "\n".join(f.read_text(encoding="utf-8") for f in package.rglob("*.py") if f.parent.name != "kit")
+    # bad_arguments is the argument parser's (cli._argument_error); every other code is a UsageError's.
+    raised = set(re.findall(r'UsageError\(\s*"([a-z_]+)"', src)) | {passwords.UNSAFE, "bad_arguments"}
+    assert "bad_arguments" in src and NOT_FROM_TEXT_OR_READ <= raised | set(record.USAGE_CODES)
+    assert rows[EXIT_USAGE] == raised - NOT_FROM_TEXT_OR_READ, "the document says that this list is complete"
     assert rows[EXIT_REFUSED] == {"encrypted", "damaged"} and rows[EXIT_REFUSED] <= set(refusals.CODES)
     assert rows[EXIT_STALE] == {"record_mismatch", "input_changed"}
+
+
+def _doc_section(title: str) -> str:
+    """The text under ``### title`` or ``## title`` in docs/text-output.md, up to the next heading."""
+    body = TEXT_DOC.read_text(encoding="utf-8")
+    return re.split(r"^#+ ", re.split(rf"^#+ {re.escape(title)}\n", body, flags=re.M)[1], flags=re.M)[0]
+
+
+def test_plain_text_leaves_out_the_page_flags_and_the_document_says_so(env: Env, tmp_path: Path,
+                                                                       monkeypatch: pytest.MonkeyPatch,
+                                                                       capsys: pytest.CaptureFixture[str]):
+    from pdfintake import passwords
+
+    monkeypatch.setattr(passwords, "_config_root", lambda: tmp_path / "config")
+    env.lines["*"] = []
+    photo, dest = tmp_path / "photo.png", tmp_path / "photo.txt"
+    page_image().save(photo)
+    code, out, _ = call(capsys, "read", str(photo))
+    assert code == EXIT_OK and "no_text_found" in json.loads(out.splitlines()[1])["flags"]
+    assert call(capsys, "read", str(photo), "--format", "txt") == (EXIT_OK, "\f", "")
+    code, out, _ = call(capsys, "read", str(photo), "--format", "txt", "-o", str(dest), "--json")
+    assert code == EXIT_OK and json.loads(out)["inputs"][0]["flags"]["no_text_found"] == [1]
+    said = _doc_section("Plain text")
+    assert "Page flags are left out, and nothing prints them" in said and "`-o FILE --json`" in said
+
+
+def test_the_document_says_when_read_warns_of_no_text_layer_and_where(env: Env, tmp_path: Path,
+                                                                      monkeypatch: pytest.MonkeyPatch,
+                                                                      capsys: pytest.CaptureFixture[str]):
+    from pdfintake import passwords
+
+    monkeypatch.setattr(passwords, "_config_root", lambda: tmp_path / "config")
+    photo = tmp_path / "photo.png"
+    page_image().save(photo)
+    env.lines["*"] = ["Zxq 48"]                          # too little to tell a language by
+    for n, option in enumerate(("--lang", "--force-lang")):
+        code, out, err = call(capsys, "read", str(photo), option, "none")
+        header, page, _ = [json.loads(ln) for ln in out.splitlines()]
+        assert code == EXIT_OK and (page["text"], page["flags"]) == ("", ["no_text_layer"]), option
+        assert [w["code"] for w in header["warnings"]] == ["no_text_layer"] and "warning no_text_layer" in err
+        for fmt in ("jsonl", "txt"):
+            code, out, err = call(capsys, "read", str(photo), option, "none", "--format", fmt, "-o",
+                                  str(tmp_path / f"{n}.{fmt}"))
+            assert code == EXIT_OK and "warning no_text_layer" in out and err == "", fmt
+        assert f"`{option} none`" in _doc_section("Flags")
+        row = next(r for r in _doc_table("The `read` command") if r[0].startswith(f"`{option} "))
+        assert "With `none`" in row[1], option
+    env.lines["*"] = []                                  # nothing to find: only the page says so
+    header, page, _ = [json.loads(ln) for ln in call(capsys, "read", str(photo))[1].splitlines()]
+    assert header["warnings"] == [] and "no_text_found" in page["flags"] and "no_text_layer" not in page["flags"]
+    row = next(r for r in _doc_table("`warnings`") if r[0] == "`no_text_layer`")
+    assert "the flag `no_text_layer`" in row[1] and "`no_text_found`" in row[1]
+    assert "on standard output when `-o FILE` takes the text" in _doc_section("`warnings`")
+
+
+def test_the_document_names_the_cache_folders_the_first_clean_up_empties():
+    from pdfintake import fsutil
+
+    said = _doc_section("What `read` leaves behind")
+    assert [kind for kind in fsutil.PRUNABLE_KINDS if f"`{kind}/`" not in said] == []
 
 
 # --------------------------------------------------------------------------- the format's JSON Schema

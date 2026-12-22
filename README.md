@@ -149,7 +149,7 @@ Example Furniture Company, Sample Street 12
 ```
 
 - **Many files in one call.** `pdfintake read 'a.pdf' 'b.jpg'` prints JSON lines, each file's as soon as it's read. A file that can't be read gets one error line and the rest carry on. The last line counts them; without it, the output isn't complete.
-- **Text that's already there is used.** A page with real text is never read with OCR. If a new read of an old scan comes out worse than the text it already had, you get the old text.
+- **OCR never replaces real text.** A page that has it keeps it. A scan that already carries another tool's invisible text is read again, as in `run`. You get the old words back only if the new read finds nothing, or if it's much shorter and pdfintake couldn't tell the page's language or had no pack for it. Otherwise you get the new words, and a page that's now much shorter has the flag `layer_shrank`. Flags are in the JSON lines; plain text leaves them out.
 - **Nothing is kept.** `read` writes no PDF and no record, and deletes its working files when it ends.
 - **Thorough mode** is used only with `--thorough`, even if you turned it on for `run`.
 

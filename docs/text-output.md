@@ -9,11 +9,11 @@ Both commands give a file's text, page by page, so a search index or a script ne
 
 If you want both the words and a searchable PDF, run `pdfintake run` once and use `text` on what it writes. That way the pages are read with OCR only once.
 
-Neither command changes a file it's given, writes a PDF or saves a record. `text` reads each page's text from its CropBox the same way `verify`'s `text_retention` check does after every build, so it gives exactly what pdfintake verified. `read` builds the PDF `run` would write in a work folder, checks its text, and gives the text from there. `read` and its kinds of line are there from pdfintake 0.5.9 on.
+Neither command changes a file it's given, writes a PDF or saves a record. `text` reads each page's text from its CropBox the same way `verify`'s `text_retention` check does after every build, so it gives exactly what pdfintake verified. `read` builds the PDF `run` would write in a work folder, checks its text, and gives the text from there. The OCR engines that read a page are called *readers* here. `read` and its kinds of line are there from pdfintake 0.5.9 on.
 
 This page is the format's contract: the keys, values, codes, options and exit codes below are checked against the code by `tests/test_text.py` and `tests/test_docs.py`. The code is `src/pdfintake/pdf/layertext.py` (the export), `src/pdfintake/ocrtext.py` (`read`, and many inputs in one call), and `cli._cmd_text` and `cli._cmd_read` (the commands).
 
-The JSON lines also have a JSON Schema (Draft 2020-12), [schemas/pdfintake-text.v1.schema.json](schemas/pdfintake-text.v1.schema.json), and `tests/test_text.py` validates real output against it. Like a reader, it accepts keys it doesn't name.
+The JSON lines also have a JSON Schema (Draft 2020-12), [schemas/pdfintake-text.v1.schema.json](schemas/pdfintake-text.v1.schema.json), and `tests/test_text.py` validates real output against it. It accepts keys it doesn't name, as a program that uses the lines should.
 
 ## The `text` command
 
@@ -44,12 +44,12 @@ pdfintake read INPUT... [--paths-from FILE] [-o FILE|-] [--format jsonl|txt] [--
 | `--paths-from FILE` | As for `text`. |
 | `-o FILE`, `--out FILE` | As for `text`. |
 | `--format jsonl\|txt` | As for `text`. |
-| `--lang CODE[,CODE]\|none` | The language of pages detection was unsure about. A code no language pack answers to is exit 2 before any input is opened (`unknown_language`), where `run` finds it at the first page it has to read. |
+| `--lang CODE[,CODE]\|none` | The language of pages detection was unsure about. With `none`, those pages get no text. A code no language pack answers to is exit 2 before any input is opened (`unknown_language`), where `run` finds it at the first page it has to read. |
 | `--force-lang CODE[,CODE]\|none` | The language of every page that is read. With `none`, no page is. |
 | `--keep-existing-layer` | Take the text of pages that carry another tool's invisible text layer from that layer. |
 | `--fetch auto\|never` | `auto` (the default) downloads the language packs a file needs. `never` stays offline, and a page whose pack isn't installed is read with English. |
-| `--thorough` | Also read every OCR page with thorough mode's reader. A saved setting for thorough mode doesn't count here: `read` uses it only with this flag. |
-| `--no-text-stop on\|off` | `on`: look for any text in each image first, and don't read an image where none is found. That look can miss very pale or very small print, or a single word, and then the image's text is lost. `off` (the default) reads every image. PDFs are always read. |
+| `--thorough` | Also read every OCR page with thorough mode's reader, dots.mocr. That needs a Mac with Apple silicon and has to be set up first ([README](../README.md#thorough-mode-apple-silicon-opt-in)). A saved setting for thorough mode doesn't count here: `read` uses it only with this flag. |
+| `--no-text-stop on\|off` | `on`: check each image for any text first, and don't read an image where none is found. The check can miss very pale or very small print, or a single word, and then the image's text is lost. `off` (the default) reads every image. PDFs are always read. |
 | `--passwords-file FILE` | The file with the passwords to try on a password-protected PDF, instead of the saved ones. |
 | `--workers N` | How many engine reads run at once, 1 to 16. |
 | `--overwrite` | As for `text`. |
@@ -64,7 +64,7 @@ In four cases the words come from somewhere else:
 1. **`run` would add no text.** It would write nothing, or a file with the same words, as for a letter that was never scanned. `read` gives the words the file already has.
 2. **The new read of an old text layer is worse.** `run` replaces another tool's invisible layer. `read` keeps a page's old words when the new read found nothing. It also keeps them when the new read has under 80% of the old text's characters and the page's language couldn't be told, or its language pack wasn't there. Old text of which 5% or more is unreadable characters never wins over a read that found something.
 3. **`run` can't rewrite the PDF,** such as an XFA form, or the new text didn't pass its check. `read` gives the words the file already has, and the header's `warnings` say why. If the check failed and the file has no words of its own, it's an error line (`verify_failed`), never empty pages.
-4. **The look for text found none in an image** (only with `--no-text-stop on`). Its page is empty, with `no_text_found`.
+4. **The check for text found none in an image** (only with `--no-text-stop on`). Its page is empty, with `no_text_found`.
 
 A PDF that needs a password is opened with a saved one, as in `run`. If none opens it, `read` gives an error line with exit 4, where `run` skips the file with exit 0.
 
@@ -72,7 +72,7 @@ A PDF that needs a password is opened with a saved one, as in `run`. If none ope
 
 It keeps no PDF, no record and no text. It works in a folder of its own in the cache and removes that folder when it ends, or when it's stopped. If it's killed before it can do that, the next `run` or `read`, or `text` with a list of inputs, removes what's left. A folder killed right at its start, or while it was being removed, stays until it's ten minutes old. On Windows a killed call's folder can stay for up to 14 days.
 
-Using a language pack leaves the same things as in `run`, with nothing from your file in them: the downloaded pack, links to its models and the result of its self-check. `read` also starts with the clean-up `run` starts with. That can remove other files than its own: work folders nobody has touched for 14 days, and the half-written output of a `run` that was killed.
+Using a language pack leaves the same things as in `run`, with nothing from your file in them: the downloaded pack, links to its models and the result of its self-check. `read` also starts with the clean-up `run` starts with. That can remove other files than its own: anything in the cache's `work/` and `staging/` folders that nothing has touched for 14 days, and the half-written output of a `run` that was killed. `staging/` holds the smaller copies `run` keeps ready, so a later `apply --choice smaller` has to build its copy again.
 
 ## JSON lines
 
@@ -139,7 +139,7 @@ The engines depend on the computer and the language: on a Mac, `vision` is there
 |---|---|---|
 | `tool` | string | Always `pdfintake`. |
 | `tool_version` | string | pdfintake's version, as in the header. |
-| `route` | string | `layer`: no page was looked at with OCR, as always from `text`. `ocr`: `read` had a reader, or the look for any text, look at a page. Up to pdfintake 0.5.8 it could only be `layer`. |
+| `route` | string | `layer`: no page was looked at with OCR, as always from `text`. `ocr`: at least one page was, by a reader or by the check for text (`--no-text-stop on`). Up to pdfintake 0.5.8 it could only be `layer`. |
 | `engines` | object | The pdfium build that read the layer: `{"pdfium": "…", "pypdfium2": "…"}`. `read` adds each OCR engine that looked at a page, with the name and version `pdfintake doctor --json` gives. |
 | `packs` | array | The language packs OCR used, each `{"id": "…", "version": "…"}` as in `pdfintake packs list --json`; the English base pack is one whenever OCR ran, because detection reads with it. Always `[]` from `text`. |
 | `options` | object | Optional: only from `read`. What changed the text (below). |
@@ -249,11 +249,11 @@ The record also gives each page it read with OCR its `lang`, `lang_basis` and `p
 
 | Code | Where it comes from | What it means |
 |---|---|---|
-| `no_text_layer` | the PDF | The page holds pictures and no text. After `text`, use `pdfintake read` for its words, or `run` for a searchable PDF. From `read`, `run` doesn't help either. With `--force-lang none`, leave that option out. With a reason in the header's `warnings`, such as `xfa`, give `read` a picture of the page, such as a screenshot. Otherwise words were found that couldn't be written, so look at the page yourself. |
+| `no_text_layer` | the PDF | The page holds pictures and no text. What to do is below the table. |
 | `garbled_text` | the PDF | Letters whose font has no map to text, so they read as something else. |
 | `font_map_partial` | `read`, or `--record` | The font's map to text was rebuilt only in part. The letters that couldn't be identified read as �. |
 | `image_text_not_read` | the PDF | The page has printed text and pictures, and the pictures weren't read. Words inside them are missing. |
-| `layer_dropped_chars` | no page | No page has this code today, because it's said about a whole file: from `read` in the header's `warnings`, from `run` in the record's. `text --record` doesn't pass it on. |
+| `layer_dropped_chars` | no page | No page has this code, because it's said about a whole file: from `read` in the header's `warnings`, from `run` in the record's. `text --record` doesn't pass it on. |
 | `number_with_letter` | `read`, or `--record` | A number was read with a letter where a digit belongs, so check it against the page. |
 | `agreement_low` | `read`, or `--record` | The readers agreed less than usual, so some words may be wrong. |
 | `fallback_used` | `read`, or `--record` | The readers couldn't settle the page, so the text comes from the fallback reader alone. |
@@ -267,6 +267,14 @@ The record also gives each page it read with OCR its `lang`, `lang_basis` and `p
 | `orientation_disagree` | `read`, or `--record` | The two checks of which way is up disagreed, so the page was read as it lies. |
 | `not_turned_annotations` | `read`, or `--record` | The page looks sideways, but it has annotations, so it wasn't turned and may have been read badly. |
 | `render_capped` | `read`, or `--record` | The page is very large and was read at a lower resolution, so small print may be wrong. |
+
+What to do about `no_text_layer`:
+
+- **From `text`:** use `pdfintake read` for the page's words, or `pdfintake run` for a searchable PDF.
+- **From `read`:** there are three possible reasons, and `run` with the same options doesn't help with any of them.
+  - You passed `--lang none` or `--force-lang none`. Leave that option out.
+  - The header's `warnings` give a reason, such as `xfa`. Give `read` a picture of the page, such as a screenshot.
+  - Neither is the case. Then words were found that couldn't be written, so look at the page yourself.
 
 ### Flags only `read` gives
 
@@ -290,30 +298,30 @@ The warnings a record carries are explained in [decision-record.md](decision-rec
 
 ### `warnings`
 
-`no_text_layer` (as `{"code": "no_text_layer", "message": "…", "page": null}`) when no exported page has text and at least one holds pictures. What to do then is under *Flags*. A PDF of blank pages gets no warning. Without `--json`, warnings also go to standard error.
+Each warning is about the whole file: `{"code": "no_text_layer", "message": "…", "page": null}`. Without `--json` they're also printed for a person: on standard error, or on standard output when `-o FILE` takes the text.
 
 `text` gives only the first of these codes; the others come from `read`, in this order:
 
 | Code | What it means |
 |---|---|
-| `no_text_layer` | No page given has text, and at least one holds pictures. |
+| `no_text_layer` | No page given has text, and at least one has the flag `no_text_layer`. What to do is under *Flags*. A PDF of blank pages doesn't get this warning. Nor does a photo or a scan `read` found no words in: only its pages say so, with `no_text_found`. |
 | `xfa` | An XFA form, which pdfintake doesn't change or read with OCR, so this is the text the file already has. |
 | `xmp_unreadable` | The PDF's metadata can't be read, so no page was read with OCR and this is the text the file already has. |
 | `detectors_disagree` | Two checks of the PDF's signatures and restrictions disagree, so no page was read with OCR and this is the text the file already has. |
 | `verify_failed` | The text `read` made didn't pass its check, so this is the text the file already has. |
 | `old_layer_not_removed` | An old text layer can't be taken out safely, so this is the text the file already has. |
-| `thorough_unavailable` | `--thorough` was given but can't run here, so the regular readers read every page alone. |
+| `thorough_unavailable` | `--thorough` was given but can't run here, because this isn't a Mac with Apple silicon or thorough mode isn't set up. The regular readers read every page alone. |
 | `layer_dropped_chars` | Some characters a reader found couldn't be written. They are missing from the text this call read. Where it gives the text the file already has instead, nothing is missing. |
 
 ## Plain text
 
-`--format txt`, for one input: each page's `text`, ending in a line break when it has any, then a form feed (`\f`), as pdftotext writes it. So page N of the range is the Nth piece of a split on `\f`. Plain text has no place for warnings or errors: a warning goes to standard error, and an error stops the command.
+`--format txt`, for one input: each page's `text`, ending in a line break when it has any, then a form feed (`\f`), as pdftotext writes it. So page N of the range is the Nth piece of a split on `\f`. Plain text has no place for anything else. An error stops the command, and the header's warnings are printed as described under *`warnings`*. **Page flags are left out, and nothing prints them,** so a page with missing or doubtful words looks like any other. If that matters, use JSON lines, or `-o FILE --json`, whose summary lists the flags.
 
 ## Where the text goes
 
 **Standard output** is the default (`-o -` too). An input's lines are written together, once that input is done and its checks have passed, so a failure never leaves half an input. With several inputs, the lines of the finished ones are already out when a later one fails or the command is stopped; only the last line says that all of them are there. Without `--json`, warnings and errors also go to standard error, as `input 3: …` when the lines are the ones for many inputs.
 
-**`-o FILE`** writes the export to a file you name, and only when every input is done, so a failure never leaves half an export. An input that fails doesn't stop the file: it has its error line in it. If the command is stopped, or a file it had already read changes meanwhile, nothing is written. The file is built in the cache and copied into place by the same writer `run` uses: never over an existing file without `--overwrite`, never onto an input, never into the cache.
+**`-o FILE`** writes the export to a file you name, and only when every input is done, so a failure never leaves half an export. An input that fails doesn't stop the file: it has its error line in it. If the command is stopped, or a file it had already read changes meanwhile, nothing is written. The file is built in the cache and copied into place by the same writer `run` uses: never over an existing file without `--overwrite`, never onto an input, never into the cache. Without `--json`, a short summary goes to standard output, with the warnings and each input's error.
 
 Wrong arguments, a list that can't be read and an output that's in the way are found before the first input is opened. They stop the command with exit 2 and give no lines.
 
@@ -356,10 +364,12 @@ An error under `--json` is `{"exit": N, "error": {"code": …, "message": …}}`
 |---|---|---|
 | 0 | Done, including a PDF without a text layer and a page where no text was found. | |
 | 1 | An unexpected error, whose message names only the kind of error, never a page's text. From `read` also an image it can't take in without losing something, or new text that didn't pass its check. | `internal_error`, `verify_failed`, `unreadable_image`, `assemble_check`, `too_many_pixels`, `jpeg_precision`, `jpeg_process`, `multi_frame`, `image_mode`, `bit_depth`, `sub_images`, `associated_alpha` |
-| 2 | Usage: an input that is missing, isn't a regular file or isn't a kind this command reads; no input at all, or several with an option that takes one; a page range the PDF doesn't have; an output that exists or would be an input; a bad or unknown record id; a language no pack answers to; a passwords file pdfintake won't use. | `input_missing`, `input_not_file`, `unsupported_input`, `no_inputs`, `one_input_only`, `bad_pages`, `output_exists`, `output_is_input`, `bad_record_id`, `unknown_record`, `unknown_language`, `passwords_file_unsafe` |
+| 2 | Usage: an option the command doesn't know, or a value it can't take; an input that is missing, isn't a regular file or isn't a kind this command reads; no input at all, or several with an option that takes one; a list of paths that can't be read; a page range the PDF doesn't have; an output that exists, would be an input or can't be written there; a bad or unknown record id, or a record that can't be read; a language no pack answers to; a passwords file pdfintake won't use. | `bad_arguments`, `bad_workers`, `input_missing`, `input_not_file`, `unsupported_input`, `no_inputs`, `one_input_only`, `paths_from_missing`, `paths_from_not_a_file`, `paths_from_too_large`, `paths_from_not_utf8`, `bad_pages`, `output_exists`, `output_is_input`, `output_is_folder`, `output_in_cache`, `output_folder_missing`, `output_folder_not_writable`, `output_name_too_long`, `output_in_use`, `write_conflict`, `bad_record_id`, `unknown_record`, `record_invalid`, `bad_language_code`, `lang_none_with_codes`, `unknown_language`, `passwords_file_unsafe` |
 | 3 | Setup, from `read` only: something it needs isn't there or doesn't work, such as the English data. `pdfintake doctor` says what. | `base_pack_missing` |
 | 4 | Refused: the PDF needs a password to open and `read` has none that opens it (`text` never tries one), or it can't be read as a PDF. | `encrypted`, `damaged` |
 | 5 | Stale: the PDF isn't the record's output, or an input changed while it was read. | `record_mismatch`, `input_changed` |
+
+The list for exit 2 is complete. For the other exits it gives the usual codes.
 
 With several inputs, the call exits with the most important code among them: 2, then 3, 1, 4, 5, 0. Each error line's `exit` is that input's own.
 
@@ -369,6 +379,6 @@ If the program reading standard output stops early, as `head` does, the command 
 
 ## Compatibility
 
-`format_version` 1's keys are never removed or renamed, and what they mean never changes. A new key, code or kind of line can be added without changing the version, so a reader skips keys and kinds of line it doesn't know. Removing a key, or changing what one means, is format version 2. A new flag code can be added to the list; a reader that meets one it doesn't know treats the page's text as doubtful.
+`format_version` 1's keys are never removed or renamed, and what they mean never changes. A new key, code or kind of line can be added without changing the version, so a program that uses the lines skips keys and kinds of line it doesn't know. Removing a key, or changing what one means, is format version 2. A new flag code can be added to the list; a program that meets one it doesn't know treats the page's text as doubtful.
 
 That's why `read` and many inputs in one call are still version 1. `text` with one input gives the same keys it always gave. The new keys, codes and kinds of line are only in output that didn't exist before 0.5.9. The one key with a new value is `producer.route`: it was documented as `layer`, the only value it could have, and `read` can now give `ocr`.

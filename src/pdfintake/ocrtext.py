@@ -28,8 +28,10 @@ opened copy. A locked file none opened is refused (``encrypted``), as ``text`` r
 
 **It leaves nothing behind.** No PDF, no record and no cache entry: the work folder goes when the
 input is done, whatever happened, and ``reading`` starts by removing what a killed call left
-(``flow._sweep_orphans``). Nothing here writes a file, and no error, warning or log holds a page's
-text. A saved thorough setting is ignored: only ``ReadOptions.thorough`` turns it on.
+(``flow._sweep_orphans``). What stays is what using a pack always leaves, with nothing from a document
+in it: a fetched pack, its models' links and its self-check's result. Nothing here writes a file, and
+no error, warning or log holds a page's text. A saved thorough setting is ignored: only
+``ReadOptions.thorough`` turns it on.
 """
 
 from __future__ import annotations

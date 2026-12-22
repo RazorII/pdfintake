@@ -23,6 +23,9 @@ top-left corner. Text is passed raw; normalisers run in the pipeline.
 recogniser, classifier off, so text turned 180 degrees stays unreadable and loses the vote. It
 takes the two by their base-pack keys (``rapid-det`` and ``rapid-rec-latin``, with or without the
 ``en:`` prefix) and ignores every other entry, so a caller may pass the base pack's whole model map.
+
+``open_detector`` is the no-text stop of ``pdfintake read`` (``flow._no_text``): the same detector
+without a recogniser, asked only whether there is any text on a page. Whatever goes wrong, it says yes.
 """
 
 from __future__ import annotations
@@ -85,6 +88,8 @@ def _rapidocr() -> Any:
 NAME = "rapidocr"
 PLATFORM_KEYS = frozenset({"darwin-arm64", "win-amd64", "linux-x86_64", "linux-aarch64"})
 VOTER_USE_ID = "orient_vote"
+DETECTOR_USE_ID = "no_text_stop"
+DETECTOR_TIMEOUT_S = 60.0                  # per page, both looks together; as long as one orientation read
 VOTER_DET_KEY = "rapid-det"                # the base pack's detector (packs/en)
 VOTER_REC_KEY = "rapid-rec-latin"          # the base pack's Latin recogniser (packs/en)
 BASE_PREFIX = "en:"
@@ -395,6 +400,86 @@ class _Session:
         self._ocr = None  # type: ignore[assignment]
 
 
+def _local_contrast(arr: "np.ndarray") -> "np.ndarray":
+    """``arr`` (BGR) with its lightness stretched tile by tile (CLAHE), so print a few levels darker
+    than the paper stands out even where the rest of the picture uses the full range."""
+    import cv2
+
+    lab = cv2.cvtColor(arr, cv2.COLOR_BGR2LAB)
+    lab[:, :, 0] = cv2.createCLAHE(clipLimit=4.0, tileGridSize=(8, 8)).apply(lab[:, :, 0])
+    return cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
+
+
+class _Detector:
+    """The text detector alone, with one question: is there any text on this page?
+
+    It always has a rapidocr instance of its own. rapidocr keeps the ``use_rec=False`` of a call for
+    every later call of the same instance, so a reader, a voter or the orientation check that shared
+    it would find no text on any page after this one, without an error."""
+
+    def __init__(self, resolved: _Resolved) -> None:
+        self.use_id = DETECTOR_USE_ID
+        self._lock = threading.Lock()
+        params: dict[str, Any] = {
+            "Global.use_cls": False,
+            "Global.use_rec": False,
+            "Global.log_level": "critical",
+            "Det.model_path": str(resolved.det),
+            "Rec.model_path": str(resolved.rec),       # never loaded, but no model is ever picked for us
+            "EngineConfig.onnxruntime.intra_op_num_threads": INTRA_OP_THREADS,
+        }
+        try:
+            self._ocr = _rapidocr()(params=params)
+            self._ocr._load_det_model()
+        except Exception as exc:
+            raise EngineFailure("rapidocr_open_failed",
+                                f"rapidocr could not load its models: {type(exc).__name__}: {_short(exc)}",
+                                engine=NAME, use_id=self.use_id) from exc
+
+    def has_text(self, page: "PIL.Image.Image", *, timeout_s: float = DETECTOR_TIMEOUT_S) -> bool:
+        """False only when the detector looked at the page twice, as it is and with its local contrast
+        raised, and found nothing. An error, a closed session or no time left is True, so the page is
+        read as usual. False isn't proof: a reader can still read print the detector misses, such as
+        one pale word on clean paper or very small grey print, and that text is lost.
+
+        A look that runs out of time closes the session: every later page would wait as long again."""
+        start = time.perf_counter()
+        ocr = self._ocr
+        if ocr is None:
+            return True
+        try:
+            arr = _to_bgr(page)
+        except Exception:
+            return True
+        if not self._lock.acquire(timeout=timeout_s):
+            return True                                # still busy with a look that ran out of time
+        found: list[bool] = []
+
+        def boxes(look: "np.ndarray") -> bool:
+            out = ocr(look, use_det=True, use_cls=False, use_rec=False)
+            got = getattr(out, "boxes", None)          # rapidocr raises when it fails; None is "nothing"
+            return got is not None and len(got) > 0
+
+        def work() -> None:
+            try:
+                found.append(boxes(arr) or boxes(_local_contrast(arr)))
+            except BaseException:                      # nothing in ``found``: the page is read
+                pass
+            finally:
+                self._lock.release()
+
+        worker = threading.Thread(target=work, name=f"rapidocr-{self.use_id}", daemon=True)
+        worker.start()
+        worker.join(max(0.0, timeout_s - (time.perf_counter() - start)))
+        if worker.is_alive():
+            self.close()                               # the worker keeps its own reference until it ends
+            return True
+        return found != [False]
+
+    def close(self) -> None:
+        self._ocr = None
+
+
 # --------------------------------------------------------------------------- the engine
 
 def _spec(rec_ref: str, use_cls: bool, min_score: float) -> str:
@@ -490,6 +575,17 @@ def open_voter(models: ModelPaths) -> _Session:
                     spec=f"{NAME}:voter:{resolved.rec_ref}")
 
 
+def open_detector(models: ModelPaths) -> _Detector:
+    """The no-text stop's detector, in a session of its own (see ``_Detector`` for why), from the same
+    two models as ``open_voter`` and with the same EngineFailure states."""
+    try:
+        resolved = _resolve({"use_cls": False}, models, voter=True)
+    except _Unresolved as exc:
+        raise EngineFailure("rapidocr_unavailable", f"the no-text stop can't open: {exc.detail}",
+                            engine=NAME, use_id=DETECTOR_USE_ID, state=exc.state) from None
+    return _Detector(resolved)
+
+
 # --------------------------------------------------------------------------- the contract case
 
 CONTRACT_LINES = ("The example invoice lists seven items", "Total amount 4521 units", "Reference AB123456")
@@ -525,4 +621,4 @@ def _contract_case(det: Path, rec: Path, *, det_key: str = "rapid-det", rec_key:
     )
 
 
-__all__ = ["ENGINE", "open_voter", "RapidOcrEngine", "NAME", "VOTER_DET_KEY", "VOTER_REC_KEY"]
+__all__ = ["ENGINE", "open_detector", "open_voter", "RapidOcrEngine", "NAME", "VOTER_DET_KEY", "VOTER_REC_KEY"]

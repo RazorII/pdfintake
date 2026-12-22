@@ -244,7 +244,7 @@ The warnings a record carries are explained in [decision-record.md](decision-rec
 | `verify_failed` | The text `read` made didn't pass its check, so this is the text the file already has. |
 | `old_layer_not_removed` | An old text layer can't be taken out safely, so this is the text the file already has. |
 | `thorough_unavailable` | `--thorough` was given but can't run here, so the regular readers read every page alone. |
-| `layer_dropped_chars` | Some characters a reader found couldn't be written, so they are missing from the text. |
+| `layer_dropped_chars` | Some characters a reader found couldn't be written. They are missing from the text this call read. Where it gives the text the file already has instead, nothing is missing. |
 
 ## Plain text
 

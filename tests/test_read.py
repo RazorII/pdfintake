@@ -36,6 +36,7 @@ from pdfintake.pdf.layertext import TextExport
 
 from test_flow import (EN_LINES, HU_LINES, PASSWORD, REPO, Env, _locked_pdf, env, image_pdf, page_image,  # noqa: F401
                        private_file, smooth_photo, text_pdf, untouched)
+from test_text import _doc_table
 
 SCHEMA = Path(__file__).resolve().parents[1] / "docs" / "schemas" / "pdfintake-text.v1.schema.json"
 PRINTED = "Example text that is printed."
@@ -524,6 +525,51 @@ def test_a_failed_font_map_check_is_a_failed_check(env: Env, tmp_path: Path, mon
     assert codes_of(got) == ["verify_failed"] and "Quarterly" not in got.lines[0].text
 
 
+def test_words_written_outside_the_page_fail_the_check(env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                       untouched):
+    # The real check, on a word that really lies below the page: it has to look at the page read worked on.
+    from pdfintake.pdf import textlayer
+
+    real = textlayer.write_layer
+
+    def outside(pdf: Any, pages: Any, *a: Any, **k: Any) -> Any:
+        rep = real(pdf, pages, *a, **k)
+        helvetica = pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1,
+                                       BaseFont=pikepdf.Name.Helvetica)
+        for i in rep.expected_text:
+            pdf.pages[i].add_resource(helvetica, pikepdf.Name.Font, pikepdf.Name("/Below"))
+            pdf.pages[i].contents_add(pdf.make_stream(b"BT /Below 12 Tf 72 -100 Td (Outside) Tj ET"), prepend=False)
+        return rep
+
+    monkeypatch.setattr(textlayer, "write_layer", outside)
+    src = image_pdf(tmp_path / "Scan.pdf")
+    untouched(src)
+    with pytest.raises(VerifyFailed) as err:
+        read_one(src)
+    assert [c.name for c in err.value.checks] == ["off_page_glyphs"]
+
+
+def test_the_off_page_check_looks_at_the_pages_run_checks(env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                          untouched):
+    # Page 1 has words of its own outside the page, which are none of read's; page 2 is only turned; page 3 is read.
+    seen: list[set[int] | None] = []
+    real = verify.off_page_glyphs
+
+    def noted(built: Path, *, pages: Collection[int] | None = None) -> Any:
+        seen.append(None if pages is None else set(pages))
+        return real(built, pages=pages)
+
+    monkeypatch.setattr(verify, "off_page_glyphs", noted)
+    monkeypatch.setattr(Env, "text", lambda self, lang, page: [] if page == 1 else list(EN_LINES))
+    outside = build.PageSpec(texts=(build.TextSpec(PRINTED), build.TextSpec("Outside the page.", y=-100.0)))
+    turned = build.PageSpec(rotate=90, images=(build.ImageSpec(page_image()),))
+    src = build.write_pdf(tmp_path / "Three.pdf", [outside, turned, scan_page()])
+    untouched(src)
+    got = assert_read_equals_run(src, env)
+    assert codes_of(got) == [] and "4521" in got.lines[2].text
+    assert seen == [{1, 2}, {1, 2}]                    # read's, then run's
+
+
 # --- the no-text stop
 
 def test_the_no_text_stop_gives_empty_pages_and_reads_nothing(env: Env, tmp_path: Path, untouched,
@@ -562,6 +608,15 @@ def test_a_page_read_and_found_empty_says_so(env: Env, tmp_path: Path, untouched
         assert [(p.text, p.layer) for p in got.lines] == [("", "none")]
         assert "no_text_found" in got.lines[0].flags and "no_text_layer" not in got.lines[0].flags
         assert codes_of(got) == [] and got.route == "ocr"
+
+
+def test_a_page_no_reader_was_asked_about_isnt_called_empty(env: Env, tmp_path: Path, untouched):
+    # With --force-lang none the page is recorded, but nobody read it: its words are only unread.
+    src, photo = image_pdf(tmp_path / "Scan.pdf"), tmp_path / "Photo.png"
+    page_image().save(photo)
+    untouched(src, photo)
+    for got in read_all(src, photo, force_lang=("none",)):
+        assert [(p.text, p.layer, p.flags) for p in got.lines] == [("", "none", ["no_text_layer"])]
 
 
 def test_a_page_whose_words_the_layer_cant_carry_isnt_called_empty(env: Env, tmp_path: Path, untouched,
@@ -902,6 +957,18 @@ def test_a_character_the_layers_font_cant_carry_isnt_given(env: Env, tmp_path: P
     got = assert_read_equals_run(src, env)
     assert "snowman" in got.lines[0].text and "\u2603" not in got.lines[0].text
     assert codes_of(got) == ["layer_dropped_chars"]
+
+
+def test_kept_old_words_miss_nothing_when_a_new_character_couldnt_be_written(env: Env, tmp_path: Path, untouched):
+    # The header still says what happened in this call; the document says the text is the file's own then.
+    env.lines = {"*": ["\u2603" * 5]}
+    src = build.write_pdf(tmp_path / "Old.pdf", [old_layer_page()])
+    untouched(src)
+    got = read_one(src)
+    assert texts(got) == texts(layertext.read(src)) and all(line in got.lines[0].text for line in OLD_LINES)
+    assert codes_of(got) == ["layer_dropped_chars"]
+    said = {row[0].strip("`"): row[1] for row in _doc_table("`warnings`")}
+    assert "the text the file already has" in said["layer_dropped_chars"]
 
 
 # --------------------------------------------------------------------------- nothing left behind, whatever happens

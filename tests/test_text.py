@@ -666,7 +666,7 @@ def test_the_document_lists_the_flags_in_their_order():
     assert [re.fullmatch(r"`([a-z_]+)`", r[0]).group(1) for r in rows] == list(record.TEXT_FLAGS)
     pdf_side = {"no_text_layer", "garbled_text", "image_text_not_read"}
     for code, source, _ in rows:
-        assert (source == "the PDF") == (code.strip("`") in pdf_side), code
+        assert source == ("the PDF" if code.strip("`") in pdf_side else "`read`, or `--record`"), code
     more = [r[0].strip("`") for r in _doc_table("Flags only `read` gives")]
     assert [*record.TEXT_FLAGS, *more] == list(record.READ_FLAGS)
     assert [r[0].strip("`") for r in _doc_table("`warnings`")] == list(record.HEADER_WARNINGS)

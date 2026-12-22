@@ -63,7 +63,7 @@ pdfintake read INPUT... [--paths-from FILE] [-o FILE|-] [--format jsonl|txt] [--
 |---|---|---|
 | `format` | string | Always `pdfintake-text`. |
 | `format_version` | integer | `1`. See *Compatibility* for when it changes. |
-| `source_sha256` | string | The SHA-256 of the PDF as read, 64 lowercase hex digits. The file is sealed before the read and checked again after it, so the text is this file's. |
+| `source_sha256` | string | The SHA-256 of the input as read, a PDF or, from `read`, an image: 64 lowercase hex digits. The file is sealed before the read and checked again after it, so the text is this file's. |
 | `tool_version` | string | pdfintake's version. |
 | `pages` | integer | The document's page count. |
 | `range` | array | The pages exported, `[first, last]`, counting from 1, both included. |
@@ -107,9 +107,9 @@ A caller that keys its stored text by producer can hash this object as it is: a 
 | `chars` | integer | The length of `text`, in Unicode code points. |
 | `layer` | string | `pdfintake` for a layer pdfintake wrote, `other` for any other text (the document's own, or another tool's invisible layer), `none` for a page with no text. |
 | `flags` | array | Codes saying the page's text may be missing or wrong (below), in a fixed order. |
-| `lang` | array or null | The page's languages, from the record, when that run read the page with OCR; `null` otherwise. |
+| `lang` | array or null | The page's languages, when it was read with OCR: by this call for `read`, by the run `--record` names for `text`. `null` otherwise, and where `read` kept the words the file already had. |
 | `lang_basis` | string or null | How `lang` was decided: `forced`, `hinted` or `detected`; `null` when `lang` is. |
-| `pack` | string or null | The language pack that run read the page with; `null` otherwise. |
+| `pack` | string or null | The language pack that same call or run read the page with; `null` otherwise. |
 
 **`text`** is pdfium's text with every line break as `\n`, pdfium's mark for a hyphen that ends a line written back as `-` and a line break, any lone surrogate as U+FFFD, and the whole in NFC.
 
@@ -192,22 +192,22 @@ The record also gives each page it read with OCR its `lang`, `lang_basis` and `p
 |---|---|---|
 | `no_text_layer` | the PDF | The page holds pictures and no text: run `pdfintake run` on the PDF first. |
 | `garbled_text` | the PDF | Letters whose font has no map to text, so they read as something else. |
-| `font_map_partial` | `--record` | That run's font-map repair mapped only some of the page's letters. |
+| `font_map_partial` | `read`, or `--record` | The font-map repair of this call, or of that run, mapped only some of the page's letters. |
 | `image_text_not_read` | the PDF | Printed text over pictures; the pictures weren't read. |
-| `layer_dropped_chars` | `--record` | That run reported this warning on the page. |
-| `number_with_letter` | `--record` | That run reported this warning on the page. |
-| `agreement_low` | `--record` | That run reported this warning on the page. |
-| `fallback_used` | `--record` | That run reported this warning on the page. |
-| `no_layer_readers_failed` | `--record` | That run reported this warning on the page. |
-| `language_uncertain` | `--record` | That run reported this warning on the page. |
-| `no_pack_for_language` | `--record` | That run reported this warning on the page. |
-| `pack_not_installed` | `--record` | That run reported this warning on the page. |
-| `pack_broken` | `--record` | That run reported this warning on the page. |
-| `mixed_language_page` | `--record` | That run reported this warning on the page. |
-| `mixed_script_no_pack` | `--record` | That run reported this warning on the page. |
-| `orientation_disagree` | `--record` | That run reported this warning on the page. |
-| `not_turned_annotations` | `--record` | That run reported this warning on the page. |
-| `render_capped` | `--record` | That run reported this warning on the page. |
+| `layer_dropped_chars` | `read`, or `--record` | This call, or that run, reported this warning on the page. |
+| `number_with_letter` | `read`, or `--record` | This call, or that run, reported this warning on the page. |
+| `agreement_low` | `read`, or `--record` | This call, or that run, reported this warning on the page. |
+| `fallback_used` | `read`, or `--record` | This call, or that run, reported this warning on the page. |
+| `no_layer_readers_failed` | `read`, or `--record` | This call, or that run, reported this warning on the page. |
+| `language_uncertain` | `read`, or `--record` | This call, or that run, reported this warning on the page. |
+| `no_pack_for_language` | `read`, or `--record` | This call, or that run, reported this warning on the page. |
+| `pack_not_installed` | `read`, or `--record` | This call, or that run, reported this warning on the page. |
+| `pack_broken` | `read`, or `--record` | This call, or that run, reported this warning on the page. |
+| `mixed_language_page` | `read`, or `--record` | This call, or that run, reported this warning on the page. |
+| `mixed_script_no_pack` | `read`, or `--record` | This call, or that run, reported this warning on the page. |
+| `orientation_disagree` | `read`, or `--record` | This call, or that run, reported this warning on the page. |
+| `not_turned_annotations` | `read`, or `--record` | This call, or that run, reported this warning on the page. |
+| `render_capped` | `read`, or `--record` | This call, or that run, reported this warning on the page. |
 
 ### Flags only `read` gives
 

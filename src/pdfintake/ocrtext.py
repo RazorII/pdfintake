@@ -35,7 +35,8 @@ page's text. A saved thorough setting is ignored: only ``ReadOptions.thorough`` 
 
 **Many inputs.** ``export_all`` is the loop behind ``read``, and behind ``text`` with several inputs or a
 list of paths: each input's lines, or one error line (``error_line``), handed on as soon as the input
-is done, and a last line that counts them. One input's failure never stops the others. An error line
+is done, and a last line that counts them. One input's failure never stops the others; a stop signal
+always does, at the latest when the input being read is done (``_stops_kept``). An error line
 holds a sentence from ``ERROR_MESSAGES``, never the exception's own, which may carry the path.
 ``reads`` and ``layers`` hold what a call of each command needs around that loop.
 """
@@ -106,7 +107,7 @@ def reading(options: ReadOptions, inputs: Sequence[Path]) -> Iterator[flow._Batc
     start, SIGTERM and SIGHUP unwind (so the work folder goes), and the passwords, the index and the
     packs are loaded once. ``inputs`` are all of the call's inputs: the sweep of killed calls' work
     folders removes the partial files those noted, and must never take an input for one. UsageError
-    for an option outside its values."""
+    for an option outside its values, a language no pack reads included, before any input is opened."""
     from .ocr import engines
 
     opts = options.run_options()
@@ -115,7 +116,24 @@ def reading(options: ReadOptions, inputs: Sequence[Path]) -> Iterator[flow._Batc
     engines.warm_up()
     with integrity.no_subprocess(), flow._stop_signals_unwind():
         flow._prune_cache(_real(paths))
-        yield flow._Batch(opts, paths)
+        batch = flow._Batch(opts, paths)
+        _check_languages(opts, batch)
+        yield batch
+
+
+def _check_languages(opts: flow.RunOptions, batch: flow._Batch) -> None:
+    """UsageError for ``none`` beside a code, or a code no pack answers to, as ``run`` words it. ``run``
+    finds it at the first page it has to read; a call of ``read`` would find it once per input."""
+    from .ocr import langplan
+
+    if not opts.lang and not opts.force_lang:
+        return
+    try:
+        index = batch.index()
+    except PdfIntakeError:
+        return                                         # each input that needs the index says so itself
+    for flag, codes in (("--lang", opts.lang), ("--force-lang", opts.force_lang)):
+        langplan._parse_codes(codes, index, flag)
 
 
 def read_document(path: Path, options: ReadOptions, batch: flow._Batch, *, input_no: int) -> TextExport:
@@ -142,12 +160,32 @@ def read_document(path: Path, options: ReadOptions, batch: flow._Batch, *, input
 
 
 def _absolute(path: Path) -> Path:
-    return Path(os.path.abspath(Path(path).expanduser()))
+    """``path`` from the root, with ``~`` or ``~user`` in front replaced by that home folder. Where there is
+    no such folder the ``~`` belongs to the name, as in ``~draft.pdf``: ``Path.expanduser`` raises there."""
+    path = Path(path)
+    if path.parts and path.parts[0].startswith("~"):
+        try:
+            home = Path(os.path.expanduser(path.parts[0]))
+            if home.is_dir():
+                path = home.joinpath(*path.parts[1:])
+        except ValueError:                             # a NUL in it: no user's name
+            pass
+    return Path(os.path.abspath(path))
 
 
 def _real(paths: Sequence[Path]) -> list[Path]:
-    """The paths a file can have: one with a NUL in it can't be hit by a write, and can't be compared."""
-    return [p for p in paths if "\x00" not in str(p)]
+    """The paths a file can have. One with a NUL in it, or a symbolic link that leads back to itself, can't
+    be read or hit by a write, and can't be compared (``Path.resolve`` raises for such a link up to
+    Python 3.12)."""
+    out: list[Path] = []
+    for p in paths:
+        try:
+            p.resolve()
+        except (OSError, RuntimeError, ValueError):
+            continue
+        if "\x00" not in str(p):
+            out.append(p)
+    return out
 
 
 def _read(d: flow._Doc, options: ReadOptions, input_no: int) -> TextExport:
@@ -156,9 +194,11 @@ def _read(d: flow._Doc, options: ReadOptions, input_no: int) -> TextExport:
     try:
         b = flow._build(d)
     except Refused as exc:
-        if exc.code not in record.READ_REASONS:
+        if exc.code != "damaged" and exc.code not in record.READ_REASONS:
             raise
         reason = exc.code
+    if reason == "damaged":                            # run's sentence is about the copy it won't make
+        raise Refused("damaged", f"{d.inputs[0].name} is damaged and can't be read.")
     if d.skipped:
         raise Refused("encrypted", f"{d.inputs[0].name} needs a password to open, and no saved password opened it.")
     if b is not None:
@@ -280,11 +320,13 @@ class Exported:
 
 @dataclass
 class Call:
-    """One call's reader for ``export_all``, and its locked folder in ``<cache>/work``, when it has one."""
+    """One call's reader for ``export_all``, and its locked folder in ``<cache>/work``, when it has one.
+    ``check_stop`` ends the call when a stop signal came that didn't: ask before writing a file."""
 
     read: Callable[[Path, int], TextExport]
     folder: Path | None
     lock: int | None
+    check_stop: Callable[[], None]
 
 
 def error_line(input_no: int, error: PdfIntakeError) -> dict[str, Any]:
@@ -327,8 +369,14 @@ def _json_line(value: Mapping[str, Any]) -> str:
 @contextlib.contextmanager
 def reads(paths: Sequence[Path], options: ReadOptions, *, folder: bool) -> Iterator[Call]:
     """A call of ``read``: ``reading``, with a folder of the call's own when ``folder`` says it builds a file."""
-    with reading(options, paths) as batch, _call_folder(folder, folder) as (work, lock):
-        yield Call(lambda path, n: read_document(path, options, batch, input_no=n), work, lock)
+    with reading(options, paths) as batch, _stops_kept() as check_stop, _call_folder(folder, folder) as (work, lock):
+        def read(path: Path, n: int) -> TextExport:
+            try:
+                return read_document(path, options, batch, input_no=n)
+            finally:
+                check_stop()
+
+        yield Call(read, work, lock, check_stop)
 
 
 @contextlib.contextmanager
@@ -337,15 +385,55 @@ def layers(paths: Sequence[Path], *, pages: tuple[int, int] | None = None, recor
     """A call of ``text`` with several inputs or a list: ``layertext.read`` on each, under the guards
     ``reading`` holds. The font check works in the call's folder; a cache that can't hold one only
     matters when ``folder`` says the call builds a file."""
-    with integrity.no_subprocess(), flow._stop_signals_unwind():
+    with integrity.no_subprocess(), flow._stop_signals_unwind(), _stops_kept() as check_stop:
         flow._prune_cache(_real(paths))
         with _call_folder(True, folder) as (work, lock):
             def read(path: Path, n: int) -> TextExport:
-                got = layertext.read(path, pages=pages, record_id=record_id, work=work)
+                try:
+                    got = layertext.read(path, pages=pages, record_id=record_id, work=work)
+                finally:
+                    check_stop()
                 got.input = n
                 return got
 
-            yield Call(read, work, lock)
+            yield Call(read, work, lock, check_stop)
+
+
+@contextlib.contextmanager
+def _stops_kept() -> Iterator[Callable[[], None]]:
+    """Notes every stop signal that arrives while it is held; the function it yields raises the first one again.
+
+    Ctrl-C, SIGTERM and SIGHUP end a call by an exception out of their handler, and that can be lost:
+    ctypes turns one raised inside pypdfium2's ``_as_parameter_`` into an ordinary ArgumentError, which
+    the code around it takes for a page it can't read. The call would then go on with every other input
+    and write its file. Only wraps Python's own handler and ``flow``'s, and only in the main thread;
+    enter it inside ``flow._stop_signals_unwind``."""
+    import signal
+    import threading
+
+    asked: list[tuple[Any, int]] = []
+    before: dict[int, Any] = {}
+
+    def noted(signum: int, frame: Any) -> None:
+        asked.append((before[signum], signum))
+        before[signum](signum, frame)
+
+    def check() -> None:
+        if asked:
+            handler, signum = asked[0]
+            handler(signum, None)
+
+    try:
+        if threading.current_thread() is threading.main_thread():
+            for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+                sig = getattr(signal, name, None)
+                if sig is not None and signal.getsignal(sig) in (signal.default_int_handler, flow._end_the_call):
+                    before[sig] = signal.getsignal(sig)
+                    signal.signal(sig, noted)
+        yield check
+    finally:
+        for sig, handler in before.items():
+            signal.signal(sig, handler)
 
 
 @contextlib.contextmanager

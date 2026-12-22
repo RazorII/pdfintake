@@ -406,8 +406,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args_list and args_list[0] in _MANY_INPUTS:
             # Inputs may come before and after options (`run a.pdf --smaller b.pdf`), which plain
             # parse_args refuses for a "*" positional; the command's own parser can parse intermixed.
-            args = parser.get_default(f"_{args_list[0]}_parser").parse_intermixed_args(args_list[1:])
+            given, named = args_list[1:], []
+            if args_list[0] != "run" and "--" in given:
+                # Everything after "--" is an input. Python 3.11's parse_intermixed_args refuses a name
+                # with a leading dash there, which `text -- -a.pdf` has always taken.
+                at = given.index("--")
+                given, named = given[:at], given[at + 1:]
+            args = parser.get_default(f"_{args_list[0]}_parser").parse_intermixed_args(given)
             args.command = args_list[0]
+            if named:
+                args.inputs = [*args.inputs, *named]
         else:
             args = parser.parse_args(args_list)
     except _ArgError as exc:
@@ -1059,8 +1067,8 @@ def _text_of_inputs(args: argparse.Namespace, start: Callable[[list[Path], bool]
         from . import flow, fsutil, ocrtext
         from .pdf import layertext
 
-        paths = [Path(os.path.abspath(p.expanduser())) for p in _inputs_of(args)]
-        dest = None if args.out is None or args.out == "-" else Path(os.path.abspath(Path(args.out).expanduser()))
+        paths = [ocrtext._absolute(p) for p in _inputs_of(args)]
+        dest = None if args.out is None or args.out == "-" else ocrtext._absolute(Path(args.out))
         if not paths:
             raise UsageError("no_inputs", "No input files were given.")
         if len(paths) > 1:
@@ -1069,7 +1077,7 @@ def _text_of_inputs(args: argparse.Namespace, start: Callable[[list[Path], bool]
                 if given:
                     raise UsageError("one_input_only",
                                      f"{flag} works with one input only, and {len(paths)} were given.")
-        real = [p for p in paths if "\x00" not in str(p)]   # a path with a NUL can't be a file, or be compared
+        real = ocrtext._real(paths)
         if dest is not None:
             fsutil.guard_output(real, dest, overwrite=bool(args.overwrite))
         with start(paths, dest is not None) as call:
@@ -1095,6 +1103,7 @@ def _text_of_inputs(args: argparse.Namespace, start: Callable[[list[Path], bool]
                     done.add(1, paths[0], got)
                 else:
                     done = ocrtext.export_all(paths, call.read, fh.writelines)
+            call.check_stop()
             ref = flow.commit(Path(fh.name), dest, done.seal, None, "ordinary", adds_layer=False, inputs=real,
                               overwrite=bool(args.overwrite), journal=call.lock)
     except _OutputGone as exc:
@@ -1128,7 +1137,7 @@ def _said(done: Any, *, names: bool) -> list[str]:
     for d in done.inputs:
         which = f"input {d.input}" + (f" ({_shown(d.path.name)})" if names else "")
         if "error" in d.said:
-            out.append(f"{which}: {d.said['error']['message']}")
+            out.append(f"{which}: error {d.said['error']['code']}: {d.said['error']['message']}")
         out.extend(f"{which}: warning {w['code']}: {w['message']}" for w in d.said.get("warnings", ()))
     return out
 

@@ -7,16 +7,19 @@ writes. The engines are test_flow's fakes; every page, text and password is made
 
 from __future__ import annotations
 
+import argparse
 import ast
+import ctypes
 import gc
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
 import weakref
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -510,7 +513,178 @@ def test_an_interrupted_call_writes_no_file(env: Env, tmp_path: Path, untouched,
     assert code == cli.EXIT_INTERRUPTED and [kind_of(r) for r in rows_of(out)] == ["format", "page"]   # no last line
 
 
+class _StopsInside:
+    """An argument that is asked for its value, as pypdfium2's handles are, and gets a stop signal meanwhile."""
+
+    def __init__(self, number: int) -> None:
+        self.number = number
+
+    @property
+    def _as_parameter_(self) -> None:
+        signal.raise_signal(self.number)
+
+
+@pytest.fixture
+def stop_signals() -> Iterator[list[Any]]:
+    """The two stop signals as a program started in a terminal has them: one started in the background of a
+    script ignores SIGINT."""
+    numbers = (signal.SIGINT, signal.SIGTERM)
+    before = [signal.getsignal(n) for n in numbers]
+    usual = [signal.default_int_handler, signal.SIG_DFL]
+    for n, handler in zip(numbers, usual):
+        signal.signal(n, handler)
+    yield usual
+    for n, handler in zip(numbers, before):
+        signal.signal(n, handler)
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("name,code", [("SIGINT", cli.EXIT_INTERRUPTED), ("SIGTERM", 128 + 15)])
+@pytest.mark.parametrize("last", [False, True])
+def test_a_stop_signal_a_library_swallowed_still_ends_the_call(env: Env, tmp_path: Path, untouched, opened: list[str],
+                                                               stop_signals: list[Any], command: str, name: str,
+                                                               code: int, last: bool,
+                                                               monkeypatch: pytest.MonkeyPatch,
+                                                               capsys: pytest.CaptureFixture[str]):
+    files = [text_pdf(tmp_path / f"{n}.pdf") for n in range(3)]
+    untouched(*files)
+    number = getattr(signal, name)
+    at = files[-1 if last else 0]
+    lost: list[str] = []
+    real = integrity.InputSeal.check
+
+    def check(seal: integrity.InputSeal) -> None:      # both commands call it while they read an input
+        if seal.paths == [at] and not lost:
+            take = ctypes.pythonapi.PyObject_Repr
+            was, take.argtypes = take.argtypes, [ctypes.c_void_p]
+            try:
+                take(_StopsInside(number))
+            except ctypes.ArgumentError:
+                lost.append("lost")
+            finally:
+                take.argtypes = was
+        real(seal)
+
+    monkeypatch.setattr(integrity.InputSeal, "check", check)
+    for extra in (("-o", tmp_path / "out.jsonl"), ()):
+        lost.clear()
+        opened.clear()
+        try:
+            got = cli.main([command, *map(str, files), *map(str, extra)])
+        except SystemExit as exc:
+            got = exc.code
+        out = capsys.readouterr().out
+        assert lost == ["lost"] and got == code and "done" not in out and "3 read" not in out
+        assert opened == [f.name for f in files][:3 if last else 1]
+        assert not (tmp_path / "out.jsonl").exists()
+        assert len([r for r in rows_of(out) if "format" in r] if out else []) == (2 if last and not extra else 0)
+    assert [signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)] == stop_signals
+
+
+# --------------------------------------------------------------------------- names no file has, and "~"
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_a_link_to_itself_is_one_error_line(env: Env, tmp_path: Path, untouched, command: str,
+                                            capsys: pytest.CaptureFixture[str]):
+    letter, loop, dest = text_pdf(tmp_path / "Letter.pdf"), tmp_path / "Loop.pdf", tmp_path / "out.jsonl"
+    try:
+        loop.symlink_to(loop.name)
+    except OSError:
+        pytest.skip("this account can't make symbolic links")
+    untouched(letter)
+    printed = call(capsys, command, letter, loop)
+    assert printed[0] == EXIT_USAGE and call(capsys, command, letter, loop, "-o", dest)[0] == EXIT_USAGE
+    for out in (printed[1], dest.read_text(encoding="utf-8")):
+        rows = rows_of(out)
+        assert [kind_of(r) for r in rows] == ["format", "page", "error", "done"]
+        assert rows[2]["error"]["code"] == "input_missing"
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_a_name_may_start_with_a_tilde(env: Env, tmp_path: Path, untouched, monkeypatch: pytest.MonkeyPatch, command: str,
+                                       capsys: pytest.CaptureFixture[str]):
+    home = tmp_path / "home"
+    home.mkdir()
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(home))
+    monkeypatch.chdir(tmp_path)
+    draft, two, at_home = text_pdf(Path("~draft.pdf")), text_pdf(Path("two.pdf")), text_pdf(home / "Letter.pdf")
+    untouched(draft, two, at_home)
+    listed = list_file(tmp_path, draft, Path("~/Letter.pdf"), two, Path("~no\0one.pdf"))
+    code, out, _ = call(capsys, command, "--paths-from", listed)
+    assert code == EXIT_USAGE and rows_of(out)[-1] == {"done": {"inputs": 4, "read": 3, "failed": 1}}
+    assert call(capsys, command, two, two, "-o", "~out.jsonl")[0] == EXIT_OK and Path("~out.jsonl").is_file()
+
+
 # --------------------------------------------------------------------------- what is refused, and the options
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_everything_after_two_dashes_is_an_input(env: Env, tmp_path: Path, untouched, monkeypatch: pytest.MonkeyPatch,
+                                                 command: str, capsys: pytest.CaptureFixture[str]):
+    monkeypatch.chdir(tmp_path)
+    dashed, letter = text_pdf(Path("-a.pdf")), text_pdf(Path("Letter.pdf"))
+    untouched(dashed, letter)
+    real = argparse.ArgumentParser.parse_intermixed_args
+
+    def as_in_3_11(self: argparse.ArgumentParser, args: Any = None, namespace: Any = None) -> Any:
+        if "--" in args:                               # it refuses the dashed names after one
+            self.error("unrecognized arguments: -a.pdf")
+        return real(self, args, namespace)
+
+    for parse in (real, as_in_3_11):
+        monkeypatch.setattr(argparse.ArgumentParser, "parse_intermixed_args", parse)
+        plain = call(capsys, command, "--format", "txt", "--", "-a.pdf")
+        assert plain[0] == EXIT_OK and plain[1].count("\f") == 1
+        code, out, _ = call(capsys, command, "Letter.pdf", "--", "-a.pdf", "--json")
+        assert code == EXIT_USAGE and rows_of(out)[-1]["done"] == {"inputs": 3, "read": 2, "failed": 1}
+
+
+def test_a_language_no_pack_reads_is_refused_before_anything_is_opened(env: Env, tmp_path: Path, untouched,
+                                                                       opened: list[str],
+                                                                       capsys: pytest.CaptureFixture[str]):
+    letter, scan = text_pdf(tmp_path / "Letter.pdf"), image_pdf(tmp_path / "Scan.pdf")
+    untouched(letter, scan)
+    for flag in ("--lang", "--force-lang"):
+        for codes, want, says in (("none,de", "lang_none_with_codes", f"{flag} none"), ("xx", "unknown_language", "'xx'")):
+            code, out, _ = call(capsys, "read", letter, scan, flag, codes, "--json")
+            assert code == EXIT_USAGE and json.loads(out)["error"]["code"] == want
+            assert says in json.loads(out)["error"]["message"]
+        assert opened == []
+        assert call(capsys, "read", letter, flag, "none")[0] == EXIT_OK
+        opened.clear()
+
+
+def test_a_broken_index_stops_only_the_inputs_that_need_it(env: Env, tmp_path: Path, untouched,
+                                                           monkeypatch: pytest.MonkeyPatch,
+                                                           capsys: pytest.CaptureFixture[str]):
+    letter, scan = text_pdf(tmp_path / "Letter.pdf"), image_pdf(tmp_path / "Scan.pdf")
+    untouched(letter, scan)
+
+    def broken() -> Any:
+        raise errors.PackError("index_missing", "made up")
+
+    monkeypatch.setattr(flow, "_load_index", broken)
+    code, out, err = call(capsys, "read", letter, scan, "--lang", "de")
+    rows = rows_of(out)
+    assert code == EXIT_SETUP and [kind_of(r) for r in rows] == ["format", "page", "error", "done"]
+    assert "input 2: error index_missing: " in err     # the sentence says to look at the code
+
+
+def test_a_damaged_file_as_plain_text_isnt_told_what_run_does(env: Env, tmp_path: Path,
+                                                              capsys: pytest.CaptureFixture[str]):
+    code, out, err = call(capsys, "read", damaged_pdf(tmp_path / "Broken.pdf"), "--format", "txt")
+    assert code == EXIT_REFUSED and out == "" and err == "pdfintake: Broken.pdf is damaged and can't be read.\n"
+
+
+def test_a_read_page_has_a_language_without_a_record(env: Env, tmp_path: Path, untouched,
+                                                     capsys: pytest.CaptureFixture[str]):
+    scan = image_pdf(tmp_path / "Scan.pdf")
+    untouched(scan)
+    header, page, _ = rows_of(call(capsys, "read", scan)[1])
+    assert header["record"] is None and page["lang"] and page["lang_basis"] and page["pack"]
+    said = (REPO / "docs" / "text-output.md").read_text(encoding="utf-8")
+    for key in ("lang", "pack"):
+        assert "call" in next(ln for ln in said.splitlines() if ln.startswith(f"| `{key}` | ") and "null |" in ln)
 
 @pytest.mark.parametrize("command,extra", [
     ("read", ("--format", "txt")), ("text", ("--format", "txt")), ("text", ("--pages", "1")), ("text", ("--pages", "")),
@@ -644,8 +818,6 @@ def test_text_works_where_the_cache_cant_be_written(env: Env, tmp_path: Path, un
 
 def test_both_commands_run_under_the_guards(env: Env, tmp_path: Path, untouched, monkeypatch: pytest.MonkeyPatch,
                                             capsys: pytest.CaptureFixture[str]):
-    import signal
-
     letter, other = text_pdf(tmp_path / "Letter.pdf"), text_pdf(tmp_path / "Other.pdf")
     untouched(letter, other)
     real = layertext.read
@@ -662,7 +834,7 @@ def test_both_commands_run_under_the_guards(env: Env, tmp_path: Path, untouched,
     monkeypatch.setattr(layertext, "read", guarded)
     for command in COMMANDS:
         assert call(capsys, command, letter, other)[0] == EXIT_OK
-    assert seen and set(seen) == {flow._end_the_call}
+    assert seen and signal.SIG_DFL not in seen
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the work-folder lock is POSIX only")

@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/RazorII/pdfintake/main/docs/schemas/pdfintake-text.v1.schema.json",
+  "title": "pdfintake text, JSON lines, format version 1",
+  "description": "One line of `pdfintake text --format jsonl`: the header line first, then one line per page. docs/text-output.md is the format's contract. A reader ignores keys it doesn't know, so every object here allows keys it doesn't name.",
+  "oneOf": [
+    {"$ref": "#/$defs/header"},
+    {"$ref": "#/$defs/page"}
+  ],
+  "$defs": {
+    "header": {
+      "title": "The header line",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["format", "format_version", "source_sha256", "tool_version", "pages", "range", "producer",
+                   "layers", "font_maps", "warnings", "record"],
+      "properties": {
+        "format": {"type": "string", "const": "pdfintake-text"},
+        "format_version": {"type": "integer", "const": 1},
+        "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "tool_version": {"type": "string"},
+        "pages": {"type": "integer", "minimum": 1},
+        "range": {
+          "type": "array",
+          "prefixItems": [{"type": "integer", "minimum": 1}, {"type": "integer", "minimum": 1}],
+          "minItems": 2,
+          "items": false
+        },
+        "producer": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["tool", "tool_version", "route", "engines", "packs"],
+          "properties": {
+            "tool": {"type": "string", "const": "pdfintake"},
+            "tool_version": {"type": "string"},
+            "route": {"type": "string", "const": "layer"},
+            "engines": {
+              "type": "object",
+              "additionalProperties": true,
+              "required": ["pdfium", "pypdfium2"],
+              "properties": {
+                "pdfium": {"type": "string"},
+                "pypdfium2": {"type": "string"}
+              }
+            },
+            "packs": {"type": "array", "maxItems": 0}
+          }
+        },
+        "layers": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["pdfintake", "other", "none"],
+          "properties": {
+            "pdfintake": {"type": "integer", "minimum": 0},
+            "other": {"type": "integer", "minimum": 0},
+            "none": {"type": "integer", "minimum": 0}
+          }
+        },
+        "font_maps": {"type": "string", "enum": ["record", "checked", "failed"]},
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["code", "message", "page"],
+            "properties": {
+              "code": {"type": "string", "enum": ["no_text_layer"]},
+              "message": {"type": "string"},
+              "page": {"type": "null"}
+            }
+          }
+        },
+        "record": {
+          "type": ["object", "null"],
+          "additionalProperties": true,
+          "required": ["id", "tool", "language"],
+          "properties": {
+            "id": {"type": "string"},
+            "tool": {"type": "object"},
+            "language": {
+              "type": "object",
+              "additionalProperties": true,
+              "required": ["plan", "packs"],
+              "properties": {
+                "packs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "required": ["id", "version"]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "page": {
+      "title": "A page line",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["page", "text", "chars", "layer", "flags", "lang", "lang_basis", "pack"],
+      "properties": {
+        "page": {"type": "integer", "minimum": 1},
+        "text": {"type": "string"},
+        "chars": {"type": "integer", "minimum": 0},
+        "layer": {"type": "string", "enum": ["pdfintake", "other", "none"]},
+        "flags": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["no_text_layer", "garbled_text", "font_map_partial", "image_text_not_read",
+                     "layer_dropped_chars", "number_with_letter", "agreement_low", "fallback_used",
+                     "no_layer_readers_failed", "language_uncertain", "no_pack_for_language", "pack_not_installed",
+                     "pack_broken", "mixed_language_page", "mixed_script_no_pack", "orientation_disagree",
+                     "not_turned_annotations", "render_capped"]
+          }
+        },
+        "lang": {"type": ["array", "null"], "items": {"type": "string"}},
+        "lang_basis": {"type": ["string", "null"], "enum": ["forced", "hinted", "detected", null]},
+        "pack": {"type": ["string", "null"]}
+      }
+    }
+  }
+}

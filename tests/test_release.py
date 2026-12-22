@@ -10,7 +10,10 @@ The rest checks the release machinery itself, never against GitHub:
 
 * the workflows keep their safety properties (pack-bench on ``pull_request`` only with a read-only
   token and no secrets; pack-publish on ``workflow_dispatch`` behind an environment, uploading to
-  GitHub releases, no PyPI and no stored token);
+  GitHub releases, no PyPI and no stored token; wheel-provenance on a published release only,
+  rebuilding the wheel on macOS with ``tools/build_wheel.py`` as ``scripts/release.sh`` does and
+  checking it against the attached one with a read-only token, then attesting that digest in a job
+  that does nothing else, first-party actions only);
 * ``scripts/release.sh`` runs against a fake ``git``, ``gh`` and release scanner in a temporary
   repo. It refuses to run at all without a usable ``RELEASE_SCAN``, and refuses to tag on every
   gate: a skipped or failed repo test, the Vision gate, immutable releases off, a wheel whose hash
@@ -332,6 +335,53 @@ def test_pack_publish_uploads_to_github_releases_behind_an_approval():
     rebuild = [st for st in job["steps"]
                if "scripts/dev-install.sh" in st.get("run", "") or "datawheel.py" in st.get("run", "")]
     assert rebuild and all("GH_TOKEN" not in st.get("env", {}) for st in rebuild)
+
+
+def test_wheel_provenance_rebuilds_and_checks_the_wheel_before_it_attests():
+    wf = _wf("wheel-provenance.yml")
+    assert wf["on"] == {"release": {"types": ["published"]}}
+    assert wf["permissions"] == {"contents": "read"}
+    assert set(wf["jobs"]) == {"rebuild", "attest"}
+    job, signer = wf["jobs"]["rebuild"], wf["jobs"]["attest"]
+    # The release wheel is built on a Mac, and deflate's bytes depend on the zlib build: the rebuild
+    # runs on the repo's pinned macOS runner, with uv's wheel for that runner, at one digest.
+    assert job["runs-on"] == "macos-15"
+    assert job["permissions"] == {"contents": "read"}
+    assert "environment" not in job and "GH_TOKEN" not in job.get("env", {})
+    steps = job["steps"]
+    runs = [str(st.get("run", "")) for st in steps]
+    uses = [str(st.get("uses", "")).split("@", 1)[0] for st in steps]
+    # GitHub hands the job's token to every action: first-party actions only, and no cache.
+    for st in steps + signer["steps"]:
+        action = str(st.get("uses", "")).split("@", 1)[0]
+        assert not action or (action.startswith("actions/") and not action.startswith("actions/cache")), action
+        assert "cache" not in (st.get("with") or {})
+    pins = [pin for r in runs for pin in re.findall(r"'(uv==[^']*)'", r)]
+    assert len(pins) == 1 and re.fullmatch(r"uv==\d+\.\d+\.\d+ --hash=sha256:[0-9a-f]{64}", pins[0]), pins
+    assert "macOS arm64" in next(r for r in runs if pins[0] in r)
+    tag = next(i for i, r in enumerate(runs) if '[[ "$TAG" =~' in r)
+    checkout = uses.index("actions/checkout")
+    # The command scripts/release.sh builds the wheel with.
+    assert "tools/build_wheel.py --out" in (SCRIPTS / "release.sh").read_text(encoding="utf-8")
+    (rebuild,) = [i for i, r in enumerate(runs) if "tools/build_wheel.py --out" in r]
+    (zlib,) = [i for i, r in enumerate(runs) if "zlib.ZLIB_RUNTIME_VERSION" in r]
+    (compare,) = [i for i, r in enumerate(runs) if "gh release download" in r]
+    assert tag < checkout < rebuild < compare and zlib < compare
+    assert steps[checkout]["with"] == {"ref": "refs/tags/${{ github.event.release.tag_name }}",
+                                       "persist-credentials": False}
+    # The rebuild's SHA-256 against the attached file's and the digest GitHub lists; a mismatch stops the job.
+    assert "hashlib.sha256" in runs[compare] and '"digest"' in runs[compare] and "sys.exit" in runs[compare]
+    assert [i for i, st in enumerate(steps) if "GH_TOKEN" in st.get("env", {})] == [compare]
+    assert steps[compare].get("id") == "check"
+    assert job["outputs"] == {"wheel": "${{ steps.check.outputs.wheel }}", "sha256": "${{ steps.check.outputs.sha256 }}"}
+    # The signing job runs nothing but the attestation, of the digest the rebuild checked.
+    assert signer["needs"] == "rebuild" and signer["runs-on"] == "ubuntu-24.04"
+    assert signer["permissions"] == {"contents": "read", "id-token": "write", "attestations": "write"}
+    assert "env" not in signer and "environment" not in signer
+    (attest,) = signer["steps"]
+    assert str(attest["uses"]).split("@", 1)[0] == "actions/attest-build-provenance"
+    assert attest["with"] == {"subject-name": "${{ needs.rebuild.outputs.wheel }}",
+                              "subject-digest": "sha256:${{ needs.rebuild.outputs.sha256 }}"}
 
 
 def test_resolve_runs_weekly():

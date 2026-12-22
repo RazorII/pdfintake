@@ -37,6 +37,9 @@
   the page, each in backticks, and so do the step statuses.
 * Every download host (``langpacks.index.ALLOWED_HOSTS`` and the pyproject pin of the English
   data wheel) is named in the plugin README and in PRIVACY.md.
+* The plugin manifest's ``network.hosts`` is exactly the hosts pdfintake connects to: those, the
+  one ``doctor --check-network`` tries, and thorough mode's (``thorough.HOST``, and its download
+  hosts under hf.co as ``*.hf.co``). PRIVACY.md names each one.
 * Every runtime dependency in pyproject has a row in THIRD-PARTY.md (its first column).
 * The ``steps[]`` details in docs/decision-record.md name exactly the keywords ``flow.py`` passes to
   ``_step(d, "detect", ...)`` and ``_step(d, "orientation", ...)`` (read with ``ast``), plus record
@@ -52,6 +55,7 @@ A doc or module that isn't written yet skips, and fails under PDFINTAKE_RELEASE_
 from __future__ import annotations
 
 import ast
+import json
 import os
 import re
 import tomllib
@@ -701,6 +705,25 @@ def test_every_download_host_is_named(doc: Path):
     hosts = _hosts()
     missing = [h for h in hosts if h not in text]
     assert missing == [], f"{doc.relative_to(ROOT)} doesn't name {missing}"
+
+
+def _contacted_hosts() -> list[str]:
+    """Every host pdfintake connects to: the download hosts, the host ``doctor --check-network``
+    tries, and thorough mode's, its download hosts under hf.co written as one ``*.`` wildcard."""
+    from pdfintake import doctor, thorough
+
+    hosts = set(_hosts()) | {urlparse(doctor.NETWORK_URL).hostname or ""}
+    return sorted(hosts | {thorough.HOST, "*" + thorough.CDN_SUFFIX})
+
+
+def test_the_plugin_manifest_declares_the_hosts_pdfintake_contacts():
+    manifest = json.loads(_read(PLUGIN_MANIFEST))
+    declared = (manifest.get("network") or {}).get("hosts")
+    assert isinstance(declared, list) and len(declared) == len(set(declared)), declared
+    assert sorted(declared) == _contacted_hosts()
+    privacy = _read(PRIVACY)
+    missing = [h for h in declared if h.removeprefix("*.") not in privacy]
+    assert missing == [], f"PRIVACY.md doesn't name {missing}"
 
 
 def test_every_runtime_dependency_has_a_third_party_row():

@@ -12,7 +12,7 @@ Thanks for helping. pdfintake has three seams, and each kind of change goes thro
 
 A language never needs code. If adding one seems to need a code change (a new engine parameter, a new fill or repair), that part is a separate code PR, and the pack PR waits for a release that has it (`requires_core` in the manifest).
 
-If you work with Claude, the repo's [CLAUDE.md](CLAUDE.md) points it to the right guide, and [docs/add-a-language.md](docs/add-a-language.md) is written for it to follow step by step.
+If you work with a coding agent, the repo's [AGENTS.md](AGENTS.md) points it to the right guide, and [docs/add-a-language.md](docs/add-a-language.md) is written for it to follow step by step.
 
 ## Set up
 

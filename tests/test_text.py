@@ -597,3 +597,90 @@ def test_the_document_gives_every_exit_and_its_codes():
     assert {"input_missing", "input_not_file", "unsupported_input", "bad_pages"} <= rows[EXIT_USAGE]
     assert rows[EXIT_REFUSED] == {"encrypted", "damaged"} and rows[EXIT_REFUSED] <= set(refusals.CODES)
     assert rows[EXIT_STALE] == {"record_mismatch", "input_changed"}
+
+
+# --------------------------------------------------------------------------- the format's JSON Schema
+
+SCHEMA = Path(__file__).resolve().parents[1] / "docs" / "schemas" / "pdfintake-text.v1.schema.json"
+
+
+def _schema() -> dict[str, Any]:
+    return json.loads(SCHEMA.read_text(encoding="utf-8"))
+
+
+def _validators() -> tuple[Any, Any, Any]:
+    """jsonschema's Draft 2020-12 validators for any line, for the header line and for a page line."""
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = _schema()
+    jsonschema.Draft202012Validator.check_schema(schema)
+    return (jsonschema.Draft202012Validator(schema), jsonschema.Draft202012Validator(schema["$defs"]["header"]),
+            jsonschema.Draft202012Validator(schema["$defs"]["page"]))
+
+
+def test_every_line_of_real_output_validates_against_the_schema(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    any_line, header_line, page_line = _validators()
+    mixed = mixed_pdf(tmp_path / "Mixed.pdf")
+    exports = [
+        [str(mixed)],
+        [str(mixed), "--record", saved_record(mixed)],
+        [str(mixed), "--pages", "2-3"],
+        [str(scan_pdf(tmp_path / "NoLayer.pdf", pages=3))],
+        [str(_garbled(tmp_path))],
+        [str(build.write_pdf(tmp_path / "Blank.pdf", 2))],
+    ]
+    for argv in exports:
+        code, out, _ = call(capsys, "text", *argv)
+        assert code == EXIT_OK, argv
+        header, pages = jsonl(out)
+        assert pages, argv
+        for n, line in enumerate([header, *pages]):
+            problems = [e.message for e in any_line.iter_errors(line)]
+            assert problems == [], (Path(argv[0]).name, argv[1:], n, problems)
+        # The top level's oneOf tells the two apart: the header is only a header, each page only a page.
+        assert header_line.is_valid(header) and not page_line.is_valid(header)
+        assert all(page_line.is_valid(p) and not header_line.is_valid(p) for p in pages)
+
+
+def test_the_documents_example_validates_and_the_schema_isnt_empty():
+    any_line, header_line, page_line = _validators()
+    block = re.search(r"```jsonl\n(.*?)```", TEXT_DOC.read_text(encoding="utf-8"), flags=re.S)
+    assert block, "docs/text-output.md has no jsonl example"
+    lines = [json.loads(ln) for ln in block.group(1).splitlines()]
+    assert header_line.is_valid(lines[0]) and all(page_line.is_valid(p) for p in lines[1:])
+    assert all(any_line.is_valid(ln) for ln in lines)
+    header, page = lines[0], lines[1]
+    assert any_line.is_valid({**page, "added_later": True})          # a reader ignores a key it doesn't know
+    assert any_line.is_valid({**header, "producer": {**header["producer"], "added_later": 1}})
+    assert not any_line.is_valid({k: v for k, v in page.items() if k != "chars"})
+    assert not any_line.is_valid({**page, "flags": ["not_a_flag"]})
+    assert not any_line.is_valid({**header, "font_maps": "guessed"})
+    assert not any_line.is_valid({**header, "format_version": 2})
+
+
+def test_the_schema_matches_the_document_and_the_code():
+    schema = _schema()
+    assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+    assert schema["$id"] == ("https://raw.githubusercontent.com/RazorII/pdfintake/main/docs/schemas/"
+                             "pdfintake-text.v1.schema.json")
+    assert f"v{layertext.FORMAT_VERSION}.schema.json" in SCHEMA.name
+    header, page = schema["$defs"]["header"], schema["$defs"]["page"]
+    assert schema["oneOf"] == [{"$ref": "#/$defs/header"}, {"$ref": "#/$defs/page"}]
+    assert header["required"] == _doc_keys("Header keys") and page["required"] == _doc_keys("Page keys")
+    props = header["properties"]
+    assert props["producer"]["required"] == _doc_keys("`producer`")
+    assert props["record"]["required"] == _doc_keys("`record`")
+    assert props["format"]["const"] == layertext.FORMAT and props["format_version"]["const"] == layertext.FORMAT_VERSION
+    assert props["font_maps"]["enum"] == ["record", "checked", "failed"]
+    assert page["properties"]["layer"]["enum"] == list(layertext.LAYER_KINDS)
+    assert page["properties"]["flags"]["items"]["enum"] == list(record.TEXT_FLAGS)
+
+    def closed(node: Any, where: str = "$") -> list[str]:
+        if isinstance(node, dict):
+            here = [where] if node.get("additionalProperties", True) is not True else []
+            return here + [w for k, v in node.items() for w in closed(v, f"{where}.{k}")]
+        if isinstance(node, list):
+            return [w for i, v in enumerate(node) for w in closed(v, f"{where}[{i}]")]
+        return []
+
+    assert closed(schema) == [], "a reader ignores keys it doesn't know, so no object may refuse them"
+    assert "schemas/pdfintake-text.v1.schema.json" in TEXT_DOC.read_text(encoding="utf-8")

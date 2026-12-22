@@ -1,6 +1,6 @@
 # <img src="https://raw.githubusercontent.com/RazorII/pdfintake/main/claude-plugin/.claude-plugin/icon.png" alt="pdfintake icon" width="40" height="40" align="top"> pdfintake
 
-[![test](https://github.com/RazorII/pdfintake/actions/workflows/test.yml/badge.svg)](https://github.com/RazorII/pdfintake/actions/workflows/test.yml)
+[![release](https://img.shields.io/github/v/release/RazorII/pdfintake?sort=semver)](https://github.com/RazorII/pdfintake/releases/latest) [![license](https://img.shields.io/github/license/RazorII/pdfintake)](LICENSE) [![test](https://github.com/RazorII/pdfintake/actions/workflows/test.yml/badge.svg)](https://github.com/RazorII/pdfintake/actions/workflows/test.yml) ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-black) [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-compatible-0A7CFF)](https://github.com/agentskills/agentskills)
 
 Turn scans, phone photos and PDFs into small, searchable PDFs, on your own computer.
 
@@ -35,7 +35,7 @@ pdfintake doctor
 
 `pdfintake doctor` checks that the OCR engines, the English data and the cache work, and says what's wrong if they don't. If the shell says `pdfintake` isn't found, uv put it in `~/.local/bin`, which isn't on your PATH yet: `uv tool update-shell` fixes that.
 
-Each release attaches this wheel to its GitHub release, which can't be changed once it's published, and the release page lists the wheel's SHA-256 if you want to check your download. pipx and pip work too, with an explicit Python 3.11 to 3.14 (`pipx install --python python3.12 https://github.com/RazorII/pdfintake/releases/download/v0.5.8/pdfintake-0.5.8-py3-none-any.whl`). To update later, install the next release's wheel the same way: `uv tool upgrade` keeps an install on the wheel it came from.
+Each release attaches this wheel to its GitHub release, which can't be changed once it's published, and the release page lists the wheel's SHA-256 if you want to check your download. From 0.5.9 on, GitHub Actions also rebuilds the wheel from the tag, checks that it's the attached file byte for byte, and attests how it was built, so you can verify a download with `gh attestation verify <wheel> --repo RazorII/pdfintake`. pipx and pip work too, with an explicit Python 3.11 to 3.14 (`pipx install --python python3.12 https://github.com/RazorII/pdfintake/releases/download/v0.5.8/pdfintake-0.5.8-py3-none-any.whl`). To update later, install the next release's wheel the same way: `uv tool upgrade` keeps an install on the wheel it came from.
 
 ### Platforms
 

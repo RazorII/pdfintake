@@ -83,24 +83,27 @@ ONLY_READ = frozenset(record.READ_FLAGS) - frozenset(record.TEXT_FLAGS)
 NO_PACK = {"no_pack_for_language", "pack_not_installed", "pack_broken"}
 
 
-def run_text(path: Path, **options: Any) -> tuple[record.Record, TextExport, set[int]]:
+def run_text(path: Path, **options: Any) -> tuple[record.Record, TextExport, set[int], set[int]]:
     """``run --no-thorough`` on ``path``: its record, what ``text --record`` gives for the PDF it wrote, and
-    the pages (from 1) it wrote a layer on, taken from the layer writer itself."""
+    the pages (from 1) it wrote a layer on and those with words it could write none of, both taken from
+    the layer writer itself."""
     from pdfintake.pdf import textlayer
 
     wrote: set[int] = set()
+    lost: set[int] = set()
     real = textlayer.write_layer
 
-    def noted(*a: Any, **k: Any) -> Any:
-        rep = real(*a, **k)
+    def noted(pdf: Any, pages: Any, *a: Any, **k: Any) -> Any:
+        rep = real(pdf, pages, *a, **k)
         wrote.update(i + 1 for i, t in rep.expected_text.items() if t.strip())
+        lost.update({lp.index + 1 for lp in pages if lp.lines} - wrote)
         return rep
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(textlayer, "write_layer", noted)
         rec = flow.run([path], flow.RunOptions(thorough=False, overwrite=True, **options))[0]
     assert rec.exit == 0 and rec.output is not None, [s["step"] for s in rec.steps if s["status"] == "failed"]
-    return rec, layertext.read(Path(rec.output["path"]), record_id=rec.id), wrote
+    return rec, layertext.read(Path(rec.output["path"]), record_id=rec.id), wrote, lost
 
 
 def _keeps_old_words(rec: record.Record, page: int, wrote: set[int], own: str) -> bool:
@@ -127,7 +130,7 @@ def assert_read_equals_run(path: Path, e: Any, *, old_words: Collection[int] = (
     before = left_behind(e.cache)
     got = read_one(path, **options)
     assert left_behind(e.cache) == before
-    rec, want, wrote = run_text(path, **options)
+    rec, want, wrote, lost = run_text(path, **options)
     assert [p.page for p in got.lines] == [p.page for p in want.lines]
     replaced = any(w.code == "existing_layer_replaced" for w in rec.warnings)
     file_has = {p.page: p for p in layertext.read(own or path).lines} if replaced else {}
@@ -144,10 +147,11 @@ def assert_read_equals_run(path: Path, e: Any, *, old_words: Collection[int] = (
         assert (p.page, p.text == w.text) == (p.page, True)
         assert (p.page, p.lang, p.lang_basis, p.pack) == (w.page, w.lang, w.lang_basis, w.pack)
         layer, flags = w.layer, set(w.flags)
-        if p.page in wrote:                            # 1. a page read has read, whatever else is drawn on it
-            layer = "pdfintake"
+        if read_by.get(p.page):                        # 1. a page read has read, whatever else is drawn on it
+            layer = "pdfintake" if p.page in wrote else layer
             flags.discard("image_text_not_read")
-        elif "no_text_layer" in flags and p.page in read_by:     # 2. a page it looked at and found empty
+        # 2. a page it looked at and found empty; one with words the layer couldn't carry isn't
+        if "no_text_layer" in flags and p.page in read_by and p.page not in lost:
             flags.discard("no_text_layer")
             if read_by[p.page]:                        # ... or, with no reader left, the code that says so
                 flags.add("no_text_found")
@@ -322,6 +326,53 @@ def test_a_garbled_old_layer_never_beats_a_read_that_wrote_something(env: Env, t
     got = assert_read_equals_run(src, env, fetch="never")
     assert got.lines[0].layer == "pdfintake" and "virágok" in got.lines[0].text
     assert "layer_shrank" in got.lines[0].flags
+
+
+@pytest.mark.parametrize("more", [False, True], ids=["alone", "beside a page that was read"])
+@pytest.mark.parametrize("good,flagged", [(19, True), (20, False)])
+def test_kept_old_words_are_garbled_from_the_limit_on(env: Env, tmp_path: Path, untouched, good: int, flagged: bool,
+                                                      more: bool, monkeypatch: pytest.MonkeyPatch):
+    # One unreadable character among 20 is the limit, among 21 it is under it. The new read of page 1 is empty.
+    from pdfintake.pdf import classify
+
+    monkeypatch.setattr(Env, "text", lambda self, lang, page: [] if page == 0 else list(EN_LINES))
+    old = old_layer_page(tuple("\x01" + "abcdefghijklmnopqrst"[:good] for _ in range(4)))
+    src = build.write_pdf(tmp_path / "Garbled.pdf", [old, scan_page()] if more else [old])
+    untouched(src)
+    own = layertext.read(src).lines[0].text
+    assert (classify.garble_ratio(own) >= classify.GARBLE_LIMIT) is flagged and own.count("a") == 4
+    got = assert_read_equals_run(src, env, old_words={1}) if more else assert_read_equals_text(src, env)
+    assert got.lines[0].text == own and ("garbled_text" in got.lines[0].flags) is flagged
+
+
+def test_exactly_80_percent_of_the_old_characters_isnt_shorter(env: Env, tmp_path: Path, untouched):
+    # The new text comes without its language's pack, so only its length decides.
+    def count(texts: Any) -> int:
+        return sum(1 for t in texts for c in t if not c.isspace())
+
+    env.lines = {"*": list(HU_LINES[:-1]) + [HU_LINES[-1].rstrip(".")]}
+    while count(env.lines["*"]) % 4:                   # so that a whole number of old characters is the limit
+        env.lines["*"][-1] = env.lines["*"][-1][:-1]
+    limit = count(env.lines["*"]) * 5 // 4
+    for old, kept in ((limit, False), (limit + 1, True)):
+        rows = ["o" * min(40, old - at) for at in range(0, old, 40)]
+        assert count(rows) == old
+        src = build.write_pdf(tmp_path / f"Old{old}.pdf", [old_layer_page(tuple(rows))])
+        untouched(src)
+        got = assert_read_equals_run(src, env, old_words={1} if kept else (), fetch="never")
+        assert got.lines[0].text.startswith("ooo") is kept
+        assert "layer_shrank" not in got.lines[0].flags
+        if not kept:
+            assert count(texts(got)) * 5 == old * 4
+
+
+def test_an_old_layer_beats_a_shorter_read_in_a_language_nobody_could_name(env: Env, tmp_path: Path, untouched):
+    env.lines = {"*": ["zq 12"]}
+    src = build.write_pdf(tmp_path / "Unnamed.pdf", [old_layer_page()])
+    untouched(src)
+    got = assert_read_equals_run(src, env, old_words={1})
+    assert not NO_PACK & set(got.lines[0].flags)       # no pack was missing: the language is all that is
+    assert got.lines[0].text == layertext.read(src).lines[0].text and "zq" not in got.lines[0].text
 
 
 def test_a_shorter_read_in_a_named_language_wins_and_says_so(env: Env, tmp_path: Path, untouched):
@@ -513,6 +564,18 @@ def test_a_page_read_and_found_empty_says_so(env: Env, tmp_path: Path, untouched
         assert codes_of(got) == [] and got.route == "ocr"
 
 
+def test_a_page_whose_words_the_layer_cant_carry_isnt_called_empty(env: Env, tmp_path: Path, untouched,
+                                                                   monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(Env, "text", lambda self, lang, page: ["\u2603" * 5] if page == 0 else list(EN_LINES))
+    one, two, photo = image_pdf(tmp_path / "One.pdf"), image_pdf(tmp_path / "Two.pdf", 2), tmp_path / "Photo.png"
+    page_image().save(photo)
+    untouched(one, two, photo)
+    for got in (read_one(one), assert_read_equals_run(two, env), assert_read_equals_run(photo, env)):
+        assert (got.lines[0].text, got.lines[0].layer, got.route) == ("", "none", "ocr")
+        assert "no_text_layer" in got.lines[0].flags and "no_text_found" not in got.lines[0].flags
+        assert "layer_dropped_chars" in codes_of(got)
+
+
 def test_a_page_every_reader_failed_on_says_that_instead(env: Env, tmp_path: Path, untouched,
                                                          monkeypatch: pytest.MonkeyPatch):
     from pdfintake.types import EngineRead
@@ -654,9 +717,9 @@ def test_read_keeps_no_page_first_read_or_date(env: Env, tmp_path: Path, untouch
 
 def test_reading_checks_its_options_and_starts_no_program(env: Env, tmp_path: Path):
     with pytest.raises(UsageError):
-        with ocrtext.reading(ReadOptions(workers=0)):
+        with ocrtext.reading(ReadOptions(workers=0), []):
             pass
-    with ocrtext.reading(ReadOptions()):
+    with ocrtext.reading(ReadOptions(), []):
         with pytest.raises(PermissionError):
             subprocess.run([sys.executable, "-c", ""], check=False)
     assert errors.EXIT_FAILED == 1
@@ -749,6 +812,17 @@ def test_a_signature_on_a_locked_pdf_with_nothing_to_read_is_drawn_too(env: Env,
     untouched(src)
     got = assert_read_equals_run(src, env)
     assert PRINTED in got.lines[0].text and "Example Test Signer" in got.lines[0].text
+
+
+def test_a_page_that_was_read_never_says_its_pictures_werent(env: Env, tmp_path: Path, untouched):
+    # Nothing was found on the scan, so the signature run draws into the unlocked copy is its only text.
+    env.lines = {"*": []}
+    src = tmp_path / "Signed.pdf"
+    src.write_bytes(shells.encrypt(signed_scan(), user=""))
+    untouched(src)
+    got = assert_read_equals_run(src, env)
+    assert "Example Test Signer" in got.lines[0].text and got.lines[0].layer == "other" and got.route == "ocr"
+    assert "image_text_not_read" not in got.lines[0].flags
 
 
 def test_a_photo_without_text_reads_as_run_writes_it(env: Env, tmp_path: Path, untouched):
@@ -934,6 +1008,91 @@ def test_a_folder_killed_before_it_was_locked_stays_until_it_is_ten_minutes_old(
     assert env.work_left() == [younger]
     (younger / "input.pdf").unlink()                   # the rest of this file wants an empty folder
     younger.rmdir()
+
+
+def test_a_killed_calls_folder_goes_after_14_days_where_no_lock_tells(env: Env, tmp_path: Path, untouched,
+                                                                      monkeypatch: pytest.MonkeyPatch):
+    # Windows has no lock on a work folder, so the sweep does nothing there.
+    monkeypatch.setattr(flow, "_sweep_orphans", lambda keep=(): None)
+    younger, older = (env.cache / "work" / n for n in ("younger-1", "older-1"))
+    for folder, days in ((younger, 13), (older, 15)):
+        folder.mkdir(parents=True)
+        (folder / "decrypted.pdf").write_bytes(b"%PDF-1.7 made up")
+        when = time.time() - days * 86400
+        for p in (folder / "decrypted.pdf", folder):
+            os.utime(p, (when, when))
+    src = image_pdf(tmp_path / "Scan.pdf")
+    untouched(src)
+    read_one(src)
+    assert env.work_left() == [younger]
+    (younger / "decrypted.pdf").unlink()
+    younger.rmdir()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the work-folder lock is POSIX only")
+def test_a_removal_cut_short_is_finished_by_the_next_call(env: Env, tmp_path: Path, untouched,
+                                                          monkeypatch: pytest.MonkeyPatch):
+    # SIGTERM ends the call by SystemExit, here at the last file but one. The lock file has to be the one left.
+    work = env.cache / "work" / "ending-1"
+    (work / "ocr").mkdir(parents=True)
+    names = [flow.LOCK_NAME, "decrypted.pdf", "built.pdf", *(f"ocr/ocr-{n:05d}.png" for n in range(20)),
+             *(f"image-{n:04d}" for n in range(20))]
+    for name in names:
+        (work / name).write_bytes(b"")
+    real, removed = os.unlink, []
+
+    def stopped(path: Any, *a: Any, **k: Any) -> None:
+        if len(removed) == len(names) - 1:
+            raise SystemExit(143)
+        real(path, *a, **k)
+        removed.append(path)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "unlink", stopped)
+        with pytest.raises(SystemExit):
+            flow._remove_work(work)
+    assert [p.name for p in work.rglob("*") if p.is_file()] == [flow.LOCK_NAME]
+    src = image_pdf(tmp_path / "Scan.pdf")
+    untouched(src)
+    read_one(src)
+    assert env.work_left() == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the work-folder lock is POSIX only")
+def test_the_sweep_before_a_read_never_removes_an_input_of_that_read(env: Env, tmp_path: Path, untouched):
+    from pdfintake import fsutil
+
+    folder = tmp_path / "Desktop"
+    folder.mkdir()
+    mine, other = folder / "Scan.pdf", folder / "Other.pdf"
+    leftover = image_pdf(fsutil._partial_path(mine))   # a killed run's complete partial file, now read itself
+    fsutil._partial_path(other).write_bytes(b"%PDF-1.7 made up")
+    untouched(leftover)
+    dead = env.cache / "work" / "dead-1"
+    dead.mkdir(parents=True)
+    (dead / flow.LOCK_NAME).write_bytes(b"".join(os.fsencode(str(p)) + b"\0" for p in (mine, other)))
+    assert "4521" in read_one(leftover).lines[0].text
+    assert list(folder.iterdir()) == [leftover] and env.work_left() == []      # the other one was swept
+    with pytest.raises(TypeError):                     # so nobody can leave the inputs out
+        ocrtext.reading(ReadOptions())                 # type: ignore[call-arg]
+
+
+def test_the_text_is_read_back_inside_the_calls_own_work_folder(env: Env, tmp_path: Path, untouched,
+                                                                monkeypatch: pytest.MonkeyPatch):
+    # Both reads of a PDF, the build's and the file's own: a folder of the font check's own has no lock.
+    monkeypatch.setattr(Env, "text", lambda self, lang, page: [] if page == 0 else list(EN_LINES))
+    asked: list[tuple[str, bool]] = []
+    real = layertext.read
+
+    def noted(path: Path, **k: Any) -> TextExport:
+        asked.append((path.name, env.work_left() == [k.get("work")] == [path.parent]))
+        return real(path, **k)
+
+    monkeypatch.setattr(layertext, "read", noted)
+    src = build.write_pdf(tmp_path / "Half.pdf", [old_layer_page(), scan_page()])
+    untouched(src)
+    read_one(src)
+    assert len(asked) == 2 and asked[0] == ("built.pdf", True) and asked[1][1] is True
 
 
 # --------------------------------------------------------------------------- the network and other programs

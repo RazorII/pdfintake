@@ -27,11 +27,11 @@ record, the commit and the offers are ``run``'s alone.
 opened copy. A locked file none opened is refused (``encrypted``), as ``text`` refuses it.
 
 **It leaves nothing behind.** No PDF, no record and no cache entry: the work folder goes when the
-input is done, whatever happened, and ``reading`` starts by removing what a killed call left
-(``flow._sweep_orphans``). What stays is what using a pack always leaves, with nothing from a document
-in it: a fetched pack, its models' links and its self-check's result. Nothing here writes a file, and
-no error, warning or log holds a page's text. A saved thorough setting is ignored: only
-``ReadOptions.thorough`` turns it on.
+input is done, whatever happened, and ``reading`` starts by removing what a killed call left, as
+``run`` does (``flow._prune_cache``: at once where a lock tells, after 14 days on Windows). What stays
+is what using a pack always leaves, with nothing from a document in it: a fetched pack, its models'
+links and its self-check's result. Nothing here writes a file, and no error, warning or log holds a
+page's text. A saved thorough setting is ignored: only ``ReadOptions.thorough`` turns it on.
 """
 
 from __future__ import annotations
@@ -91,11 +91,12 @@ def _codes(given: Sequence[str]) -> list[str]:
 
 
 @contextlib.contextmanager
-def reading(options: ReadOptions, inputs: Sequence[Path] = ()) -> Iterator[flow._Batch]:
+def reading(options: ReadOptions, inputs: Sequence[Path]) -> Iterator[flow._Batch]:
     """Everything one call of ``read`` holds while it works through its inputs: no other program can
     start, SIGTERM and SIGHUP unwind (so the work folder goes), and the passwords, the index and the
-    packs are loaded once. ``inputs`` are the call's inputs, which the sweep of killed calls' work
-    folders never touches. UsageError for an option outside its values."""
+    packs are loaded once. ``inputs`` are all of the call's inputs: the sweep of killed calls' work
+    folders removes the partial files those noted, and must never take an input for one. UsageError
+    for an option outside its values."""
     from .ocr import engines
 
     opts = options.run_options()
@@ -103,7 +104,7 @@ def reading(options: ReadOptions, inputs: Sequence[Path] = ()) -> Iterator[flow.
     paths = [_absolute(p) for p in inputs]
     engines.warm_up()
     with integrity.no_subprocess(), flow._stop_signals_unwind():
-        flow._sweep_orphans(paths)
+        flow._prune_cache(paths)
         yield flow._Batch(opts, paths)
 
 
@@ -170,7 +171,7 @@ def _read(d: flow._Doc, options: ReadOptions, input_no: int) -> TextExport:
             font_maps = own.font_maps
             if reason == "verify_failed" and not any(p.text for p in own.lines):   # an image never has any
                 raise _check_failed(failed)
-            lines = [_own_page(p, call, looked=set() if reason else _looked(d)) for p in own.lines]
+            lines = [_own_page(p, call, looked=set() if reason else _looked(d), lost=_lost(b)) for p in own.lines]
     assert d.seal is not None
     d.seal.check()
 
@@ -248,12 +249,22 @@ def _looked(d: flow._Doc) -> set[int]:
     return {int(e["page"]) - 1 for e in d.rec.pages if any(r["status"] in pipeline.WORKING for r in e["readers"])}
 
 
-def _empty_page_flags(flags: set[str], i: int, looked: set[int]) -> set[str]:
+def _lost(b: flow._Built | None) -> set[int]:
+    """The pages (0-based) with words for the layer of which its fonts could carry none."""
+    from .ocr import pipeline
+
+    if b is None:
+        return set()
+    return {o.index for o in b.ocr if o.index not in b.expected and pipeline._layer_lines(o.pick.lines, o.fills)}
+
+
+def _empty_page_flags(flags: set[str], i: int, looked: set[int], lost: set[int]) -> set[str]:
     """The flags of a page without any text. Where a reader looked it is ``no_text_found``, never
-    ``no_text_layer``; where every reader failed, ``no_layer_readers_failed`` says so instead."""
+    ``no_text_layer``; where every reader failed, ``no_layer_readers_failed`` says so instead. A page
+    whose words were all ``lost`` keeps ``no_text_layer``: something was found there."""
     if "no_layer_readers_failed" in flags:
         return flags - {"no_text_layer"}
-    if i in looked:
+    if i in looked and i not in lost:
         return (flags - {"no_text_layer"}) | {"no_text_found"}
     return flags
 
@@ -261,53 +272,44 @@ def _empty_page_flags(flags: set[str], i: int, looked: set[int]) -> set[str]:
 def _new_words(d: flow._Doc, b: flow._Built, new: TextExport, call: Mapping[int, Mapping[str, Any]]
                ) -> list[PageText]:
     """The build's pages, each with its old words back where exception 2 says so."""
-    looked = _looked(d)
-    shrunk = [i for i in b.stripped if _shrank(b, i)]
+    looked, lost = _looked(d), _lost(b)
+    shrunk = [i for i in b.stripped if "layer_shrank" in _flags(call, i)]
     old = {p.page - 1: p for p in _own_words(d).lines} if shrunk else {}
     out: list[PageText] = []
     for p in new.lines:
         i = p.page - 1
         if i in shrunk and i in old and _keeps_old_words(b, i, old[i].text, call.get(i, {})):
-            out.append(_own_page(old[i], call, looked=looked))
+            out.append(_own_page(old[i], call, looked=looked, lost=lost))
             continue
         flags = set(p.flags)
         if not p.text:
-            flags = _empty_page_flags(flags, i, looked)
-        elif i in b.expected:                          # this call read it, whatever else is drawn on the page
-            p.layer = "pdfintake"
+            flags = _empty_page_flags(flags, i, looked, lost)
+        elif i in looked:                              # this call read it, whatever else is drawn on the page
             flags.discard("image_text_not_read")
+            if i in b.expected:
+                p.layer = "pdfintake"
         p.flags = layertext.ordered(flags)
         out.append(p)
     return out
 
 
-def _counts(b: flow._Built, i: int) -> tuple[int, int]:
-    """(characters the old layer had, characters written in its place), as ``run`` counts them."""
-    before = b.strip_rep.chars_before.get(i, 0) if b.strip_rep is not None else 0
-    after = b.layer_rep.chars_written.get(i, 0) if b.layer_rep is not None else 0
-    return before, after
-
-
-def _shrank(b: flow._Built, i: int) -> bool:
-    before, after = _counts(b, i)
-    return before > 0 and after < before * flow.LAYER_SHRANK_RATIO
-
-
 def _keeps_old_words(b: flow._Built, i: int, old: str, said: Mapping[str, Any]) -> bool:
     """Exception 2, for a page whose old layer was taken out and whose new text is shorter by
-    ``run``'s test: the old words stay when nothing was written in their place, or when the page was
-    read without knowing its language or without its pack, unless the old layer is garbled."""
+    ``run``'s test (its ``layer_shrank``): the old words stay when nothing was written in their place,
+    or when the page was read without knowing its language or without its pack, unless the old layer
+    is garbled."""
     from .pdf import classify
 
     if not old:
         return False
-    if not _counts(b, i)[1]:
+    if i not in b.expected:
         return True
     unsure = not said.get("lang") or bool(_NO_PACK & set(said.get("flags", ())))
     return unsure and classify.garble_ratio(old) < classify.GARBLE_LIMIT
 
 
-def _own_page(p: PageText, call: Mapping[int, Mapping[str, Any]], *, looked: set[int]) -> PageText:
+def _own_page(p: PageText, call: Mapping[int, Mapping[str, Any]], *, looked: set[int],
+              lost: set[int]) -> PageText:
     """A page with the file's own words and this call's codes. A page with words keeps no language or
     pack, since no pack read them, and is ``garbled_text`` from classify's share of unreadable
     characters on, hidden text included. ``looked`` is empty when the read's result was dropped: a
@@ -321,5 +323,5 @@ def _own_page(p: PageText, call: Mapping[int, Mapping[str, Any]], *, looked: set
             flags.add("garbled_text")
         return PageText(p.page, p.text, p.layer, layertext.ordered(flags))
     said = call.get(i, {}) if i in looked else {}
-    return PageText(p.page, "", p.layer, layertext.ordered(_empty_page_flags(flags, i, looked)),
+    return PageText(p.page, "", p.layer, layertext.ordered(_empty_page_flags(flags, i, looked, lost)),
                     said.get("lang"), said.get("lang_basis"), said.get("pack"))

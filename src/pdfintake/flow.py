@@ -1635,13 +1635,22 @@ def _copy_into_work(src: Path, dest: Path) -> None:
 def _remove_work(path: Path) -> None:
     """Delete a work or staging file or folder (renders, the decrypted copy, a candidate).
 
-    Only ever below ``<cache>/work`` or ``<cache>/staging``; any other path is left alone.
+    Only ever below ``<cache>/work`` or ``<cache>/staging``; any other path is left alone. A folder's
+    lock file goes last: a removal that is cut short then leaves a folder the next call's sweep knows
+    is dead, not one without a lock, which it would leave alone for ``ORPHAN_GRACE_S``.
     """
     key = _cache_key(path)
     for kind in fsutil.PRUNABLE_KINDS:
         root = _cache_key(platforms.cache_root() / kind)
         if key.startswith(root.rstrip(os.sep) + os.sep):
             if Path(path).is_dir() and not Path(path).is_symlink():
+                with contextlib.suppress(OSError):
+                    for entry in list(os.scandir(path)):
+                        if entry.is_dir(follow_symlinks=False):
+                            shutil.rmtree(entry.path, ignore_errors=True)
+                        elif entry.name != LOCK_NAME:
+                            with contextlib.suppress(OSError):
+                                os.unlink(entry.path)
                 shutil.rmtree(path, ignore_errors=True)
             else:
                 try:

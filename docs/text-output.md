@@ -35,7 +35,7 @@ pdfintake text INPUT... [--paths-from FILE] [-o FILE|-] [--format jsonl|txt] [--
 ## The `read` command
 
 ```
-pdfintake read INPUT... [--paths-from FILE] [-o FILE|-] [--format jsonl|txt] [--lang CODE[,CODE]|none | --force-lang CODE[,CODE]|none] [--keep-existing-layer] [--fetch auto|never] [--thorough] [--no-text-stop on|off] [--passwords-file FILE] [--workers N] [--overwrite] [--json]
+pdfintake read INPUT... [--paths-from FILE] [-o FILE|-] [--format jsonl|txt] [--lang CODE[,CODE]|none | --force-lang CODE[,CODE]|none] [--keep-existing-layer] [--fetch auto|never] [--thorough] [--passwords-file FILE] [--workers N] [--overwrite] [--json]
 ```
 
 | Flag | What it does |
@@ -49,7 +49,6 @@ pdfintake read INPUT... [--paths-from FILE] [-o FILE|-] [--format jsonl|txt] [--
 | `--keep-existing-layer` | Take the text of pages that carry another tool's invisible text layer from that layer. |
 | `--fetch auto\|never` | `auto` (the default) downloads the language packs a file needs. `never` stays offline, and a page whose pack isn't installed is read with English. |
 | `--thorough` | Also read every OCR page with thorough mode's reader, dots.mocr. That needs a Mac with Apple silicon and has to be set up first ([README](../README.md#thorough-mode-apple-silicon-opt-in)). A saved setting for thorough mode doesn't count here: `read` uses it only with this flag. |
-| `--no-text-stop on\|off` | `on`: check each image for any text first, and don't read an image where none is found. The check can miss very pale or very small print, or a single word, and then the image's text is lost. `off` (the default) reads every image. PDFs are always read. |
 | `--passwords-file FILE` | The file with the passwords to try on a password-protected PDF, instead of the saved ones. |
 | `--workers N` | How many engine reads run at once, 1 to 16. |
 | `--overwrite` | As for `text`. |
@@ -59,12 +58,11 @@ pdfintake read INPUT... [--paths-from FILE] [-o FILE|-] [--format jsonl|txt] [--
 
 The rule: `read` gives the text of the PDF that `pdfintake run --no-thorough` would write for the same file. With `--thorough`, it's the text of the PDF that `run --thorough` would write.
 
-In four cases the words come from somewhere else:
+In three cases the words come from somewhere else:
 
 1. **`run` would add no text.** It would write nothing, or a file with the same words, as for a letter that was never scanned. `read` gives the words the file already has.
 2. **The new read of an old text layer is worse.** `run` replaces another tool's invisible layer. `read` keeps a page's old words when the new read found nothing. It also keeps them when the new read has under 80% of the old text's characters and the page's language couldn't be told, or its language pack wasn't there. Old text of which 5% or more is unreadable characters never wins over a read that found something.
 3. **`run` can't rewrite the PDF,** such as an XFA form, or the new text didn't pass its check. `read` gives the words the file already has, and the header's `warnings` say why. If the check failed and the file has no words of its own, it's an error line (`verify_failed`), never empty pages.
-4. **The check for text found none in an image** (only with `--no-text-stop on`). Its page is empty, with `no_text_found`.
 
 A PDF that needs a password is opened with a saved one, as in `run`. If none opens it, `read` gives an error line with exit 4, where `run` skips the file with exit 0.
 
@@ -106,9 +104,9 @@ pdfintake read letter.pdf receipt.png nowhere.pdf
 ```
 
 ```jsonl
-{"format": "pdfintake-text", "format_version": 1, "source_sha256": "a6ac02340d22e802f6caf204398295251c36057f8084502266dc77809938087f", "tool_version": "0.5.9", "pages": 1, "range": [1, 1], "producer": {"tool": "pdfintake", "tool_version": "0.5.9", "route": "layer", "engines": {"pdfium": "156.0.8076.0", "pypdfium2": "5.14.0"}, "packs": [], "options": {"font_maps_repaired": false, "lang": [], "force_lang": [], "keep_existing_layer": false, "no_text_stop": false, "thorough": false}}, "layers": {"pdfintake": 0, "other": 1, "none": 0}, "font_maps": "checked", "warnings": [], "record": null, "input": 1}
+{"format": "pdfintake-text", "format_version": 1, "source_sha256": "a6ac02340d22e802f6caf204398295251c36057f8084502266dc77809938087f", "tool_version": "0.5.9", "pages": 1, "range": [1, 1], "producer": {"tool": "pdfintake", "tool_version": "0.5.9", "route": "layer", "engines": {"pdfium": "156.0.8076.0", "pypdfium2": "5.14.0"}, "packs": [], "options": {"font_maps_repaired": false, "lang": [], "force_lang": [], "keep_existing_layer": false, "thorough": false}}, "layers": {"pdfintake": 0, "other": 1, "none": 0}, "font_maps": "checked", "warnings": [], "record": null, "input": 1}
 {"page": 1, "text": "Dear Jane Doe,\nyour order 555-0123 has arrived.", "chars": 47, "layer": "other", "flags": [], "lang": null, "lang_basis": null, "pack": null}
-{"format": "pdfintake-text", "format_version": 1, "source_sha256": "cc3ebcad9b5c24857b383deb045fc52d8811527a1a7354a517d433162c89af21", "tool_version": "0.5.9", "pages": 1, "range": [1, 1], "producer": {"tool": "pdfintake", "tool_version": "0.5.9", "route": "ocr", "engines": {"pdfium": "156.0.8076.0", "pypdfium2": "5.14.0", "rapidocr": "3.10.1", "tesseract": "5.5.4 (tesserocr 2.13.0)"}, "packs": [{"id": "en", "version": "1.0.1"}], "options": {"font_maps_repaired": false, "lang": [], "force_lang": [], "keep_existing_layer": false, "no_text_stop": false, "thorough": false}}, "layers": {"pdfintake": 1, "other": 0, "none": 0}, "font_maps": "checked", "warnings": [], "record": null, "input": 2}
+{"format": "pdfintake-text", "format_version": 1, "source_sha256": "cc3ebcad9b5c24857b383deb045fc52d8811527a1a7354a517d433162c89af21", "tool_version": "0.5.9", "pages": 1, "range": [1, 1], "producer": {"tool": "pdfintake", "tool_version": "0.5.9", "route": "ocr", "engines": {"pdfium": "156.0.8076.0", "pypdfium2": "5.14.0", "rapidocr": "3.10.1", "tesseract": "5.5.4 (tesserocr 2.13.0)"}, "packs": [{"id": "en", "version": "1.0.1"}], "options": {"font_maps_repaired": false, "lang": [], "force_lang": [], "keep_existing_layer": false, "thorough": false}}, "layers": {"pdfintake": 1, "other": 0, "none": 0}, "font_maps": "checked", "warnings": [], "record": null, "input": 2}
 {"page": 1, "text": "Receipt 4711\nTwo lamps and one table, delivered on the third of May\nTotal amount 1290 units, paid in cash\nExample Furniture Company, Sample Street 12", "chars": 149, "layer": "pdfintake", "flags": [], "lang": ["en"], "lang_basis": "detected", "pack": "en"}
 {"input": 3, "error": {"code": "input_missing", "exit": 2, "message": "This input doesn't exist or can't be read."}}
 {"done": {"inputs": 3, "read": 2, "failed": 1}}
@@ -139,7 +137,7 @@ The engines depend on the computer and the language: on a Mac, `vision` is there
 |---|---|---|
 | `tool` | string | Always `pdfintake`. |
 | `tool_version` | string | pdfintake's version, as in the header. |
-| `route` | string | `layer`: no page was looked at with OCR, as always from `text`. `ocr`: at least one page was, by a reader or by the check for text (`--no-text-stop on`). Up to pdfintake 0.5.8 it could only be `layer`. |
+| `route` | string | `layer`: no page was looked at with OCR, as always from `text`. `ocr`: at least one page was. Up to pdfintake 0.5.8 it could only be `layer`. |
 | `engines` | object | The pdfium build that read the layer: `{"pdfium": "…", "pypdfium2": "…"}`. `read` adds each OCR engine that looked at a page, with the name and version `pdfintake doctor --json` gives. |
 | `packs` | array | The language packs OCR used, each `{"id": "…", "version": "…"}` as in `pdfintake packs list --json`; the English base pack is one whenever OCR ran, because detection reads with it. Always `[]` from `text`. |
 | `options` | object | Optional: only from `read`. What changed the text (below). |
@@ -154,7 +152,6 @@ A caller that keys its stored text by producer can hash this object as it is: a 
 | `lang` | array | The codes given with `--lang`; `[]` without it. |
 | `force_lang` | array | The codes given with `--force-lang`; `[]` without it. |
 | `keep_existing_layer` | boolean | Whether `--keep-existing-layer` was given. |
-| `no_text_stop` | boolean | Whether `--no-text-stop` was `on`. |
 | `thorough` | boolean | Whether `--thorough` was given. |
 
 ### Page keys

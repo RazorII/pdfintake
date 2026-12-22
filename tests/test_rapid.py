@@ -11,8 +11,8 @@ conftest socket guard records every attempt; it can't prove the paths explicit o
 rapidocr's wheel bundles default models it loads without a network call, so the
 ``cfg.*.model_path`` assertions are what prove it), ``min_score`` reaches rapidocr, boxes come back as clockwise quads in pixels of the
 page image, broken and keyless models are refused before rapidocr could download anything, the
-contract suite passes on the real engine, ``open_voter`` reads upright text and not text turned 180
-degrees, and ``open_detector`` says "no text" only after two looks that found nothing.
+contract suite passes on the real engine, and ``open_voter`` reads upright text and not text
+turned 180 degrees.
 """
 
 from __future__ import annotations
@@ -244,92 +244,6 @@ def test_voter_takes_only_its_two_keys(tmp_path: Path):
             rapid.open_voter(models)
         assert info.value.detail["state"] == "missing_model", (models, info.value.message)
         assert "rapid-det" in info.value.message or "rapid-rec-latin" in info.value.message
-
-
-# --- the no-text stop's detector
-
-def _fake_detector(ocr: Any) -> Any:
-    """A _Detector around a stand-in for rapidocr's callable."""
-    detector = object.__new__(rapid._Detector)
-    detector.use_id, detector._lock, detector._ocr = rapid.DETECTOR_USE_ID, threading.Lock(), ocr
-    return detector
-
-
-class _Out:
-    def __init__(self, boxes: Any) -> None:
-        self.boxes = boxes
-
-
-def test_the_detector_looks_twice_before_it_says_no_text():
-    import numpy as np
-
-    page = Image.linear_gradient("L").convert("RGB")
-    one_box = _Out(np.zeros((1, 4, 2)))
-    for answers, says, looks in (([one_box], True, 1), ([_Out(None), one_box], True, 2),
-                                 ([_Out(None), _Out(None)], False, 2), ([_Out([]), _Out([])], False, 2)):
-        seen: list[Any] = []
-
-        def ocr(arr: Any, **flags: Any) -> Any:
-            assert flags == {"use_det": True, "use_cls": False, "use_rec": False}
-            seen.append(arr.copy())
-            return answers[len(seen) - 1]
-        assert _fake_detector(ocr).has_text(page) is says
-        assert len(seen) == looks
-        assert np.array_equal(seen[0], rapid._to_bgr(page))
-        assert looks == 1 or not np.array_equal(seen[0], seen[1])         # the second look has more contrast
-
-
-def test_whatever_goes_wrong_the_detector_says_there_is_text():
-    page = build.blank(64, 64)
-
-    def boom(*a: Any, **k: Any) -> Any:
-        raise RuntimeError("made up")
-
-    calls: list[int] = []
-
-    def boom_later(*a: Any, **k: Any) -> Any:
-        calls.append(1)
-        return _Out(None) if len(calls) == 1 else boom()
-
-    assert _fake_detector(boom).has_text(page)
-    assert _fake_detector(boom_later).has_text(page) and len(calls) == 2
-    assert _fake_detector(lambda *a, **k: _Out(None)).has_text(object())      # not a picture
-    closed = _fake_detector(lambda *a, **k: _Out(None))
-    assert not closed.has_text(page)
-    closed.close()
-    assert closed.has_text(page)
-
-
-def test_a_detector_out_of_time_says_there_is_text_and_isnt_asked_again():
-    """The time runs out once, not once for every later page of the call."""
-    go, looks = threading.Event(), []
-
-    def slow(*a: Any, **k: Any) -> Any:
-        looks.append(1)
-        go.wait(60)
-        return _Out(None)
-
-    detector = _fake_detector(slow)
-    page = build.blank(64, 64)
-    try:
-        assert detector.has_text(page, timeout_s=0.5)
-        start = time.perf_counter()
-        assert detector.has_text(page, timeout_s=20)                         # the first look still runs
-        assert time.perf_counter() - start < 10
-    finally:
-        go.set()
-    assert detector.has_text(page) and looks == [1]
-
-
-def test_a_detector_without_its_models_doesnt_open(tmp_path: Path):
-    junk = tmp_path / "junk.onnx"
-    junk.write_bytes(b"\x00" * 64)
-    for models, state in (({}, "missing_model"), ({"rapid-det": junk}, "missing_model"),
-                          ({"rapid-det": tmp_path / "absent.onnx", "rapid-rec-latin": junk}, "missing_model"),
-                          ({"rapid-det": junk, "rapid-rec-latin": junk}, "broken")):
-        with pytest.raises(EngineFailure) as info:
-            rapid.open_detector(models)
-        assert info.value.detail["state"] == state
 
 
 def test_module_never_names_a_download_host():
@@ -567,28 +481,6 @@ def test_open_voter_ignores_the_rest_of_the_base_pack(tmp_path: Path, network_at
 
 
 # --------------------------------------------------------------------------- the contract suite, on the real engine
-
-def test_open_detector_shares_nothing_with_the_voter(tmp_path: Path, network_attempts: list):
-    """rapidocr remembers ``use_rec=False``: an instance the two shared would leave the voter without
-    any text after the detector's first look."""
-    models = _models("det", "latin")
-    page, _ = _text_page(tmp_path)
-    voter, detector = rapid.open_voter(models), rapid.open_detector(models)
-    try:
-        assert detector._ocr is not voter._ocr
-        assert detector._ocr.cfg.Det.model_path == str(models["rapid-det"])
-        assert detector._ocr.text_rec is None and detector._ocr.text_cls is None        # never loaded
-        for _ in range(2):
-            with page.open() as img:
-                assert detector.has_text(img)
-            assert not detector.has_text(build.blank(1700, 1100))
-            assert [ln.text for ln in voter.read(page, timeout_s=120).lines] == list(LINES)
-        assert detector._ocr.text_rec is None
-    finally:
-        voter.close()
-        detector.close()
-    assert network_attempts == []
-
 
 def _contract_module() -> Any:
     name = "_rapid_engine_contract"

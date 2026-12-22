@@ -61,14 +61,12 @@
               "description": "Only `pdfintake read` gives it: what changed the text.",
               "type": "object",
               "additionalProperties": true,
-              "required": ["font_maps_repaired", "lang", "force_lang", "keep_existing_layer", "no_text_stop",
-                           "thorough"],
+              "required": ["font_maps_repaired", "lang", "force_lang", "keep_existing_layer", "thorough"],
               "properties": {
                 "font_maps_repaired": {"type": "boolean"},
                 "lang": {"type": "array", "items": {"type": "string"}},
                 "force_lang": {"type": "array", "items": {"type": "string"}},
                 "keep_existing_layer": {"type": "boolean"},
-                "no_text_stop": {"type": "boolean"},
                 "thorough": {"type": "boolean"}
               }
             }

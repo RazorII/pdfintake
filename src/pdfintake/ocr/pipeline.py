@@ -762,14 +762,17 @@ def _missing_use_read(role: str) -> EngineRead:
                       f"the base pack's reader set has no {role} use", {"state": "missing_model"})
 
 
-def _page_signals(ctx: _Gather, page: PageImage, given: Any) -> tuple[PageSignals, OsdResult | None]:
+def _page_signals(ctx: _Gather, page: PageImage, given: Any) -> tuple[PageSignals, OsdResult | None, list[str]]:
     """Pass 1 for one page (runs in a worker): OSD; then the eng read, the checker read and the probes,
     side by side on the engine threads (``_spawn``); then the trigger and the windows.
 
     The probes run on a page the script call leaves Latin or undecided, and only OSD can make it
     anything else (``detect.script_call`` names a non-Latin script from OSD alone; the eng read can
     only make it Latin). So OSD's call by itself says whether they run, and they start with the reads
-    instead of after them; the signals are the same either way."""
+    instead of after them; the signals are the same either way.
+
+    The third value is the page's warnings: a probe that failed or ran out of time counts nothing, so a
+    page in its script would pass for a Latin one, and be read as English, without a word about it."""
     osd = _page_osd(ctx, page) if given is _MISSING else given
     probing = detect.script_call(osd).name is None
     eng_at = _spawn(ctx.engines, lambda: _read(ctx.sessions, ctx.eng, page, ctx.watch)) if ctx.eng is not None else None
@@ -780,19 +783,24 @@ def _page_signals(ctx: _Gather, page: PageImage, given: Any) -> tuple[PageSignal
     checker = chk_at.result() if chk_at is not None else None
     sc = detect.script_call(osd, read=eng)
     probes: dict[str, ProbeResult] = {}
+    warnings: list[str] = []
     for p, at in probe_at:
         pr = at.result()
         if pr is not None:
             probes[p.pack_id] = pr
+        if (pr is None and p.u.avail.ok) or (pr is not None and pr.failed):
+            warnings.append("reader_timeout" if pr is not None and pr.failed == "timeout" else "reader_failed")
     mixed = MixedScript(False, None, 0, None)
     windows: list[detect.LangWindow] = []
     if sc.name is None or sc.name == "Latin":
-        if not _fired(probes):
+        if _fired(probes):
+            warnings = []
+        else:
             mixed = _mixed(ctx, page, eng)
         windows = detect.language_windows(eng)
     else:
-        probes = {}
-    return PageSignals(page.index, osd, sc, eng, checker, probes, windows, mixed), osd
+        probes, warnings = {}, []
+    return PageSignals(page.index, osd, sc, eng, checker, probes, windows, mixed), osd, warnings
 
 
 def detect_readers(base: InstalledPack) -> ReaderSet:
@@ -885,6 +893,9 @@ def gather(pdf: Path, classes: Sequence[PageClass], base: InstalledPack, install
         sessions.close()
     signals = [r[0] for r in results]
     found = {page.index: r[1] for page, r in zip(pages, results)}
+    for page, r in zip(pages, results):
+        if r[2]:
+            warns.setdefault(page.index, []).extend(_dedupe(r[2]))
     out = DocumentSignals(pages, signals, list(classes), found, warns, notes)
     if cache is not None and key is not None and not ctx.watch.failed:   # a failure of the moment: not kept
         try:

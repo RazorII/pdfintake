@@ -438,8 +438,11 @@ class _Detector:
 
     def has_text(self, page: "PIL.Image.Image", *, timeout_s: float = DETECTOR_TIMEOUT_S) -> bool:
         """False only when the detector looked at the page twice, as it is and with its local contrast
-        raised, and found nothing. An error, a closed session or no time left is True: the page is
-        read as usual, so this can save work but never lose a page."""
+        raised, and found nothing. An error, a closed session or no time left is True, so the page is
+        read as usual. False isn't proof: a reader can still read print the detector misses, such as
+        one pale word on clean paper or very small grey print, and that text is lost.
+
+        A look that runs out of time closes the session: every later page would wait as long again."""
         start = time.perf_counter()
         ocr = self._ocr
         if ocr is None:
@@ -468,6 +471,9 @@ class _Detector:
         worker = threading.Thread(target=work, name=f"rapidocr-{self.use_id}", daemon=True)
         worker.start()
         worker.join(max(0.0, timeout_s - (time.perf_counter() - start)))
+        if worker.is_alive():
+            self.close()                               # the worker keeps its own reference until it ends
+            return True
         return found != [False]
 
     def close(self) -> None:

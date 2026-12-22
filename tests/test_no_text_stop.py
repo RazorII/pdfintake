@@ -1,7 +1,7 @@
 """The no-text stop: ``read`` asks the text detector once whether an image has any text at all.
 
-Two halves. With a stub detector and test_flow's fake readers: who asks it, when, and that nothing it
-does wrong can lose a page. With the real detector (the base pack's pinned models; those tests skip,
+Two halves. With a stub detector and test_flow's fake readers: who asks it, when, and that an error
+in it never costs a page. With the real detector (the base pack's pinned models; those tests skip,
 naming the files, without them): which pictures it stops and which it doesn't. Every picture is drawn
 here and goes through the real assembly and render, so the detector sees what ``read`` would show it.
 """
@@ -313,7 +313,8 @@ def test_the_stop_leaves_every_reader_as_it_was(tmp_path: Path, untouched, monke
     """rapidocr keeps a call's ``use_rec=False`` in the object, so a session the stop shared with a
     reader or the orientation check would read nothing afterwards, without an error. The page is
     upside down, and Tesseract's second opinion is off: only an orientation check that still reads
-    turns it."""
+    turns it. The detector's own answers are counted, because a stop that never opened would give the
+    same texts: every page would simply be read."""
     from pdfintake.langpacks import store
 
     try:
@@ -328,8 +329,19 @@ def test_the_stop_leaves_every_reader_as_it_was(tmp_path: Path, untouched, monke
     untouched(empty, page, last)
     alone = read_one(page, no_text_stop=False)
     assert "4521" in alone.lines[0].text and "Friday" in alone.lines[0].text
+    answers: list[bool] = []
+    has_text = rapid._Detector.has_text
+
+    def counted(self: Any, *args: Any, **kwargs: Any) -> bool:
+        answers.append(has_text(self, *args, **kwargs))
+        return answers[-1]
+    monkeypatch.setattr(rapid._Detector, "has_text", counted)
     for order in ([empty, page, last], [page, empty], [page, page]):
-        for path, got in zip(order, read_all(*order, no_text_stop=True)):
+        answers.clear()
+        results = read_all(*order, no_text_stop=True)
+        assert answers == [path == page for path in order]
+        for path, got in zip(order, results):
             want = alone.lines[0].text if path == page else ""
+            assert bool(got.packs) == (path == page)                      # no reader ran on a stopped photo
             assert got.lines[0].text == want and ("no_text_found" in got.lines[0].flags) == (path != page)
     assert not [t for t in threading.enumerate() if t.name == f"rapidocr-{rapid.DETECTOR_USE_ID}"]

@@ -1161,7 +1161,8 @@ def _no_text(d: _Doc) -> bool:
 
     The detector sees each page as it was assembled, at the size the orientation vote does. One page
     with text is enough to read them all, and so is anything that goes wrong: whatever stops a read is
-    then found, and named, by the read itself."""
+    then found, and named, by the read itself. Text the detector misses is lost, though, even where a
+    reader would have read it (see ``_Detector.has_text``); that is why the stop is off by default."""
     from .pdf.render import Renderer
 
     assert d.source is not None and d.assembled
@@ -1178,7 +1179,7 @@ def _no_text(d: _Doc) -> bool:
                 finally:
                     img.close()
         return True
-    except Exception:                                  # noqa: BLE001 - it may only ever save work
+    except Exception:                                  # noqa: BLE001 - a failed look never stops a read
         return False
 
 

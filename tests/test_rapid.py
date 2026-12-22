@@ -300,23 +300,25 @@ def test_whatever_goes_wrong_the_detector_says_there_is_text():
     assert closed.has_text(page)
 
 
-def test_a_detector_out_of_time_says_there_is_text_and_recovers():
-    go = threading.Event()
+def test_a_detector_out_of_time_says_there_is_text_and_isnt_asked_again():
+    """The time runs out once, not once for every later page of the call."""
+    go, looks = threading.Event(), []
 
     def slow(*a: Any, **k: Any) -> Any:
-        go.wait(30)
+        looks.append(1)
+        go.wait(60)
         return _Out(None)
 
     detector = _fake_detector(slow)
     page = build.blank(64, 64)
     try:
+        assert detector.has_text(page, timeout_s=0.5)
         start = time.perf_counter()
-        assert detector.has_text(page, timeout_s=0.05)
-        assert detector.has_text(page, timeout_s=0.05)                       # still busy with the first look
-        assert time.perf_counter() - start < 5
+        assert detector.has_text(page, timeout_s=20)                         # the first look still runs
+        assert time.perf_counter() - start < 10
     finally:
         go.set()
-    assert not detector.has_text(page)
+    assert detector.has_text(page) and looks == [1]
 
 
 def test_a_detector_without_its_models_doesnt_open(tmp_path: Path):

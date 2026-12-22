@@ -177,7 +177,7 @@ A warning is something the user should hear about. Show every one, always; a deg
 | orientation | `orientation_disagree`, `not_turned_annotations` |
 | input | `input_repaired`, `contains_jbig2`, `revisions_dropped`, `objects_dropped`, `render_capped`, `metadata_format_limit` |
 | export | `exporting_a_copy` (export only: the export was made from a searchable copy, not from the original) |
-| text | `no_text_layer` (`pdfintake text` only, never in a record: pages with pictures but no text layer; run `pdfintake run` first) |
+| text | Never in a record, only from `pdfintake text` and `pdfintake read`: `no_text_layer` (pages with pictures but no text layer; run `pdfintake run` first), `no_text_found` (`read` looked at the page and found no text), `old_layer_not_removed` (`read` only: an old text layer can't be taken out safely, so the text is the one the file already has) |
 
 `layer_dropped_chars` reads "Some characters couldn't be written into the text layer." It counts characters with no glyph in the layer's fonts and characters of lines whose box couldn't be placed.
 

@@ -445,10 +445,12 @@ def refused_codes_in(source: str) -> set[str]:
 
 
 def refusal_codes() -> set[str]:
-    """What a `run` or `apply` can refuse with: refusals.CODES and the codes flow raises itself."""
-    from pdfintake import refusals
+    """What a `run` or `apply` can refuse with: refusals.CODES and the codes flow raises itself, without the
+    one it raises only for `read`, which gives the file's own text then (record.READ_REASONS)."""
+    from pdfintake import record, refusals
 
-    return set(refusals.CODES) | (refused_codes_in(FLOW_SRC.read_text(encoding="utf-8")) if FLOW_SRC.is_file() else set())
+    raised = refused_codes_in(FLOW_SRC.read_text(encoding="utf-8")) if FLOW_SRC.is_file() else set()
+    return set(refusals.CODES) | (raised - set(record.WARNING_GROUPS["text"]))
 
 
 def titled_section(text: str, title: str) -> str:

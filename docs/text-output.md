@@ -46,8 +46,9 @@ pdfintake text INPUT [-o FILE|-] [--format jsonl|txt] [--pages N|N-M] [--record 
 | `producer` | object | What turned the PDF's bytes into this text (below). |
 | `layers` | object | How many exported pages have each `layer` value: `{"pdfintake": n, "other": n, "none": n}`. |
 | `font_maps` | string | What decided which pages' fonts can't be mapped to text: `record`, `checked` or `failed` (below). |
-| `warnings` | array | Document-level warnings, each `{code, message, page}`. Today only `no_text_layer` (below). |
+| `warnings` | array | Document-level warnings, each `{code, message, page}` (below). |
 | `record` | object or null | What `--record` added (below); `null` without it. |
+| `input` | integer | Optional: only from `read`, or from `text` with several inputs. The input's number in the call, counting from 1. |
 
 ### `producer`
 
@@ -55,11 +56,23 @@ pdfintake text INPUT [-o FILE|-] [--format jsonl|txt] [--pages N|N-M] [--record 
 |---|---|---|
 | `tool` | string | Always `pdfintake`. |
 | `tool_version` | string | pdfintake's version, as in the header. |
-| `route` | string | Always `layer`: the text is the PDF's own layer, never OCR. |
-| `engines` | object | The pdfium build that read the layer: `{"pdfium": "…", "pypdfium2": "…"}`. |
-| `packs` | array | Always `[]`: no language pack takes part in reading a layer. |
+| `route` | string | `layer`: the text is the PDF's own layer, never OCR, as always from `text`. `ocr`: `read` had a reader, or the check for any text at all, look at a page. |
+| `engines` | object | The pdfium build that read the layer: `{"pdfium": "…", "pypdfium2": "…"}`. `read` adds each OCR engine that looked at a page, with the name and version `pdfintake doctor --json` gives. |
+| `packs` | array | The language packs OCR used, each `{"id": "…", "version": "…"}` as in `pdfintake packs list --json`; the English base pack is one whenever OCR ran, because detection reads with it. Always `[]` from `text`. |
+| `options` | object | Optional: only from `read`. What changed the text (below). |
 
 A caller that keys its stored text by producer can hash this object as it is: a new pdfintake version or pdfium build gives a new producer.
+
+### `options`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `font_maps_repaired` | boolean | Whether some of the text comes from fonts whose broken map to letters `read` rebuilt. |
+| `lang` | array | The codes given with `--lang`; `[]` without it. |
+| `force_lang` | array | The codes given with `--force-lang`; `[]` without it. |
+| `keep_existing_layer` | boolean | Whether `--keep-existing-layer` was given. |
+| `no_text_stop` | boolean | Whether images were first checked for any text at all. |
+| `thorough` | boolean | Whether `--thorough` was given. |
 
 ### Page keys
 
@@ -113,6 +126,18 @@ The record also gives each page it read with OCR its `lang`, `lang_basis` and `p
 | `not_turned_annotations` | `--record` | That run reported this warning on the page. |
 | `render_capped` | `--record` | That run reported this warning on the page. |
 
+### Flags only `read` gives
+
+`read` can give every flag above, then these, in this order (`record.READ_FLAGS`):
+
+| Code | What it means |
+|---|---|
+| `reader_failed` | One of the readers failed on this page, so the text comes from the others. |
+| `reader_timeout` | One of the readers took too long on this page and was stopped, so the text comes from the others. |
+| `thorough_failed` | Thorough mode's own read failed on this page, so the regular readers read it alone. |
+| `layer_shrank` | The new text on this page is shorter than the old text layer it replaced. |
+| `no_text_found` | `read` looked for text on this page and found none. |
+
 The warnings a record carries are explained in [decision-record.md](decision-record.md#warning-codes).
 
 ### `font_maps`
@@ -124,6 +149,19 @@ The warnings a record carries are explained in [decision-record.md](decision-rec
 ### `warnings`
 
 `no_text_layer` (as `{"code": "no_text_layer", "message": "…", "page": null}`) when no exported page has text and at least one holds pictures: the PDF needs `pdfintake run` first. A PDF of blank pages gets no warning. Without `--json`, warnings also go to standard error when the text goes to standard output.
+
+`text` gives only the first of these codes; the others come from `read`, in this order:
+
+| Code | What it means |
+|---|---|
+| `no_text_layer` | No page given has text, and at least one holds pictures. |
+| `xfa` | An XFA form, which pdfintake doesn't change or read with OCR, so this is the text the file already has. |
+| `xmp_unreadable` | The PDF's metadata can't be read, so no page was read with OCR and this is the text the file already has. |
+| `detectors_disagree` | Two checks of the PDF's signatures and restrictions disagree, so no page was read with OCR and this is the text the file already has. |
+| `verify_failed` | The text `read` made didn't pass its check, so this is the text the file already has. |
+| `old_layer_not_removed` | An old text layer can't be taken out safely, so this is the text the file already has. |
+| `thorough_unavailable` | `--thorough` was given but can't run here, so the regular readers read every page alone. |
+| `layer_dropped_chars` | Some characters a reader found couldn't be written, so they are missing from the text. |
 
 ## Plain text
 

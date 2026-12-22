@@ -213,6 +213,8 @@ Every warning goes to the user. Explain it in a few plain words; the record's `m
 
 **Text** (section 8):
 - `no_text_layer`: the PDF's pages are pictures with no text layer, so `pdfintake text` has no text to give. Offer to make it searchable with `pdfintake run`, then read the text from the new file.
+- `no_text_found`: `pdfintake read` looked for text on this page and found none, so its text is empty.
+- `old_layer_not_removed`: `pdfintake read` couldn't safely take out an old text layer, so it gives the text the file already has.
 
 ### Notes
 

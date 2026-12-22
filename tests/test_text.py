@@ -272,6 +272,10 @@ def test_text_flags_are_closed_warning_codes():
     assert set(record.TEXT_FLAGS) <= record.WARNING_CODES
     assert len(set(record.TEXT_FLAGS)) == len(record.TEXT_FLAGS)
     assert "no_text_layer" in record.WARNING_GROUPS["text"]
+    assert record.READ_FLAGS[:len(record.TEXT_FLAGS)] == record.TEXT_FLAGS
+    assert set(record.READ_FLAGS) <= record.WARNING_CODES
+    # A run's record never warns with a refusal's or a failed check's code.
+    assert set(record.READ_REASONS) & record.WARNING_CODES == {"old_layer_not_removed"}
 
 
 # --------------------------------------------------------------------------- --record
@@ -532,12 +536,14 @@ def _doc_table(title: str) -> list[list[str]]:
     return rows[2:]
 
 
-def _doc_keys(title: str) -> list[str]:
+def _doc_keys(title: str, *, optional: bool = False) -> list[str]:
+    """The keys a table names that every line has; with ``optional``, the ones whose row starts "Optional:"."""
     keys = []
     for row in _doc_table(title):
         m = re.fullmatch(r"`([a-z_0-9]+)`", row[0])
         assert m, f"docs/text-output.md → {title}: {row[0]!r} isn't one backticked key"
-        keys.append(m.group(1))
+        if row[-1].startswith("Optional:") == optional:
+            keys.append(m.group(1))
     return keys
 
 
@@ -570,6 +576,9 @@ def test_the_document_lists_the_flags_in_their_order():
     pdf_side = {"no_text_layer", "garbled_text", "image_text_not_read"}
     for code, source, _ in rows:
         assert (source == "the PDF") == (code.strip("`") in pdf_side), code
+    more = [r[0].strip("`") for r in _doc_table("Flags only `read` gives")]
+    assert [*record.TEXT_FLAGS, *more] == list(record.READ_FLAGS)
+    assert [r[0].strip("`") for r in _doc_table("`warnings`")] == list(record.HEADER_WARNINGS)
 
 
 def test_the_document_pins_the_values_and_the_version():
@@ -652,7 +661,9 @@ def test_the_documents_example_validates_and_the_schema_isnt_empty():
     assert any_line.is_valid({**page, "added_later": True})          # a reader ignores a key it doesn't know
     assert any_line.is_valid({**header, "producer": {**header["producer"], "added_later": 1}})
     assert not any_line.is_valid({k: v for k, v in page.items() if k != "chars"})
-    assert not any_line.is_valid({**page, "flags": ["not_a_flag"]})
+    assert any_line.is_valid({**page, "flags": ["not_a_flag"]})       # a code a later version added
+    assert not any_line.is_valid({**page, "flags": ["Not a flag"]})
+    assert not any_line.is_valid({**header, "producer": {**header["producer"], "route": "guessed"}})
     assert not any_line.is_valid({**header, "font_maps": "guessed"})
     assert not any_line.is_valid({**header, "format_version": 2})
 
@@ -669,10 +680,17 @@ def test_the_schema_matches_the_document_and_the_code():
     props = header["properties"]
     assert props["producer"]["required"] == _doc_keys("`producer`")
     assert props["record"]["required"] == _doc_keys("`record`")
+    # What only `read`, or `text` with several inputs, gives is named, and never required.
+    assert _doc_keys("Header keys", optional=True) == ["input"] and "input" in props
+    assert _doc_keys("`producer`", optional=True) == ["options"]
+    assert props["producer"]["properties"]["options"]["required"] == _doc_keys("`options`")
+    assert set(props["producer"]["properties"]) == {*_doc_keys("`producer`"), "options"}
+    assert props["producer"]["properties"]["route"]["enum"] == ["layer", "ocr"]
+    assert props["warnings"]["items"]["properties"]["code"]["enum"] == list(record.HEADER_WARNINGS)
     assert props["format"]["const"] == layertext.FORMAT and props["format_version"]["const"] == layertext.FORMAT_VERSION
     assert props["font_maps"]["enum"] == ["record", "checked", "failed"]
     assert page["properties"]["layer"]["enum"] == list(layertext.LAYER_KINDS)
-    assert page["properties"]["flags"]["items"]["enum"] == list(record.TEXT_FLAGS)
+    assert page["properties"]["flags"]["items"]["anyOf"][0]["enum"] == list(record.READ_FLAGS)
 
     def closed(node: Any, where: str = "$") -> list[str]:
         if isinstance(node, dict):

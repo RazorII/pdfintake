@@ -33,7 +33,7 @@
           "properties": {
             "tool": {"type": "string", "const": "pdfintake"},
             "tool_version": {"type": "string"},
-            "route": {"type": "string", "const": "layer"},
+            "route": {"type": "string", "enum": ["layer", "ocr"]},
             "engines": {
               "type": "object",
               "additionalProperties": true,
@@ -43,7 +43,33 @@
                 "pypdfium2": {"type": "string"}
               }
             },
-            "packs": {"type": "array", "maxItems": 0}
+            "packs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": ["id", "version"],
+                "properties": {
+                  "id": {"type": "string"},
+                  "version": {"type": "string"}
+                }
+              }
+            },
+            "options": {
+              "description": "Only `pdfintake read` gives it: what changed the text.",
+              "type": "object",
+              "additionalProperties": true,
+              "required": ["font_maps_repaired", "lang", "force_lang", "keep_existing_layer", "no_text_stop",
+                           "thorough"],
+              "properties": {
+                "font_maps_repaired": {"type": "boolean"},
+                "lang": {"type": "array", "items": {"type": "string"}},
+                "force_lang": {"type": "array", "items": {"type": "string"}},
+                "keep_existing_layer": {"type": "boolean"},
+                "no_text_stop": {"type": "boolean"},
+                "thorough": {"type": "boolean"}
+              }
+            }
           }
         },
         "layers": {
@@ -64,11 +90,20 @@
             "additionalProperties": true,
             "required": ["code", "message", "page"],
             "properties": {
-              "code": {"type": "string", "enum": ["no_text_layer"]},
+              "code": {
+                "type": "string",
+                "enum": ["no_text_layer", "xfa", "xmp_unreadable", "detectors_disagree", "verify_failed",
+                         "old_layer_not_removed", "thorough_unavailable", "layer_dropped_chars"]
+              },
               "message": {"type": "string"},
               "page": {"type": "null"}
             }
           }
+        },
+        "input": {
+          "description": "Only `pdfintake read`, or `pdfintake text` with several inputs, gives it: the input's number in the call, from 1.",
+          "type": "integer",
+          "minimum": 1
         },
         "record": {
           "type": ["object", "null"],
@@ -110,12 +145,18 @@
           "type": "array",
           "uniqueItems": true,
           "items": {
-            "type": "string",
-            "enum": ["no_text_layer", "garbled_text", "font_map_partial", "image_text_not_read",
-                     "layer_dropped_chars", "number_with_letter", "agreement_low", "fallback_used",
-                     "no_layer_readers_failed", "language_uncertain", "no_pack_for_language", "pack_not_installed",
-                     "pack_broken", "mixed_language_page", "mixed_script_no_pack", "orientation_disagree",
-                     "not_turned_annotations", "render_capped"]
+            "description": "A known code, or one a later version added: a reader that meets one it doesn't know treats the page's text as doubtful.",
+            "anyOf": [
+              {
+                "enum": ["no_text_layer", "garbled_text", "font_map_partial", "image_text_not_read",
+                         "layer_dropped_chars", "number_with_letter", "agreement_low", "fallback_used",
+                         "no_layer_readers_failed", "language_uncertain", "no_pack_for_language",
+                         "pack_not_installed", "pack_broken", "mixed_language_page", "mixed_script_no_pack",
+                         "orientation_disagree", "not_turned_annotations", "render_capped",
+                         "reader_failed", "reader_timeout", "thorough_failed", "layer_shrank", "no_text_found"]
+              },
+              {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
+            ]
           }
         },
         "lang": {"type": ["array", "null"], "items": {"type": "string"}},

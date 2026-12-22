@@ -40,6 +40,9 @@ exits 10: provenance comes from the options (default ``ordinary``), the language
 the options, the smaller copy from ``smaller``. What a person could still act on is listed as
 offers in the record, and ``apply`` acts on one later, only when a person asks.
 
+**``read`` stops half way.** ``ocrtext.py`` takes the same steps up to the saved build (``_build``)
+with ``_Doc.reading`` on, and reads the text from it: no shrink, no output, no record, no cache.
+
 **One file failing never stops the batch.** Every document gets its own record; an error becomes
 that record's status and exit. Only an invocation that can't be run at all (no inputs, PDFs mixed
 with images, ``-o`` for several documents, an option outside its values) raises ``UsageError``. An
@@ -158,6 +161,7 @@ ASSEMBLED_FILE = "assembled.json"   # in an images input's cache folder: the dat
 ASSEMBLED_DATE_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 SLOT_LABEL_ROOM = " (searchable copy 9999).pdf"   # the longest name tail a stem must leave room for
 ELLIPSIS = "\u2026"
+_VOTER_ENGINE, _OSD_ENGINE = "rapidocr", "tesseract"   # the engines the orientation step reads with
 _SIGNATURE_REASONS = frozenset({"signed", "certified", "usage_rights", "timestamped"})
 _LANGUAGE_WARNINGS = frozenset({"language_uncertain", "no_pack_for_language", "pack_not_installed", "pack_broken"})
 
@@ -385,6 +389,9 @@ class _Batch:
         # 2026-11-05). A path no file can have (a NUL in it) can't be hit, and can't be compared.
         self.all_inputs: list[Path] = [Path(p) for p in inputs if "\x00" not in str(p)]
         self.record_platform = _record_platform()
+        # Packs this call couldn't use. Only ``read`` keeps them, so an unreachable pack is tried once per
+        # call; ``run`` tries again for every document.
+        self.unfetchable: set[str] = set()
         self._passwords: list[str] | None = None
         self._loaded: dict[str, Any] = {}
         self._errors: dict[str, PdfIntakeError] = {}
@@ -534,35 +541,19 @@ def _check_options(opts: RunOptions) -> None:
 
 def _documents(paths: Sequence[Path], opts: RunOptions) -> list[_DocInput]:
     """The output documents: each PDF on its own; the images together, or one each with ``separate``."""
-    from .intake import sniff
-
     pdfs: list[Path] = []
     images: list[Path] = []
     bad: list[_DocInput] = []
     order: list[tuple[str, Any]] = []
     for p in paths:
-        problem = _input_problem(p)
-        if problem is None:
-            try:
-                kind = sniff.sniff(p)
-            except UsageError as exc:                  # swapped for a FIFO or device since the stat
-                problem = exc
-            except (OSError, ValueError):
-                problem = UsageError("input_missing", f"The input {p} doesn't exist or can't be read.", path=str(p))
+        kind, problem = _input_kind(p)
         if problem is not None:
             doc = _DocInput([p], "bad", problem)
             bad.append(doc)
             order.append(("bad", doc))
-            continue
-        if kind == "pdf":
+        elif kind == "pdf":
             pdfs.append(p)
             order.append(("pdf", p))
-        elif kind == "unknown":
-            err = UsageError("unsupported_input", f"The input {p} isn't a PDF or an image pdfintake can read.",
-                             path=str(p))
-            doc = _DocInput([p], "bad", err)
-            bad.append(doc)
-            order.append(("bad", doc))
         else:
             images.append(p)
             order.append(("image", p))
@@ -584,6 +575,27 @@ def _documents(paths: Sequence[Path], opts: RunOptions) -> list[_DocInput]:
         raise UsageError("out_needs_one_output", "-o names one output file, and these inputs make several; "
                                                  "use --outdir instead.")
     return docs
+
+
+def _input_kind(p: Path) -> tuple[str, UsageError | None]:
+    """``pdf`` or ``images`` for one input, or ``bad`` with the usage error that says why."""
+    from .intake import sniff
+
+    problem = _input_problem(p)
+    if problem is None:
+        try:
+            kind = sniff.sniff(p)
+        except UsageError as exc:                      # swapped for a FIFO or device since the stat
+            problem = exc
+        except (OSError, ValueError):
+            problem = UsageError("input_missing", f"The input {p} doesn't exist or can't be read.", path=str(p))
+        else:
+            if kind == "unknown":
+                problem = UsageError("unsupported_input", f"The input {p} isn't a PDF or an image pdfintake can read.",
+                                     path=str(p))
+    if problem is not None:
+        return "bad", problem
+    return ("pdf" if kind == "pdf" else "images"), None
 
 
 def _input_problem(p: Path) -> UsageError | None:
@@ -752,38 +764,59 @@ class _Doc:
     skipped: bool = False
     copy_reasons: list[str] = field(default_factory=list)
     thorough: bool = False                  # thorough mode read this document's OCR pages (§14)
+    # ``pdfintake read`` (ocrtext.py) builds a document only for its text: it has no destination, keeps
+    # nothing in the cache, and says what it read with.
+    reading: bool = False
+    no_text_stop: bool = False              # look for text on an image first, and stop when there is none
+    no_text: bool = False                   # that stop fired
+    looked: bool = False                    # a reader, or the no-text detector, looked at a page
+    engines: set[str] = field(default_factory=set)          # the engines that did, by registry name
+    used_packs: dict[str, str] = field(default_factory=dict)  # and the packs they read with: id -> version
 
 
 def _run_document(doc: _DocInput, opts: RunOptions, batch: _Batch, *, parent: str | None = None,
                   answer: _LangAnswer | None = None, replaces: FileRef | None = None) -> Record:
-    try:
-        rec = record.new(doc.paths, opts=opts, seal=None, platform_key=batch.record_platform, parent=parent)
-    except Exception:                                  # noqa: BLE001 - a path record can't hold
-        rec = record.new([Path(_printable(str(p))) for p in doc.paths], opts=opts, seal=None,
-                         platform_key=batch.record_platform, parent=parent)
-    rec.provenance = opts.provenance
+    rec = _new_record(doc.paths, opts, batch, parent=parent)
     d = _Doc(list(doc.paths), doc.kind, opts, batch, rec, answer=answer, replaces=replaces, slot=doc.slot)
     try:
         if doc.error is not None:
             raise doc.error
         _process(d)
-    except PdfIntakeError as exc:
-        _fail(d, exc)
-    except PermissionError as exc:
-        if str(exc).startswith("pdfintake starts no processes"):
-            _fail(d, PdfIntakeError("process_refused", str(exc)))
-        else:
-            _fail(d, _unexpected(exc))
     except Exception as exc:                           # noqa: BLE001 - one file never stops the batch
-        _fail(d, _unexpected(exc))
+        _fail(d, _as_error(exc))
     finally:
-        if d.work is not None:
-            _remove_work(d.work)
-        if d.lock is not None:
-            os.close(d.lock)
-            d.lock = None
+        _end_work(d)
     _save_record(rec, batch.forbid)
     return rec
+
+
+def _new_record(paths: Sequence[Path], opts: RunOptions, batch: _Batch, *, parent: str | None = None) -> Record:
+    try:
+        rec = record.new(paths, opts=opts, seal=None, platform_key=batch.record_platform, parent=parent)
+    except Exception:                                  # noqa: BLE001 - a path record can't hold
+        rec = record.new([Path(_printable(str(p))) for p in paths], opts=opts, seal=None,
+                         platform_key=batch.record_platform, parent=parent)
+    rec.provenance = opts.provenance
+    return rec
+
+
+def _as_error(exc: Exception) -> PdfIntakeError:
+    """What stopped a document, as the error its caller reports: pdfintake's own as it is, a refused
+    process start by its name, anything else as ``internal_error``."""
+    if isinstance(exc, PdfIntakeError):
+        return exc
+    if isinstance(exc, PermissionError) and str(exc).startswith("pdfintake starts no processes"):
+        return PdfIntakeError("process_refused", str(exc))
+    return _unexpected(exc)
+
+
+def _end_work(d: _Doc) -> None:
+    """Remove the document's work folder, whatever happened, then let its lock go."""
+    if d.work is not None:
+        _remove_work(d.work)
+    if d.lock is not None:
+        os.close(d.lock)
+        d.lock = None
 
 
 def _printable(text: str) -> str:
@@ -952,6 +985,10 @@ def _build(d: _Doc) -> _Built | None:
     else:
         rec.input["kind"] = "images"
         _prepare_images(d)
+        if d.reading and d.no_text_stop and _no_text(d):
+            d.no_text = d.looked = True
+            d.engines.add(_VOTER_ENGINE)               # the detector is one of its models
+            return None
     assert d.source is not None and d.reference is not None
 
     from .pdf import classify
@@ -989,7 +1026,7 @@ def _build(d: _Doc) -> _Built | None:
         # The original already reads as it should, and a rewrite would only lose what it carries.
         _done_without_output(d, "nothing_written")
         return None
-    if (adds_layer or mapped) and not opts.plan_only:
+    if (adds_layer or mapped) and not opts.plan_only and not d.reading:
         _guard_dest(d, _dest_for(d, _suffix(d, copy, layered=True)), copy)   # fail early, before any OCR
 
     plat = None
@@ -1042,6 +1079,7 @@ def _build(d: _Doc) -> _Built | None:
         ocr = pipeline.read_pages(signals.pages, lp.pages, packs, base, plat, signals=signals, workers=opts.workers,
                                   thorough=dots, existing=existing)
         layer_input = pipeline.layer_pages(ocr, signals.pages, classes)
+        _note_readers(d, signals, ocr, lp, packs, base)
         _step(d, "ocr", "ok", pages=len(ocr), packs=list(lp.packs_needed), thorough=d.thorough)
     elif opts.plan_only:
         _plan_record(d, None, None, classes)
@@ -1095,6 +1133,33 @@ def _build(d: _Doc) -> _Built | None:
                   mapped=mapped, signals=signals, lp=lp, packs=packs, fetched=fetched, broken=broken, ocr=ocr,
                   decisions=decisions, orient_rep=orient_rep, strip_rep=strip_rep, layer_rep=layer_rep,
                   stripped=stripped, expected=expected, flattened=flattened, claims=claims)
+
+
+def _no_text(d: _Doc) -> bool:
+    """``read``'s no-text stop: whether an image input has no text at all, so nothing needs to read it."""
+    return False
+
+
+def _note_readers(d: _Doc, signals: Any, ocr: Sequence[Any], lp: LanguagePlan, packs: Mapping[str, InstalledPack],
+                  base: InstalledPack) -> None:
+    """Note on ``d`` which engines and packs looked at its pages, for ``read``'s producer. The base pack
+    always did: detection reads with it. A reader that never gave a result isn't named."""
+    from .ocr import pipeline
+
+    if not d.reading:
+        return
+    d.looked = True
+    reads = [r for s in signals.signals for r in (s.eng_read, s.checker_read)] + [r for o in ocr for r in o.reads]
+    d.engines.update(r.engine for r in reads if r is not None and r.status in pipeline.WORKING)
+    if any(s.osd is not None for s in signals.signals):
+        d.engines.add(_OSD_ENGINE)
+    installed = d.batch.installed()
+    for pid in {pid for s in signals.signals for pid in s.probes if pid in installed}:
+        probe = installed[pid].manifest.detect.probe
+        if probe is not None:
+            d.engines.add(probe.use.engine)
+    for pack in (base, *(packs[pid] for pid in lp.packs_needed if pid in packs)):
+        d.used_packs[pack.manifest.id] = pack.manifest.version
 
 
 def _finish(d: _Doc, b: _Built) -> None:
@@ -1223,8 +1288,11 @@ def _kept_layers(src: Path, classes: Sequence[PageClass]) -> dict[int, str]:
 
 
 def _done_without_output(d: _Doc, code: str) -> None:
-    """A finished file with nothing written: the input untouched, the reason noted, exit 0."""
+    """A finished file with nothing written: the input untouched, the reason noted, exit 0. ``read``
+    still has the input's text to get, so its one seal check comes after that."""
     assert d.seal is not None
+    if d.reading:
+        return
     if not d.rec.language:
         d.rec.language = {"plan": "not_needed", "packs": [], "canaries": [], "detection": {}}
     _note(d, code)
@@ -1324,6 +1392,7 @@ def _fontmap_read(d: _Doc, pages: Sequence[int]) -> dict[int, tuple[Any, list[An
     lp = _language_plan(d, signals, index, installed)
     lp, packs, _fetched, _broken = _ensure_packs(d, lp, index, base, record_step=False)
     ocr = pipeline.read_pages(signals.pages, lp.pages, packs, base, plat, signals=signals, workers=d.opts.workers)
+    _note_readers(d, signals, ocr, lp, packs, base)
     images = {p.index: p for p in signals.pages}
     return {o.index: (images[o.index], list(o.reads)) for o in ocr if o.index in images}
 
@@ -1345,14 +1414,19 @@ def _prepare_pdf(d: _Doc) -> None:
     if integrity.sha256_file(copy) != d.seal.sha256[0]:
         raise InputChanged("input_changed", f"The input {d.inputs[0]} changed while it was being read; run again.",
                            path=str(d.inputs[0]))
+    d.source = d.reference = copy
     report = refusals.read(copy)
     d.reports.append(report)
-    _refusal_check(d, report)
+    # A refused file still has its own words, which ``read`` gives; a locked one's are in the opened copy,
+    # so for ``read`` the refusal waits until that copy is there.
+    first = refusals.refusal(report)
+    waits = d.reading and bool(report.encrypted) and first is not None and first[0] in record.READ_REASONS
+    if not waits:
+        _refusal_check(d, report)
     if report.repaired:
         _warn(d, "input_repaired")
     if report.jbig2_streams:
         _warn(d, "contains_jbig2")
-    d.source = d.reference = copy
     if not report.encrypted:
         _step(d, "refusals", "clear", walk=list(report.walk_codes), raw=list(report.raw_markers))
         return
@@ -1371,10 +1445,12 @@ def _prepare_pdf(d: _Doc) -> None:
         opened.close()
         opened = None
     _remove_work(copy)                                 # the encrypted copy isn't needed any more
+    d.source = d.reference = plain                     # from here on, also for a caller that sees it refused
+    if waits:
+        _refusal_check(d, report)
     again = refusals.read(plain)
     d.reports.append(again)
     _refusal_check(d, again)
-    d.source = d.reference = plain
     _step(d, "decrypt", "changed", encrypted=str(report.encrypted))
     _step(d, "refusals", "clear", walk=list(report.walk_codes) + list(again.walk_codes),
           raw=list(report.raw_markers) + list(again.raw_markers))
@@ -1586,8 +1662,8 @@ def _cache_folder_name(shas: Sequence[str]) -> str:
 def _cache_folder(d: _Doc) -> Path | None:
     """The input's cache folder, ``<cache>/work/<input sha>-<version>/``; None for an encrypted input,
     whose renders, votes and reads would be its decrypted pages and go with the run's work folder
-    (DESIGN §11.1), or when it can't be made."""
-    if d.encrypted or d.seal is None:
+    (DESIGN §11.1), for ``read``, which leaves nothing behind, or when it can't be made."""
+    if d.reading or d.encrypted or d.seal is None:
         return None
     try:
         return fsutil.work_dir("work", _cache_folder_name(list(d.seal.sha256)))
@@ -1802,7 +1878,14 @@ def _strip(d: _Doc, src: Path, pages: Sequence[int], classes: Sequence[PageClass
     assert d.work is not None
     dest = d.work / "stripped.pdf"
     with pikepdf.open(src) as pdf:
-        rep = strip.strip_text(pdf, pages, {c.index: c for c in classes})
+        try:
+            rep = strip.strip_text(pdf, pages, {c.index: c for c in classes})
+        except ValueError:
+            if not d.reading:
+                raise
+            rep = None
+        if rep is None:                                # raised out here, so nothing is chained to it
+            raise Refused("old_layer_not_removed", record.WARNING_MESSAGES["old_layer_not_removed"])
         strip.drop_unused(pdf, pages)                  # only the stripped pages (DESIGN §11.2)
         _save_work(pdf, dest)
     for c in classes:
@@ -1862,6 +1945,8 @@ def _orient(d: _Doc, src: Path, pages: Sequence[int], base: InstalledPack) -> tu
         votes, osd_map, voter_ok, osd_ok, failed = _orient_read(d, src, pages, base)
         if folder is not None and key is not None and voter_ok and osd_ok and not failed:
             _orientation_keep(folder, key, votes, osd_map)
+    if pages:
+        d.engines.update(name for name, ok in ((_VOTER_ENGINE, voter_ok), (_OSD_ENGINE, osd_ok)) if ok)
     decisions = {i: orient.decide(votes[i], osd_map[i], flags.get(i, 0)) for i in pages}
     dest = d.work / "upright.pdf"
     rep = orient.normalize(src, dest, list(decisions.values()))
@@ -1982,10 +2067,15 @@ def _ensure_packs(d: _Doc, lp: LanguagePlan, index: Index, base: InstalledPack, 
             if entry is None:
                 newly.add(pid)
                 continue
+            if d.reading and pid in d.batch.unfetchable:
+                newly.add(pid)
+                continue
             was = pid in installed
             try:
                 pack = _ensure(entry, allow_network=d.opts.fetch == "auto" or pid in answer.approved)
             except PdfIntakeError:
+                if d.reading:
+                    d.batch.unfetchable.add(pid)
                 newly.add(pid)
                 continue
             packs[pid] = pack

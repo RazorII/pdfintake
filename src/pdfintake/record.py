@@ -121,9 +121,10 @@ WARNING_GROUPS: Mapping[str, tuple[str, ...]] = {
     "input": ("input_repaired", "contains_jbig2", "revisions_dropped", "objects_dropped", "render_capped",
               "metadata_format_limit"),
     "export": ("exporting_a_copy",),                    # §11.1: export only, an export made from a searchable copy
-    # `pdfintake text` only (DESIGN §16): the PDF's pages have pictures but no text layer, so `run` it first.
-    # A `text` export never writes a record, so this code never reaches one.
-    "text": ("no_text_layer",),
+    # `pdfintake text` and `read` only (DESIGN §16): the PDF's pages have pictures but no text layer, so `run`
+    # it first. The other two are `read`'s: a page it looked at has no text, and an old text layer couldn't be
+    # taken out. Neither command writes a record, so none of these codes reaches one.
+    "text": ("no_text_layer", "no_text_found", "old_layer_not_removed"),
 }
 WARNING_CODES: frozenset[str] = frozenset(code for group in WARNING_GROUPS.values() for code in group)
 # The codes a `pdfintake text` page line may carry in its `flags` (DESIGN §16), in this order. Each
@@ -135,6 +136,11 @@ TEXT_FLAGS: tuple[str, ...] = (
     "language_uncertain", "no_pack_for_language", "pack_not_installed", "pack_broken",
     "mixed_language_page", "mixed_script_no_pack", "orientation_disagree", "not_turned_annotations",
     "render_capped",
+)
+# The codes a `pdfintake read` page line may carry: `text`'s, in their order, then the ones only a call that
+# reads the page itself can give.
+READ_FLAGS: tuple[str, ...] = (
+    *TEXT_FLAGS, "reader_failed", "reader_timeout", "thorough_failed", "layer_shrank", "no_text_found",
 )
 NOTE_CODES: frozenset[str] = frozenset({"input_unchanged", "nothing_written", "vision_not_on_platform",
                                          "pack_fetched", "mixed_script_unchecked", "rotate_kept",
@@ -192,7 +198,24 @@ WARNING_MESSAGES: Mapping[str, str] = {
     "exporting_a_copy": "This export was made from a searchable copy, not from the original. For evidence, the original is what goes out.",
     "no_text_layer": ("This PDF has pages with pictures but no text layer, so they have no text to give. Run "
                       "pdfintake run on it to make a searchable PDF, then pdfintake text on that PDF."),
+    "no_text_found": "pdfintake looked for text on this page and found none.",
+    "old_layer_not_removed": ("This PDF has an old text layer that can't be taken out safely, so this is the text the "
+                              "file already has."),
 }
+# Why `pdfintake read` gives the text a file already has instead of reading its pages, by the refusal's or the
+# failed check's own code. Kept apart from WARNING_CODES (all but the last): a run's record never warns with them.
+READ_REASONS: Mapping[str, str] = {
+    "xfa": "This is an XFA form, which pdfintake doesn't change or read with OCR, so this is the text the file already has.",
+    "xmp_unreadable": ("This PDF's metadata can't be read, so pdfintake didn't read its pages with OCR, and this is the "
+                       "text the file already has."),
+    "detectors_disagree": ("Two checks of this PDF's signatures and restrictions disagree, so pdfintake didn't read its "
+                           "pages with OCR, and this is the text the file already has."),
+    "verify_failed": "The text pdfintake read didn't pass its check, so this is the text the file already has.",
+    "old_layer_not_removed": WARNING_MESSAGES["old_layer_not_removed"],
+}
+# The document-level codes an export's header may carry in its `warnings`, in this order: `text` gives only
+# the first.
+HEADER_WARNINGS: tuple[str, ...] = ("no_text_layer", *READ_REASONS, "thorough_unavailable", "layer_dropped_chars")
 NOTE_MESSAGES: Mapping[str, str] = {
     "input_unchanged": "The input file was not modified.",
     "layer_added_to": ("This page kept its text layer as it was; pdfintake only added numbers and codes that two of "

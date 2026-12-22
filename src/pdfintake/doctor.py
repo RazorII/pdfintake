@@ -3,7 +3,8 @@
 ``report`` gathers, without changing anything outside the cache:
 
 * the platform (and whether pdfintake supports it), Python and pdfintake's versions, the OS;
-* each registered OCR engine: whether it runs on this platform, and its version;
+* each registered OCR engine: whether it runs on this platform, and its version; and pdfium and
+  pypdfium2, which read every PDF, by the names a text export's ``producer`` gives them;
 * Apple Vision's revision 3 languages on this Mac (macOS only);
 * thorough mode (``thorough.status()``): whether this machine can run it, what is installed, the
   setting. Its engine, ``dots``, is optional: not installed is its own state, never ``broken``;
@@ -140,6 +141,16 @@ def _engines(platform_key: str) -> dict[str, Any]:
     return out
 
 
+def _pdf_readers() -> dict[str, Any]:
+    """pdfium and pypdfium2, in the words ``producer.engines`` uses (``layertext.producer``)."""
+    from .pdf import layertext
+
+    versions = layertext._pdfium_versions()
+    return {name: {"available": True, "state": "available", "version": versions[name]} if name in versions else
+            {"available": False, "state": "broken", "version": None,
+             "message": f"{name} isn't installed or can't be loaded here"} for name in ("pdfium", "pypdfium2")}
+
+
 def _vision() -> dict[str, Any] | None:
     if sys.platform != "darwin":
         return None
@@ -237,7 +248,7 @@ def _report(*, canary: bool, check_network: bool) -> dict[str, Any]:
     if not plat.supported:
         blocking = True
         problems.append(f"pdfintake doesn't run on {plat.key}: {plat.notes or platforms.UNLISTED_NOTE}.")
-    rep["engines"] = _engines(plat.key)
+    rep["engines"] = {**_engines(plat.key), **_pdf_readers()}
     rep["vision"] = _vision()
     rep["thorough"] = _thorough()
 

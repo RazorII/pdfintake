@@ -14,8 +14,12 @@ Commands (DESIGN §4.1 as changed by §10-§12)::
     pdfintake record show RECORD-ID [--json]
     pdfintake export clean INPUT -o OUT --provenance VALUE [--strip-dates] [--overwrite] [--json]
     pdfintake export flatten INPUT -o OUT --provenance VALUE [--overwrite] [--json]
-    pdfintake text INPUT [-o FILE|-] [--format jsonl|txt] [--pages N|N-M] [--record RECORD-ID]
-                   [--overwrite] [--json]
+    pdfintake text INPUT... [--paths-from FILE] [-o FILE|-] [--format jsonl|txt] [--pages N|N-M]
+                   [--record RECORD-ID] [--overwrite] [--json]
+    pdfintake read INPUT... [--paths-from FILE] [-o FILE|-] [--format jsonl|txt]
+                   [--lang CODE[,CODE]|none | --force-lang CODE[,CODE]|none] [--keep-existing-layer]
+                   [--fetch auto|never] [--thorough] [--no-text-stop on|off] [--passwords-file FILE]
+                   [--workers N] [--overwrite] [--json]
     pdfintake passwords add --from-file FILE [--passwords-file FILE] [--json]
     pdfintake kit ...                       (needs pdfintake[kit])
     pdfintake --version
@@ -30,10 +34,12 @@ is never read, even as ``-``.
 records ``flow`` saved, unchanged); an invocation that can't run at all adds ``"error": {code,
 message}`` with no records. The other commands print one JSON object with ``exit`` and their result,
 or ``exit`` and ``error``. Without ``--json`` a short human summary goes to standard output and
-errors to standard error. ``text`` is the one command whose standard output can be a document's
-text (DESIGN §16): JSON lines or plain text, written only after every check has passed; with
-``--json`` an error is one JSON object instead, and with ``-o FILE`` the summary is (counts and
-codes, never text). Output is UTF-8 everywhere (``fsutil.utf8_stdio``), so a file name in a
+errors to standard error. ``text`` and ``read`` are the commands whose standard output can be a
+document's text (DESIGN §16): JSON lines or plain text, an input's lines written only after every
+check of it has passed; with ``--json`` an error that stops the command is one JSON object instead,
+and with ``-o FILE`` the summary is (counts and codes, never text). ``read``, and ``text`` with
+several inputs or a list of paths, give an input that failed its own error line and go on to the
+next. Output is UTF-8 everywhere (``fsutil.utf8_stdio``), so a file name in a
 script the console's code page lacks can't crash a run piped through cp1252.
 
 **Exit codes** are the ``EXIT_*`` constants in ``errors.py``: 0 done, 1 failed, 2 usage, 3 setup,
@@ -45,20 +51,21 @@ list in the config folder. ``passwords add --from-file`` appends to that list. A
 an argument value, never read from the environment or standard input, and never printed.
 
 **Writes.** This module writes nothing itself. ``run`` and ``apply`` write through ``flow``;
-``export`` and ``text -o FILE`` build into the cache and hand the file to ``flow.commit``, the one
+``export``, ``text -o FILE`` and ``read -o FILE`` build into the cache and hand the file to ``flow.commit``, the one
 writer into a user's folder (tests/test_write_paths.py checks both).
 """
 
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import re
 import secrets
 import stat
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -244,18 +251,60 @@ def build_parser() -> argparse.ArgumentParser:
                                    "(a header, then one line per page) or plain text with a form feed after each "
                                    "page. It never reads a page with OCR and never changes the PDF; a PDF without "
                                    "a text layer gets one from 'pdfintake run'.")
-    p.add_argument("input", metavar="INPUT", help="a PDF")
+    p.add_argument("inputs", nargs="*", metavar="INPUT", help="one or more PDFs")
+    p.add_argument("--paths-from", action="append", default=[], metavar="FILE",
+                   help="read more input paths from FILE, one UTF-8 path per line (never standard input)")
     p.add_argument("-o", "--out", metavar="FILE",
                    help="write the text to FILE instead of standard output ('-' is standard output)")
     p.add_argument("--format", choices=("jsonl", "txt"), default="jsonl",
-                   help="jsonl: a header line, then one JSON line per page (default); txt: plain text")
-    p.add_argument("--pages", metavar="N|N-M", help="only these pages, counting from 1")
+                   help="jsonl: a header line, then one JSON line per page (default); txt: plain text, "
+                        "of one input only")
+    p.add_argument("--pages", metavar="N|N-M", help="only these pages, counting from 1 (one input only)")
     p.add_argument("--record", metavar="RECORD-ID",
-                   help="the run that wrote this PDF: its languages, packs and page warnings are added")
+                   help="the run that wrote this PDF: its languages, packs and page warnings are added (one input only)")
     p.add_argument("--overwrite", action="store_true", help="replace FILE when it already exists")
     p.add_argument("--json", action="store_true",
-                   help="errors as one JSON object; with --out FILE, a JSON summary (counts, never text)")
+                   help="an error that stops the command as one JSON object; with --out FILE, a JSON summary "
+                        "(counts, never text)")
     p.set_defaults(func=_cmd_text)
+    parser.set_defaults(_text_parser=p)
+
+    # read -----------------------------------------------------------------------------------------
+    p = sub.add_parser("read", help="print the text of PDFs and images, reading pages with OCR; writes no PDF",
+                       description="Print the text 'pdfintake run' would put into a PDF of each input, page by page, "
+                                   "without writing the PDF: JSON lines (a header, then one line per page, for each "
+                                   "input) or plain text of one input. An input that can't be read gets an error line, "
+                                   "and the last line counts the inputs. The inputs are never changed.")
+    p.add_argument("inputs", nargs="*", metavar="INPUT", help="PDF or image files; every image is an input of its own")
+    p.add_argument("--paths-from", action="append", default=[], metavar="FILE",
+                   help="read more input paths from FILE, one UTF-8 path per line (never standard input)")
+    p.add_argument("-o", "--out", metavar="FILE",
+                   help="write the text to FILE instead of standard output ('-' is standard output)")
+    p.add_argument("--format", choices=("jsonl", "txt"), default="jsonl",
+                   help="jsonl: a header line, then one JSON line per page (default); txt: plain text, "
+                        "of one input only")
+    given = p.add_mutually_exclusive_group()
+    given.add_argument("--lang", metavar="CODE[,CODE]|none", help="the language of pages detection was unsure about")
+    given.add_argument("--force-lang", metavar="CODE[,CODE]|none", help="the language of every page that is read")
+    p.add_argument("--keep-existing-layer", action="store_true",
+                   help="take the text of pages that carry another tool's invisible text layer from that layer")
+    p.add_argument("--fetch", choices=FETCH_CHOICES, default="auto",
+                   help="auto: download the language packs a file needs (default); never: stay offline")
+    p.add_argument("--thorough", action="store_true",
+                   help="also read every OCR page with dots.mocr (Apple silicon; see 'pdfintake thorough')")
+    p.add_argument("--no-text-stop", choices=("on", "off"), default=None,
+                   help="for photos without text: on looks for any text in each image first and doesn't read an "
+                        "image that has none; off reads every image (default)")
+    p.add_argument("--passwords-file", metavar="FILE",
+                   help="the saved passwords to try on a password-protected file (default: the config folder's "
+                        "'passwords' file, when it exists)")
+    p.add_argument("--workers", type=int, default=None, metavar="N", help="engine reads at once (1-16)")
+    p.add_argument("--overwrite", action="store_true", help="replace FILE when it already exists")
+    p.add_argument("--json", action="store_true",
+                   help="an error that stops the command as one JSON object; with --out FILE, a JSON summary "
+                        "(counts, never text)")
+    p.set_defaults(func=_cmd_read)
+    parser.set_defaults(_read_parser=p)
 
     # thorough -------------------------------------------------------------------------------------
     p = sub.add_parser("thorough", help="thorough mode: dots.mocr beside the regular readers (Apple silicon)",
@@ -354,11 +403,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     want_json = "--json" in head
     parser = build_parser()
     try:
-        if args_list and args_list[0] == "run":
+        if args_list and args_list[0] in _MANY_INPUTS:
             # Inputs may come before and after options (`run a.pdf --smaller b.pdf`), which plain
-            # parse_args refuses for a "*" positional; the run parser alone can parse intermixed.
-            args = parser.get_default("_run_parser").parse_intermixed_args(args_list[1:])
-            args.command = "run"
+            # parse_args refuses for a "*" positional; the command's own parser can parse intermixed.
+            given, named = args_list[1:], []
+            if args_list[0] != "run" and "--" in given:
+                # Everything after "--" is an input. Python 3.11's parse_intermixed_args refuses a name
+                # with a leading dash there, which `text -- -a.pdf` has always taken.
+                at = given.index("--")
+                given, named = given[:at], given[at + 1:]
+            args = parser.get_default(f"_{args_list[0]}_parser").parse_intermixed_args(given)
+            args.command = args_list[0]
+            if named:
+                args.inputs = [*args.inputs, *named]
         else:
             args = parser.parse_args(args_list)
     except _ArgError as exc:
@@ -373,6 +430,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         _err("interrupted; nothing more was written.")
         return EXIT_INTERRUPTED
+
+
+_MANY_INPUTS = ("run", "text", "read")       # the commands that take any number of inputs
 
 
 def _command_of(head: Sequence[str]) -> str | None:
@@ -538,13 +598,19 @@ def _read_paths_from(path: Path) -> list[Path]:
     return out
 
 
+def _inputs_of(args: argparse.Namespace) -> list[Path]:
+    """The call's inputs: the arguments, then each ``--paths-from`` list, in order."""
+    inputs = [Path(p) for p in args.inputs]
+    for listed in args.paths_from:
+        inputs.extend(_read_paths_from(Path(listed)))
+    return inputs
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     try:
         from . import flow
 
-        inputs = [Path(p) for p in args.inputs]
-        for listed in args.paths_from:
-            inputs.extend(_read_paths_from(Path(listed)))
+        inputs = _inputs_of(args)
         opts = flow.RunOptions(
             provenance=args.provenance or "ordinary",
             out=Path(args.out) if args.out is not None else None,
@@ -849,6 +915,19 @@ def _cmd_export(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------- text
 
 def _cmd_text(args: argparse.Namespace) -> int:
+    if len(args.inputs) == 1 and not args.paths_from:
+        return _cmd_text_one(args)
+    return _cmd_text_many(args)
+
+
+def _unix_line_ends() -> None:
+    """Every line of a text export ends in ``\\n``, on Windows too, where standard output would write ``\\r\\n``."""
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(newline="\n")
+
+
+def _cmd_text_one(args: argparse.Namespace) -> int:
     """A PDF's text layer to standard output or to ``-o FILE`` (through ``flow.commit``); DESIGN §16.
 
     Every check (the input, the record, the page range, the seal) runs before the first byte of
@@ -861,7 +940,7 @@ def _cmd_text(args: argparse.Namespace) -> int:
         from . import flow, fsutil, integrity
         from .pdf import layertext
 
-        src = Path(os.path.abspath(Path(args.input).expanduser()))
+        src = Path(os.path.abspath(Path(args.inputs[0]).expanduser()))
         dest = None if to_stdout else Path(os.path.abspath(Path(args.out).expanduser()))
         pages = layertext.parse_pages(args.pages)
         if dest is not None:
@@ -884,6 +963,7 @@ def _cmd_text(args: argparse.Namespace) -> int:
         return _unexpected(args, exc)
     warnings = exp.warning_messages()
     if to_stdout:
+        _unix_line_ends()
         try:
             for chunk in layertext.chunks(exp, args.format):
                 sys.stdout.write(chunk)
@@ -912,6 +992,154 @@ def _cmd_text(args: argparse.Namespace) -> int:
         for w in warnings:
             _say(f"  warning {w['code']}: {w['message']}")
     return EXIT_OK
+
+
+def _cmd_text_many(args: argparse.Namespace) -> int:
+    """``text`` with several inputs, or a list of paths: ``read``'s output, from the layers the PDFs have."""
+    def start(paths: list[Path], to_file: bool) -> Any:
+        from . import ocrtext
+        from .pdf import layertext
+
+        return ocrtext.layers(paths, pages=layertext.parse_pages(args.pages), record_id=args.record, folder=to_file)
+
+    return _text_of_inputs(args, start)
+
+
+# --------------------------------------------------------------------------- read
+
+def _cmd_read(args: argparse.Namespace) -> int:
+    """The text ``run`` would give each input, without a PDF (ocrtext.py)."""
+    def start(paths: list[Path], to_file: bool) -> Any:
+        from . import ocrtext
+
+        stop = ocrtext.NO_TEXT_STOP_DEFAULT if args.no_text_stop is None else args.no_text_stop == "on"
+        options = ocrtext.ReadOptions(
+            lang=_lang_codes(args.lang, "--lang"),
+            force_lang=_lang_codes(args.force_lang, "--force-lang"),
+            keep_existing_layer=bool(args.keep_existing_layer),
+            fetch=args.fetch,
+            thorough=bool(args.thorough),
+            no_text_stop=stop,
+            workers=args.workers,
+            passwords_file=Path(args.passwords_file) if args.passwords_file is not None else None,
+        )
+        return ocrtext.reads(paths, options, folder=to_file)
+
+    return _text_of_inputs(args, start)
+
+
+class _OutputGone(Exception):
+    """Standard output can't be written any more; ``closed`` when its reader stopped early (head, grep -q)."""
+
+    def __init__(self, closed: bool) -> None:
+        super().__init__()
+        self.closed = closed
+
+
+def _write_out(chunks: Iterable[str]) -> None:
+    """Text to standard output, there when this returns."""
+    failed: OSError | None = None
+    try:
+        sys.stdout.writelines(chunks)
+        sys.stdout.flush()
+    except OSError as exc:
+        failed = exc
+    if failed is not None:
+        try:
+            sys.stdout.close()
+        except OSError:
+            pass
+        # Windows reports a closed pipe as EINVAL.
+        raise _OutputGone(isinstance(failed, BrokenPipeError)
+                          or (sys.platform == "win32" and failed.errno == errno.EINVAL))
+
+
+def _text_of_inputs(args: argparse.Namespace, start: Callable[[list[Path], bool], Any]) -> int:
+    """The text of the call's inputs to standard output, each as soon as it is done, or all of it to
+    ``-o FILE`` at the end. ``start`` opens the command's ``ocrtext.Call``.
+
+    Whatever is wrong with the arguments, the list or the output file is found before the first input
+    is opened, and is an error of the whole command (exit 2). After that an input's failure is its own
+    error line, and the exit code sums them up as ``run`` does. Plain text has no place for an error
+    line, so it takes one input, and that input's failure is the command's.
+    """
+    try:
+        from . import flow, fsutil, ocrtext
+        from .pdf import layertext
+
+        paths = [ocrtext._absolute(p) for p in _inputs_of(args)]
+        dest = None if args.out is None or args.out == "-" else ocrtext._absolute(Path(args.out))
+        if not paths:
+            raise UsageError("no_inputs", "No input files were given.")
+        if len(paths) > 1:
+            for flag, given in (("--format txt", args.format == "txt"), ("--pages", getattr(args, "pages", None) is not None),
+                                ("--record", getattr(args, "record", None) is not None)):
+                if given:
+                    raise UsageError("one_input_only",
+                                     f"{flag} works with one input only, and {len(paths)} were given.")
+        real = ocrtext._real(paths)
+        if dest is not None:
+            fsutil.guard_output(real, dest, overwrite=bool(args.overwrite))
+        with start(paths, dest is not None) as call:
+            if dest is None:
+                _unix_line_ends()
+                if args.format == "txt":
+                    got = call.read(paths[0], 1)
+                    _write_out(layertext.chunks(got, "txt"))
+                    if not args.json:
+                        for w in got.warning_messages():
+                            _err(f"warning {w['code']}: {w['message']}")
+                    return EXIT_OK
+                done = ocrtext.export_all(paths, call.read, _write_out)
+                if not args.json:
+                    for line in _said(done, names=False):
+                        _err(line)
+                return done.exit
+            with layertext.open_stage(call.folder, args.format) as fh:
+                if args.format == "txt":
+                    got = call.read(paths[0], 1)
+                    fh.writelines(layertext.chunks(got, "txt"))
+                    done = ocrtext.Exported()
+                    done.add(1, paths[0], got)
+                else:
+                    done = ocrtext.export_all(paths, call.read, fh.writelines)
+            call.check_stop()
+            ref = flow.commit(Path(fh.name), dest, done.seal, None, "ordinary", adds_layer=False, inputs=real,
+                              overwrite=bool(args.overwrite), journal=call.lock)
+    except _OutputGone as exc:
+        if not exc.closed:
+            _err("standard output can't be written, so the text isn't complete.")
+        return EXIT_FAILED
+    except PdfIntakeError as exc:
+        return _fail(args, exc)
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as exc:                             # noqa: BLE001
+        return _unexpected(args, exc)
+    counts = done.counts()
+    if args.json:
+        _emit({"exit": done.exit, "inputs": [{"input": d.input, "path": flow._printable(str(d.path)), **d.said}
+                                             for d in done.inputs],
+               "done": counts, "format": args.format,
+               "output": {"path": flow._printable(str(ref.path)), "sha256": ref.sha256, "bytes": ref.bytes},
+               "notes": [{"code": "input_unchanged", "message": "The input files were not modified."}]})
+    else:
+        _say(f"{args.command}: {counts['inputs']} input{'' if counts['inputs'] == 1 else 's'} -> {_shown(ref.path)} "
+             f"[{counts['read']} read, {counts['failed']} failed]")
+        for line in _said(done, names=True):
+            _say(f"  {line}")
+    return done.exit
+
+
+def _said(done: Any, *, names: bool) -> list[str]:
+    """Each input's error or warnings for a person, by the input's number, and its name when ``names``."""
+    out: list[str] = []
+    for d in done.inputs:
+        which = f"input {d.input}" + (f" ({_shown(d.path.name)})" if names else "")
+        if "error" in d.said:
+            out.append(f"{which}: error {d.said['error']['code']}: {d.said['error']['message']}")
+        out.extend(f"{which}: warning {w['code']}: {w['message']}" for w in d.said.get("warnings", ()))
+    return out
 
 
 # --------------------------------------------------------------------------- thorough

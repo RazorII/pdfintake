@@ -32,23 +32,34 @@ input is done, whatever happened, and ``reading`` starts by removing what a kill
 is what using a pack always leaves, with nothing from a document in it: a fetched pack, its models'
 links and its self-check's result. Nothing here writes a file, and no error, warning or log holds a
 page's text. A saved thorough setting is ignored: only ``ReadOptions.thorough`` turns it on.
+
+**Many inputs.** ``export_all`` is the loop behind ``read``, and behind ``text`` with several inputs or a
+list of paths: each input's lines, or one error line (``error_line``), handed on as soon as the input
+is done, and a last line that counts them. One input's failure never stops the others; a stop signal
+always does, at the latest when the input being read is done (``_stops_kept``). An error line
+holds a sentence from ``ERROR_MESSAGES``, never the exception's own, which may carry the path.
+``reads`` and ``layers`` hold what a call of each command needs around that loop.
 """
 
 from __future__ import annotations
 
 import contextlib
+import json
 import os
-from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+import secrets
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from . import flow, integrity, record
+from . import flow, fsutil, integrity, record
 from .errors import PdfIntakeError, Refused, VerifyFailed
+from .intake.sniff import MAX_IMAGE_PIXELS
 from .pdf import layertext
 from .pdf.layertext import PageText, TextExport
 
-__all__ = ["NO_TEXT_STOP_DEFAULT", "ReadOptions", "read_document", "reading"]
+__all__ = ["Call", "ERROR_MESSAGES", "Exported", "NO_TEXT_STOP_DEFAULT", "OTHER_ERROR", "ReadOptions", "error_line",
+           "export_all", "layers", "read_document", "reading", "reads"]
 
 NO_TEXT_STOP_DEFAULT = False         # set from the measurement before release
 # The page's language has no pack in this call, so another pack read it.
@@ -96,7 +107,7 @@ def reading(options: ReadOptions, inputs: Sequence[Path]) -> Iterator[flow._Batc
     start, SIGTERM and SIGHUP unwind (so the work folder goes), and the passwords, the index and the
     packs are loaded once. ``inputs`` are all of the call's inputs: the sweep of killed calls' work
     folders removes the partial files those noted, and must never take an input for one. UsageError
-    for an option outside its values."""
+    for an option outside its values, a language no pack reads included, before any input is opened."""
     from .ocr import engines
 
     opts = options.run_options()
@@ -104,8 +115,25 @@ def reading(options: ReadOptions, inputs: Sequence[Path]) -> Iterator[flow._Batc
     paths = [_absolute(p) for p in inputs]
     engines.warm_up()
     with integrity.no_subprocess(), flow._stop_signals_unwind():
-        flow._prune_cache(paths)
-        yield flow._Batch(opts, paths)
+        flow._prune_cache(_real(paths))
+        batch = flow._Batch(opts, paths)
+        _check_languages(opts, batch)
+        yield batch
+
+
+def _check_languages(opts: flow.RunOptions, batch: flow._Batch) -> None:
+    """UsageError for ``none`` beside a code, or a code no pack answers to, as ``run`` words it. ``run``
+    finds it at the first page it has to read; a call of ``read`` would find it once per input."""
+    from .ocr import langplan
+
+    if not opts.lang and not opts.force_lang:
+        return
+    try:
+        index = batch.index()
+    except PdfIntakeError:
+        return                                         # each input that needs the index says so itself
+    for flag, codes in (("--lang", opts.lang), ("--force-lang", opts.force_lang)):
+        langplan._parse_codes(codes, index, flag)
 
 
 def read_document(path: Path, options: ReadOptions, batch: flow._Batch, *, input_no: int) -> TextExport:
@@ -132,7 +160,32 @@ def read_document(path: Path, options: ReadOptions, batch: flow._Batch, *, input
 
 
 def _absolute(path: Path) -> Path:
-    return Path(os.path.abspath(Path(path).expanduser()))
+    """``path`` from the root, with ``~`` or ``~user`` in front replaced by that home folder. Where there is
+    no such folder the ``~`` belongs to the name, as in ``~draft.pdf``: ``Path.expanduser`` raises there."""
+    path = Path(path)
+    if path.parts and path.parts[0].startswith("~"):
+        try:
+            home = Path(os.path.expanduser(path.parts[0]))
+            if home.is_dir():
+                path = home.joinpath(*path.parts[1:])
+        except ValueError:                             # a NUL in it: no user's name
+            pass
+    return Path(os.path.abspath(path))
+
+
+def _real(paths: Sequence[Path]) -> list[Path]:
+    """The paths a file can have. One with a NUL in it, or a symbolic link that leads back to itself, can't
+    be read or hit by a write, and can't be compared (``Path.resolve`` raises for such a link up to
+    Python 3.12)."""
+    out: list[Path] = []
+    for p in paths:
+        try:
+            p.resolve()
+        except (OSError, RuntimeError, ValueError):
+            continue
+        if "\x00" not in str(p):
+            out.append(p)
+    return out
 
 
 def _read(d: flow._Doc, options: ReadOptions, input_no: int) -> TextExport:
@@ -141,9 +194,11 @@ def _read(d: flow._Doc, options: ReadOptions, input_no: int) -> TextExport:
     try:
         b = flow._build(d)
     except Refused as exc:
-        if exc.code not in record.READ_REASONS:
+        if exc.code != "damaged" and exc.code not in record.READ_REASONS:
             raise
         reason = exc.code
+    if reason == "damaged":                            # run's sentence is about the copy it won't make
+        raise Refused("damaged", f"{d.inputs[0].name} is damaged and can't be read.")
     if d.skipped:
         raise Refused("encrypted", f"{d.inputs[0].name} needs a password to open, and no saved password opened it.")
     if b is not None:
@@ -187,6 +242,220 @@ def _read(d: flow._Doc, options: ReadOptions, input_no: int) -> TextExport:
                       engines={name: str(versions.get(name, "unknown")) for name in sorted(d.engines)},
                       packs=[{"id": i, "version": v} for i, v in sorted(d.used_packs.items())],
                       options=options.to_json(font_maps_repaired=mapped))
+
+
+# --------------------------------------------------------------------------- many inputs in one call
+
+_SAVE_AGAIN = "Save it as a PNG in another program and use that file."
+# What an error line says, by its code. A caller may log or show these lines, so no sentence names the file
+# or its folder: the line's ``input`` says which one it was.
+ERROR_MESSAGES: Mapping[str, str] = {
+    "input_missing": "This input doesn't exist or can't be read.",
+    "input_not_file": record.USAGE_MESSAGES["input_not_file"],
+    "unsupported_input": ("This command can't read this kind of file: pdfintake text reads PDFs, and pdfintake read "
+                          "reads PDFs and images."),
+    "input_changed": "This input changed while it was being read, so its text isn't given. Run the command again.",
+    "encrypted": ("This PDF needs a password to open. pdfintake read can open it once its password is saved with "
+                  "pdfintake passwords add."),
+    "damaged": "This PDF is damaged and can't be read.",
+    "verify_failed": "The text read from this input didn't pass its check, so none is given.",
+    "unreadable_image": f"This image can't be decoded. {_SAVE_AGAIN}",
+    "assemble_check": f"This image couldn't be put on a page unchanged, so it wasn't read. {_SAVE_AGAIN}",
+    "too_many_pixels": (f"This image has more than {MAX_IMAGE_PIXELS // 1_000_000} megapixels, the most pdfintake reads. "
+                        "Make it smaller or cut it into parts."),
+    "jpeg_precision": f"This JPEG doesn't have 8 bits per color, the only kind pdfintake reads. {_SAVE_AGAIN}",
+    "jpeg_process": f"This is a lossless or hierarchical JPEG, which pdfintake can't read. {_SAVE_AGAIN}",
+    "multi_frame": "This file holds several images, and pdfintake reads one image per file. Save each one as its own file.",
+    "image_mode": f"This image stores its colors in a way pdfintake can't read. {_SAVE_AGAIN}",
+    "bit_depth": f"This image has more bits per color than pdfintake can read without losing some. {_SAVE_AGAIN}",
+    "sub_images": ("This TIFF holds a preview or more than one version of its picture, as camera raw files do, so pdfintake "
+                   f"can't tell which one to read. {_SAVE_AGAIN}"),
+    "associated_alpha": ("This TIFF stores its transparency in a way pdfintake can't read exactly. Save it without "
+                         "transparency and use that file."),
+    "passwords_file_unsafe": record.USAGE_MESSAGES["passwords_file_unsafe"],
+    "bad_pages": "This PDF doesn't have the pages --pages asks for.",
+    "bad_record_id": "What --record was given isn't a record id.",
+    "unknown_record": "There is no saved record with the id --record was given.",
+    "record_mismatch": "This PDF isn't the one the record given with --record describes. Run the command without --record.",
+    "internal_error": ("pdfintake hit an unexpected error with this input, so its text isn't given. Please report it with "
+                       "the command you ran."),
+}
+OTHER_ERROR = ("This input couldn't be read; the code says why. Run pdfintake doctor to see whether something is missing "
+               "on this computer.")
+
+
+@dataclass
+class _Done:
+    """What is kept of one input once its lines are out: codes, counts and page numbers, never text."""
+
+    input: int
+    path: Path
+    exit: int
+    said: dict[str, Any]                               # its part of the ``--json`` summary
+
+
+@dataclass
+class Exported:
+    """What a call gave, input by input."""
+
+    inputs: list[_Done] = field(default_factory=list)
+    seal: integrity.InputSeal = field(default_factory=lambda: integrity.InputSeal([], [], [], []))   # of the inputs read
+
+    @property
+    def exit(self) -> int:
+        return record.overall_exit(self.inputs)        # type: ignore[arg-type]  # it reads only ``exit``
+
+    def add(self, input_no: int, path: Path, got: TextExport) -> None:
+        self.inputs.append(_Done(input_no, path, 0, {
+            "input": input_no, "sha256": got.source_sha256, "pages": got.pages, "range": [got.first, got.last],
+            "layers": got.layers(), "font_maps": got.font_maps, "flags": got.flagged(),
+            "warnings": got.warning_messages()}))
+        for name in ("paths", "sha256", "sizes", "mtimes_ns"):
+            getattr(self.seal, name).extend(getattr(got.seal, name))
+
+    def counts(self) -> dict[str, int]:
+        failed = sum(1 for d in self.inputs if "error" in d.said)
+        return {"inputs": len(self.inputs), "read": len(self.inputs) - failed, "failed": failed}
+
+
+@dataclass
+class Call:
+    """One call's reader for ``export_all``, and its locked folder in ``<cache>/work``, when it has one.
+    ``check_stop`` ends the call when a stop signal came that didn't: ask before writing a file."""
+
+    read: Callable[[Path, int], TextExport]
+    folder: Path | None
+    lock: int | None
+    check_stop: Callable[[], None]
+
+
+def error_line(input_no: int, error: PdfIntakeError) -> dict[str, Any]:
+    """An input's error line: the code and exit are the error's own, the sentence is the table's."""
+    return {"input": input_no, "error": {"code": error.code, "exit": error.exit_code,
+                                         "message": ERROR_MESSAGES.get(error.code, OTHER_ERROR)}}
+
+
+def export_all(paths: Sequence[Path], read: Callable[[Path, int], TextExport],
+           write: Callable[[Iterable[str]], None]) -> Exported:
+    """Give the text of ``paths``, in order: ``write`` gets each input's lines when that input is done
+    (a header and its pages, or one error line), then the last line. No text of a finished input is kept.
+
+    ``write`` hands its lines on before it returns, and what it raises ends the call: the next input
+    isn't opened, and there is no last line."""
+    out = Exported()
+    for n, path in enumerate(paths, start=1):
+        failed: PdfIntakeError | None = None
+        try:
+            got = read(path, n)
+        except Exception as exc:                       # noqa: BLE001 - one input's failure, by its code
+            failed = flow._as_error(exc)
+        if failed is not None:
+            line = error_line(n, failed)
+            out.inputs.append(_Done(n, path, failed.exit_code, line))
+            failed = None                              # its traceback holds the input's frames
+            write([_json_line(line)])
+            continue
+        out.add(n, path, got)
+        write(layertext.jsonl_lines(got))
+        del got                                        # before the next input is read
+    write([_json_line({"done": out.counts()})])
+    return out
+
+
+def _json_line(value: Mapping[str, Any]) -> str:
+    return json.dumps(value, ensure_ascii=False) + "\n"
+
+
+@contextlib.contextmanager
+def reads(paths: Sequence[Path], options: ReadOptions, *, folder: bool) -> Iterator[Call]:
+    """A call of ``read``: ``reading``, with a folder of the call's own when ``folder`` says it builds a file."""
+    with reading(options, paths) as batch, _stops_kept() as check_stop, _call_folder(folder, folder) as (work, lock):
+        def read(path: Path, n: int) -> TextExport:
+            try:
+                return read_document(path, options, batch, input_no=n)
+            finally:
+                check_stop()
+
+        yield Call(read, work, lock, check_stop)
+
+
+@contextlib.contextmanager
+def layers(paths: Sequence[Path], *, pages: tuple[int, int] | None = None, record_id: str | None = None,
+           folder: bool) -> Iterator[Call]:
+    """A call of ``text`` with several inputs or a list: ``layertext.read`` on each, under the guards
+    ``reading`` holds. The font check works in the call's folder; a cache that can't hold one only
+    matters when ``folder`` says the call builds a file."""
+    with integrity.no_subprocess(), flow._stop_signals_unwind(), _stops_kept() as check_stop:
+        flow._prune_cache(_real(paths))
+        with _call_folder(True, folder) as (work, lock):
+            def read(path: Path, n: int) -> TextExport:
+                try:
+                    got = layertext.read(path, pages=pages, record_id=record_id, work=work)
+                finally:
+                    check_stop()
+                got.input = n
+                return got
+
+            yield Call(read, work, lock, check_stop)
+
+
+@contextlib.contextmanager
+def _stops_kept() -> Iterator[Callable[[], None]]:
+    """Notes every stop signal that arrives while it is held; the function it yields raises the first one again.
+
+    Ctrl-C, SIGTERM and SIGHUP end a call by an exception out of their handler, and that can be lost:
+    ctypes turns one raised inside pypdfium2's ``_as_parameter_`` into an ordinary ArgumentError, which
+    the code around it takes for a page it can't read. The call would then go on with every other input
+    and write its file. Only wraps Python's own handler and ``flow``'s, and only in the main thread;
+    enter it inside ``flow._stop_signals_unwind``."""
+    import signal
+    import threading
+
+    asked: list[tuple[Any, int]] = []
+    before: dict[int, Any] = {}
+
+    def noted(signum: int, frame: Any) -> None:
+        asked.append((before[signum], signum))
+        before[signum](signum, frame)
+
+    def check() -> None:
+        if asked:
+            handler, signum = asked[0]
+            handler(signum, None)
+
+    try:
+        if threading.current_thread() is threading.main_thread():
+            for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+                sig = getattr(signal, name, None)
+                if sig is not None and signal.getsignal(sig) in (signal.default_int_handler, flow._end_the_call):
+                    before[sig] = signal.getsignal(sig)
+                    signal.signal(sig, noted)
+        yield check
+    finally:
+        for sig, handler in before.items():
+            signal.signal(sig, handler)
+
+
+@contextlib.contextmanager
+def _call_folder(wanted: bool, needed: bool) -> Iterator[tuple[Path | None, int | None]]:
+    """A locked work folder for the whole call, removed with it, or by a later call's sweep when this one
+    is killed. ``(None, None)`` when it isn't ``wanted``, or can't be made and isn't ``needed``."""
+    work: Path | None = None
+    lock: int | None = None
+    try:
+        if wanted:
+            try:
+                work = fsutil.work_dir("work", f"call-{secrets.token_hex(6)}")
+                lock = flow._lock_work(work / flow.LOCK_NAME, create=True)
+            except OSError:
+                if needed:
+                    raise
+        yield work, lock
+    finally:
+        if work is not None:
+            flow._remove_work(work)
+        if lock is not None:
+            os.close(lock)
 
 
 # --------------------------------------------------------------------------- which words

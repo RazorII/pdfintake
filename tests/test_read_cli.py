@@ -940,6 +940,12 @@ def test_a_stopped_photo_between_other_inputs_has_its_header_and_number(env: Env
     assert rows[-1] == {"done": {"inputs": 3, "read": 3, "failed": 0}}
 
 
+def test_the_help_says_that_the_no_text_stop_can_lose_text(capsys: pytest.CaptureFixture[str]):
+    text = " ".join(call(capsys, "read", "--help")[1].split())
+    said = text[text.index("for photos without text"):text.index("off reads every image (default)")]
+    assert "print can be lost" in said
+
+
 @pytest.mark.parametrize("option", [(), ("--no-text-stop", "off")], ids=["no option", "off"])
 def test_every_image_is_read_unless_the_stop_is_on(env: Env, tmp_path: Path, untouched, option: tuple[str, ...],
                                                    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):

@@ -294,7 +294,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="also read every OCR page with dots.mocr (Apple silicon; see 'pdfintake thorough')")
     p.add_argument("--no-text-stop", choices=("on", "off"), default=None,
                    help="for photos without text: on looks for any text in each image first and doesn't read an "
-                        "image that has none; off reads every image (default)")
+                        "image where it finds none, so very pale, very small or single-word print can be lost; "
+                        "off reads every image (default)")
     p.add_argument("--passwords-file", metavar="FILE",
                    help="the saved passwords to try on a password-protected file (default: the config folder's "
                         "'passwords' file, when it exists)")

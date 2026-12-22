@@ -42,7 +42,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -60,6 +60,10 @@ ADDED_ITEM = ("Added", "beside-other-layer")   # in the marker's /Private on an 
 LAYER_PAD = 0.5          # pt of slack kept inside the CropBox on every side
 MIN_SIZE = 1.0           # pt; the floor before a line is moved or wrapped
 LINE_FILL = 0.85         # font size as a share of the box height (one visual line per source line)
+SPOT = 0.1               # font sizes kept between two equal glyphs near each other; pdfium drops one within 0.07
+LOOK_BACK = 7            # glyphs back in a row that pdfium compares a glyph with
+SAME_ROW = 0.5           # font sizes down within which lines written one after another can share pdfium's row
+SAME_LINE = (0.5, 0.37)  # font sizes across and down within which pdfium drops a line equal to one of the last five
 _INK_SLACK = 2.0         # 1000-unit em slack on every ink edge, for pdfium's whole-unit rounding
 
 FPDF_FONT_SUFFIXES = (".otb", ".otf", ".otc", ".ttf", ".ttc", ".woff", ".woff2")   # what fpdf2 2.9.0 opens
@@ -687,6 +691,63 @@ def _fit(segs: Sequence[tuple[_Font, str]], box: Any, scale: tuple[float, float]
     return out
 
 
+def _apart(placed: list[PlacedRun], before: Sequence[list[PlacedRun]], fonts: FontSet,
+           width: float) -> list[PlacedRun]:
+    """``placed`` where pdfium finds all of it beside the page's earlier lines.
+
+    The engines sometimes give two or three lines for one spot. pdfium puts the lines of a row in order
+    of their start and extracts a glyph drawn twice at one spot only once when the two are a few glyphs
+    apart, so one line would come back without the characters they share. The later one moves sideways
+    by a tenth of the font size, or a few of them, until nothing is lost. A line that repeats one of
+    the last five on its spot gives []: its text is there already. Every other line stays, and so does
+    one with no room on either side."""
+    if not placed or not before:
+        return placed
+    size = max(r.size for r in placed)
+    for line in before[-5:]:
+        a, b, reach = line[0], placed[0], max(size, max(r.size for r in line))
+        if ([(r.font_key, r.text) for r in line] == [(r.font_key, r.text) for r in placed]
+                and abs(a.x - b.x) <= SAME_LINE[0] * reach and abs(a.y - b.y) <= SAME_LINE[1] * reach):
+            return []
+    row: list[list[tuple[PlacedRun, str, float]]] = []
+    for line in reversed(before):
+        if abs(line[0].y - placed[0].y) > SAME_ROW * max(size, max(r.size for r in line)):
+            break                                       # another row: pdfium starts afresh
+        row.append([(r, c, x) for r in line for c, x, _end in _glyphs(r, fonts)])
+    mine = [(r, c, x) for r in placed for c, x, _end in _glyphs(r, fonts)]
+    start = min(r.x for r in placed)
+
+    def clear(dx: float) -> bool:
+        moved = [(r, c, x + dx) for r, c, x in mine]
+        for other in row:
+            first, then = (other, moved) if other[0][2] <= moved[0][2] else (moved, other)
+            for n, (r, c, x) in enumerate(then[:LOOK_BACK]):
+                for o, oc, ox in first[max(0, len(first) + n - LOOK_BACK):]:
+                    near = SPOT * max(r.size, o.size)
+                    if c == oc and r.font_key == o.font_key and abs(x - ox) < near and abs(r.y - o.y) < near:
+                        return False
+        return True
+
+    if not mine or not row or clear(0.0):
+        return placed
+    end = max(e for r in placed for _c, _x, e in _glyphs(r, fonts))
+    step = SPOT * max(size, max(o.size for other in row for o, _c, _x in other)) + 0.01     # and the rounding below
+    for dx in (sign * i * step for i in range(1, 9) for sign in (1, -1)):
+        if start + dx >= LAYER_PAD and end + dx <= width - LAYER_PAD and clear(dx):
+            return [replace(r, x=round(r.x + dx, 2)) for r in placed]
+    return placed
+
+
+def _glyphs(run: PlacedRun, fonts: FontSet) -> Iterator[tuple[str, float, float]]:
+    """Each visible character of a run with the pen's place before and after it."""
+    font, k, x = fonts._by_key[run.font_key], run.size / 1000.0, run.x
+    for c in run.text:
+        end = x + font.cw.get(ord(c), font.default_w) * k
+        if not c.isspace():
+            yield c, x, end
+        x = end
+
+
 def _pieces(clusters: list[_Cluster], size: float, ext1: float, inner_w: float) -> list[list[_Cluster]]:
     if ext1 * size <= inner_w:
         return [clusters]
@@ -1004,6 +1065,7 @@ def write_layer(pdf: "pikepdf.Pdf", pages: Sequence[LayerPage], fonts: FontSet, 
         scale = (width / lp.render_w, height / lp.render_h)
         runs: list[PlacedRun] = []
         rows: list[str] = []
+        before: list[list[PlacedRun]] = []
         for line in lp.lines:
             segs, dropped = fonts._segment(line.text)     # coverage_filter and fit_line, segmented once
             report.dropped.update(dropped)
@@ -1014,6 +1076,9 @@ def write_layer(pdf: "pikepdf.Pdf", pages: Sequence[LayerPage], fonts: FontSet, 
                 lost = Counter(want)
                 lost.subtract(c for r in placed for c in r.text if not c.isspace())
                 report.dropped.update({_code(c): n for c, n in lost.items() if n > 0})
+            placed = _apart(placed, before, fonts, width)
+            if placed:
+                before.append(placed)
             row: list[str] = []
             last: PlacedRun | None = None
             for r in placed:                            # a wrapped line restarts at the left

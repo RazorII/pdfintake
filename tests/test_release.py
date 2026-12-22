@@ -398,7 +398,7 @@ def test_resolve_runs_weekly():
 
 def test_the_test_matrix_has_every_job_of_the_design():
     wf = _wf("test.yml")
-    assert set(wf["jobs"]) == {"suite", "sandbox", "network", "offline"}
+    assert set(wf["jobs"]) == {"suite", "sandbox", "network", "offline", "wheel"}
     names = {r["job"] for r in wf["jobs"]["suite"]["strategy"]["matrix"]["include"]}
     assert names == {"mac-floor", "mac-new", "win-311", "win-314", "linux-sandbox-base", "linux-new", "linux-arm"}
     for job_name in ("suite", "sandbox", "network", "offline"):
@@ -427,6 +427,34 @@ def test_the_test_matrix_has_every_job_of_the_design():
         assert "dist" in str(steps[cache[0]]["with"]["path"]).split(), job_name
     suite_runs = " ".join(r for r in (s.get("run", "") for s in wf["jobs"]["suite"]["steps"]))
     assert "--canary" in suite_runs
+
+
+def test_the_wheel_job_rebuilds_as_the_release_does():
+    """test.yml's wheel job shows, before a release needs it, that the provenance rebuild gives the release
+    Mac's wheel. It shows that only while the two jobs build alike: runner, Python, uv and command."""
+    wf = _wf("test.yml")
+    job, rebuild = wf["jobs"]["wheel"], _wf("wheel-provenance.yml")["jobs"]["rebuild"]
+    assert job["runs-on"] == rebuild["runs-on"]
+
+    def the(steps: list[dict[str, Any]], key: str, has: str) -> dict[str, Any]:
+        (step,) = [st for st in steps if has in str(st.get(key, ""))]
+        return step
+
+    for key, has in (("uses", "actions/setup-python@"), ("run", "uv=="), ("run", "zlib.ZLIB_RUNTIME_VERSION"),
+                     ("run", "tools/build_wheel.py --out")):
+        ours, theirs = the(job["steps"], key, has), the(rebuild["steps"], key, has)
+        assert {**ours, "name": ""} == {**theirs, "name": ""}, has
+    # The wheel is built after the pinned uv is there, and its SHA-256 is the last thing printed.
+    runs = [str(st.get("run", "")) for st in job["steps"]]
+    uv, build = (next(i for i, r in enumerate(runs) if has in r) for has in ("uv==", "tools/build_wheel.py --out"))
+    assert uv < build == len(runs) - 2
+    assert '"$RUNNER_TEMP/rebuilt"' in runs[build] and '"$RUNNER_TEMP/rebuilt"' in runs[-1]
+    assert "shasum -a 256 *.whl" in runs[-1]
+    # It needs no token and no release, and keeps nothing: the two actions above and no gh.
+    assert wf["permissions"] == {"contents": "read"} and "permissions" not in job and "env" not in job
+    assert [str(st["uses"]).split("@", 1)[0] for st in job["steps"] if "uses" in st] == [
+        "actions/checkout", "actions/setup-python"]
+    assert not any("env" in st for st in job["steps"]) and not any(re.search(r"\bgh ", r) for r in runs)
 
 
 def test_codeowners_require_razorii_on_packs():

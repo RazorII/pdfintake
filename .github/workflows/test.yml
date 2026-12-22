@@ -1,10 +1,12 @@
 name: test
 
-# The test matrix (DESIGN §7.3). Every job builds the English data wheel from its pinned upstream
-# files, its canary drawn by kit/render.py (scripts/dev-install.sh), runs `pdfintake doctor --json
-# --canary`, then the suite. Actions are pinned to commit SHAs (tests/test_workflows.py). Every job
-# restores the data wheels keyed on the pack manifests; only the suite also restores the pack store,
-# because the network job must fetch the packs and the offline job warms its own store first.
+# The test matrix (DESIGN §7.3). Every job but `wheel` builds the English data wheel from its pinned
+# upstream files, its canary drawn by kit/render.py (scripts/dev-install.sh), runs `pdfintake doctor
+# --json --canary`, then the suite. Actions are pinned to commit SHAs (tests/test_workflows.py).
+# Every job but `wheel` restores the data wheels keyed on the pack manifests; only the suite also
+# restores the pack store, because the network job must fetch the packs and the offline job warms its
+# own store first. `wheel` builds the release wheel the way wheel-provenance.yml rebuilds it and
+# prints its SHA-256, so a build that differs from the release Mac's shows before a release does.
 # tests/test_platform_table.py keeps the runners here equal to pdfintake.platforms.PLATFORMS.
 
 on:
@@ -219,3 +221,39 @@ jobs:
           # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor; unshare needs one.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           unshare -rn python -m pytest tests/e2e/test_run_e2e.py
+
+  wheel:
+    # The release wheel, built as wheel-provenance.yml's rebuild job builds it: the same runner, Python,
+    # uv and command (tests/test_release.py compares the two). Nothing is uploaded and no cache is read.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        shell: bash
+        run: |
+          # One version, one wheel digest (macOS arm64, this runner's), through setup-python's pip.
+          printf '%s\n' 'uv==0.13.5 --hash=sha256:a42c85fa8156e1e5e2cecdbc77bb818ea1dcf5f78b8e2a8f84c7fe4f16f0702e' \
+            > "$RUNNER_TEMP/uv-requirements.txt"
+          python -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary :all: \
+            --require-hashes -r "$RUNNER_TEMP/uv-requirements.txt"
+          uv --version
+      - name: The Python and zlib the build runs with
+        shell: bash
+        run: |
+          # The Python uv picks for the build here, and the one setup-python put on PATH.
+          for py in "$(uv python find)" "$(command -v python)"; do
+            "$py" -c 'import sys, zlib; print(sys.executable, sys.version.split()[0], "zlib", zlib.ZLIB_RUNTIME_VERSION)'
+          done
+      - name: Build the wheel, as scripts/release.sh builds it
+        shell: bash
+        run: python tools/build_wheel.py --out "$RUNNER_TEMP/rebuilt"
+      - name: The wheel's SHA-256 and file name, to compare with the release Mac's
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/rebuilt"
+          shasum -a 256 *.whl

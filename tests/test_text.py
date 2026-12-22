@@ -11,7 +11,9 @@ import hashlib
 import io
 import json
 import re
+import shlex
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +25,8 @@ from fixtures import garbled as G
 from pdfintake import __version__, cli, flow, record
 from pdfintake.errors import EXIT_FAILED, EXIT_OK, EXIT_REFUSED, EXIT_STALE, EXIT_USAGE, InputChanged, UsageError
 from pdfintake.pdf import classify, layertext, verify
+
+from test_flow import Env, env, page_image  # noqa: F401
 
 FIRST = "Hello Jane Doe exam-"
 SECOND = "ple second line"
@@ -666,7 +670,10 @@ def test_the_document_lists_the_flags_in_their_order():
     assert [re.fullmatch(r"`([a-z_]+)`", r[0]).group(1) for r in rows] == list(record.TEXT_FLAGS)
     pdf_side = {"no_text_layer", "garbled_text", "image_text_not_read"}
     for code, source, _ in rows:
-        assert source == ("the PDF" if code.strip("`") in pdf_side else "`read`, or `--record`"), code
+        code = code.strip("`")
+        # flow says layer_dropped_chars about the whole file, so no page of real output carries it.
+        want = "the PDF" if code in pdf_side else "no page" if code == "layer_dropped_chars" else "`read`, or `--record`"
+        assert source == want, code
     more = [r[0].strip("`") for r in _doc_table("Flags only `read` gives")]
     assert [*record.TEXT_FLAGS, *more] == list(record.READ_FLAGS)
     assert [r[0].strip("`") for r in _doc_table("`warnings`")] == list(record.HEADER_WARNINGS)
@@ -677,22 +684,25 @@ def test_the_document_pins_the_values_and_the_version():
     assert f"Always `{layertext.FORMAT}`" in body and f"`{layertext.FORMAT_VERSION}`" in body
     layer_row = next(r for r in _doc_table("Page keys") if r[0] == "`layer`")
     assert re.findall(r"`([a-z]+)`", layer_row[2]) == list(layertext.LAYER_KINDS)
-    fmt_row = next(r for r in _doc_table("The command") if r[0].startswith("`--format"))
+    fmt_row = next(r for r in _doc_table("The `text` command") if r[0].startswith("`--format"))
     assert all(f"`{f}`" in fmt_row[1] for f in layertext.FORMATS)
     maps = [m for m in ("record", "checked", "failed") if f"- `{m}`:" in body]
     assert maps == ["record", "checked", "failed"]
 
 
 def test_the_document_gives_every_exit_and_its_codes():
-    from pdfintake import refusals
+    from pdfintake import ocrtext, passwords, refusals
     from pdfintake.errors import EXIT_SETUP
 
     rows = {int(r[0]): set(re.findall(r"`([a-z_]+)`", r[2])) for r in _doc_table("Exit codes")}
-    assert sorted(rows) == [EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_REFUSED, EXIT_STALE]
-    assert EXIT_SETUP not in rows
-    assert rows[EXIT_OK] == set() and rows[EXIT_FAILED] == {"internal_error"}
+    assert sorted(rows) == [EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_SETUP, EXIT_REFUSED, EXIT_STALE]
+    exits = {r[0].strip("`"): r[1] for r in _doc_table("Error codes")}
+    assert set(exits) == set(ocrtext.ERROR_MESSAGES)
+    assert all(code in rows[int(exit_[0])] for code, exit_ in exits.items())
+    assert rows[EXIT_OK] == set() and rows[EXIT_FAILED] == {code for code, exit_ in exits.items() if exit_ == "1"}
+    assert rows[EXIT_SETUP] == {"base_pack_missing"}
     src = "\n".join(f.read_text(encoding="utf-8") for f in (Path(__file__).resolve().parents[1] / "src").rglob("*.py"))
-    raised = set(re.findall(r'UsageError\(\s*"([a-z_]+)"', src))
+    raised = set(re.findall(r'UsageError\(\s*"([a-z_]+)"', src)) | {passwords.UNSAFE}
     assert rows[EXIT_USAGE] <= raised, rows[EXIT_USAGE] - raised
     assert {"input_missing", "input_not_file", "unsupported_input", "bad_pages"} <= rows[EXIT_USAGE]
     assert rows[EXIT_REFUSED] == {"encrypted", "damaged"} and rows[EXIT_REFUSED] <= set(refusals.CODES)
@@ -741,15 +751,30 @@ def test_every_line_of_real_output_validates_against_the_schema(tmp_path: Path, 
         assert all(page_line.is_valid(p) and not header_line.is_valid(p) for p in pages)
 
 
-def test_the_documents_example_validates_and_the_schema_isnt_empty():
+def _doc_examples() -> list[tuple[list[str], list[dict[str, Any]]]]:
+    """Each example of docs/text-output.md: the command's words, and the lines it is said to print."""
+    found = re.findall(r"```\n(pdfintake [^\n]+)\n```\n+```jsonl\n(.*?)```", TEXT_DOC.read_text(encoding="utf-8"), flags=re.S)
+    return [(shlex.split(command)[1:], [json.loads(ln) for ln in block.splitlines()]) for command, block in found]
+
+
+def test_every_line_of_the_documents_examples_validates():
     any_line, header_line, page_line = _validators()
-    block = re.search(r"```jsonl\n(.*?)```", TEXT_DOC.read_text(encoding="utf-8"), flags=re.S)
-    assert block, "docs/text-output.md has no jsonl example"
-    lines = [json.loads(ln) for ln in block.group(1).splitlines()]
-    assert header_line.is_valid(lines[0]) and all(page_line.is_valid(p) for p in lines[1:])
-    assert all(any_line.is_valid(ln) for ln in lines)
-    header, page = lines[0], lines[1]
-    assert any_line.is_valid({**page, "added_later": True})          # a reader ignores a key it doesn't know
+    examples = _doc_examples()
+    assert [argv[0] for argv, _ in examples] == ["text", "read"]
+    assert TEXT_DOC.read_text(encoding="utf-8").count("```jsonl") == len(examples), "an example without its command"
+    for argv, lines in examples:
+        for n, line in enumerate(lines):
+            assert [e.message for e in any_line.iter_errors(line)] == [], (argv[0], n)
+    _, alone = examples[0]
+    assert header_line.is_valid(alone[0]) and len(alone) > 1 and all(page_line.is_valid(p) for p in alone[1:])
+    _, many = examples[1]
+    header, page, error, done = many[0], many[1], many[-2], many[-1]
+    assert "error" in error and "done" in done
+    for line in (header, page, error, done):
+        kind = next(k for k in ("format", "page", "error", "done") if k in line)
+        assert any_line.is_valid({**line, "added_later": True})      # a reader ignores a key it doesn't know
+        assert not any_line.is_valid({k: v for k, v in line.items() if k != kind})        # a line without a kind
+    assert not any_line.is_valid({})
     assert any_line.is_valid({**header, "producer": {**header["producer"], "added_later": 1}})
     assert not any_line.is_valid({k: v for k, v in page.items() if k != "chars"})
     assert any_line.is_valid({**page, "flags": ["not_a_flag"]})       # a code a later version added
@@ -757,6 +782,64 @@ def test_the_documents_example_validates_and_the_schema_isnt_empty():
     assert not any_line.is_valid({**header, "producer": {**header["producer"], "route": "guessed"}})
     assert not any_line.is_valid({**header, "font_maps": "guessed"})
     assert not any_line.is_valid({**header, "format_version": 2})
+
+
+# What the made-up scans of the examples say.
+RECEIPT = ["Receipt 4711", "Two lamps and one table, delivered on the third of May",
+           "Total amount 1290 units, paid in cash", "Example Furniture Company, Sample Street 12"]
+
+
+def _masked(value: Any, key: str = "") -> Any:
+    """``value`` with every id and version replaced, and the names of the engines and keys kept."""
+    if key == "source_sha256":
+        return "sha256" if re.fullmatch(r"[0-9a-f]{64}", value) else value
+    if key == "engines":
+        return dict.fromkeys(value, "version")
+    if key == "tool" and isinstance(value, dict):                    # a record's: this computer's versions
+        return sorted(value)
+    if key in ("version", "tool_version"):
+        return "version"
+    if key == "id" and value.startswith("r-"):
+        return "record id"
+    if isinstance(value, dict):
+        return {k: _masked(v, k) for k, v in value.items()}
+    return [_masked(v) for v in value] if isinstance(value, list) else value
+
+
+def test_the_documents_examples_are_what_the_commands_print(env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                            capsys: pytest.CaptureFixture[str]):
+    """Each example's own command, run on made-up files with the names it gives. Fake readers stand in for
+    the two that read English on Linux and Windows, so the lines are the same on every computer."""
+    from pdfintake import passwords
+    from pdfintake.ocr import engines
+
+    monkeypatch.setattr(passwords, "_config_root", lambda: tmp_path / "config")
+    readers = env.base.manifest.readers
+    renamed = {"fakeocr": "tesseract", "fakechk": "rapidocr"}
+    for fake in (env.reader, env.checker):
+        fake.name = renamed[fake.name]
+        monkeypatch.setitem(engines._REGISTRY, fake.name, fake)
+    named = {k: replace(rs, engines=tuple(replace(u, engine=renamed[u.engine]) for u in rs.engines))
+             for k, rs in readers.items()}
+    env.base = replace(env.base, manifest=replace(env.base.manifest, readers=named))
+    env.lines["*"] = list(RECEIPT)
+
+    folder = tmp_path / "files"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    page = build.ImageSpec(page_image())
+    build.write_pdf(folder / "scan.pdf", [build.PageSpec(images=(page,)), build.PageSpec()])
+    build.write_pdf(folder / "letter.pdf", [build.PageSpec(texts=(
+        build.TextSpec("Dear Jane Doe,", y=720), build.TextSpec("your order 555-0123 has arrived.", y=700)))])
+    page_image().save(folder / "receipt.png")
+    ran = flow.run([folder / "scan.pdf"], flow.RunOptions(thorough=False))[0]
+    assert ran.exit == EXIT_OK and (folder / "scan (searchable).pdf").is_file()
+
+    for (argv, said), exit_ in zip(_doc_examples(), (EXIT_OK, EXIT_USAGE), strict=True):
+        code, out, _ = call(capsys, *[ran.id if a.startswith("r-") else a for a in argv])
+        printed = [json.loads(ln) for ln in out.splitlines()]
+        assert code == exit_ and [list(ln) for ln in printed] == [list(ln) for ln in said]
+        assert [_masked(ln) for ln in printed] == [_masked(ln) for ln in said]
 
 
 def test_a_list_counts_as_many_inputs_wherever_the_format_says_so():

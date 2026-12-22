@@ -690,6 +690,20 @@ def test_a_read_page_has_a_language_without_a_record(env: Env, tmp_path: Path, u
     for key in ("lang", "pack"):
         assert "call" in next(ln for ln in said.splitlines() if ln.startswith(f"| `{key}` | ") and "null |" in ln)
 
+
+def test_a_page_too_short_to_tell_its_language_still_names_its_pack(env: Env, tmp_path: Path, untouched,
+                                                                    capsys: pytest.CaptureFixture[str]):
+    env.lines["*"] = ["Full moon"]
+    scan = image_pdf(tmp_path / "Scan.pdf")
+    untouched(scan)
+    header, page, _ = rows_of(call(capsys, "read", scan)[1])
+    assert header["producer"]["route"] == "ocr" and page["layer"] == "pdfintake" and page["flags"] == []
+    assert (page["lang"], page["lang_basis"], page["pack"]) == (None, None, "en")
+    said = (REPO / "docs" / "text-output.md").read_text(encoding="utf-8")
+    row = next(ln for ln in said.splitlines() if ln.startswith("| `lang` | array or null |"))
+    assert "too little text" in row and "`pack`" in row
+
+
 @pytest.mark.parametrize("command,extra", [
     ("read", ("--format", "txt")), ("text", ("--format", "txt")), ("text", ("--pages", "1")), ("text", ("--pages", "")),
     ("text", ("--record", "r-20261105-1a2b3c4d")), ("text", ("--record", ""))])

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/RazorII/pdfintake/main/docs/schemas/pdfintake-text.v1.schema.json",
   "title": "pdfintake text, JSON lines, format version 1",
-  "description": "One line of `pdfintake text --format jsonl` or `pdfintake read`: a header line, then one line per page. `read`, and `text` with several inputs, give that for each input, an error line for an input that failed, and a last line. docs/text-output.md is the format's contract. A reader ignores keys it doesn't know, so every object here allows keys it doesn't name.",
+  "description": "One line of `pdfintake text --format jsonl` or `pdfintake read`: a header line, then one line per page. `read`, and `text` with several inputs or `--paths-from`, give that for each input, an error line for an input that failed, and a last line. docs/text-output.md is the format's contract. A reader ignores keys it doesn't know, so every object here allows keys it doesn't name.",
   "oneOf": [
     {"$ref": "#/$defs/header"},
     {"$ref": "#/$defs/page"},
@@ -103,7 +103,7 @@
           }
         },
         "input": {
-          "description": "Only `pdfintake read`, or `pdfintake text` with several inputs, gives it: the input's number in the call, from 1.",
+          "description": "Only `pdfintake read`, or `pdfintake text` with several inputs or `--paths-from`, gives it: the input's number in the call, from 1.",
           "type": "integer",
           "minimum": 1
         },
@@ -168,7 +168,7 @@
     },
     "error": {
       "title": "An error line",
-      "description": "Only `pdfintake read`, or `pdfintake text` with several inputs, gives it: in the place of the header and the pages of an input that failed.",
+      "description": "Only `pdfintake read`, or `pdfintake text` with several inputs or `--paths-from`, gives it: in the place of the header and the pages of an input that failed.",
       "type": "object",
       "additionalProperties": true,
       "required": ["input", "error"],
@@ -188,7 +188,7 @@
     },
     "done": {
       "title": "The last line",
-      "description": "Only `pdfintake read`, or `pdfintake text` with several inputs, gives it. Without it, the output isn't complete.",
+      "description": "Only `pdfintake read`, or `pdfintake text` with several inputs or `--paths-from`, gives it. Without it, the output isn't complete.",
       "type": "object",
       "additionalProperties": true,
       "required": ["done"],

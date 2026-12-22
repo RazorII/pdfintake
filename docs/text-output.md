@@ -72,7 +72,7 @@ pdfintake read INPUT... [--paths-from FILE] [-o FILE|-] [--format jsonl|txt] [--
 | `font_maps` | string | What decided which pages' fonts can't be mapped to text: `record`, `checked` or `failed` (below). |
 | `warnings` | array | Document-level warnings, each `{code, message, page}` (below). |
 | `record` | object or null | What `--record` added (below); `null` without it. |
-| `input` | integer | Optional: only from `read`, or from `text` with several inputs. The input's number in the call, counting from 1: the arguments first, then the paths of `--paths-from`. Page lines carry no such number; a page belongs to the header before it. |
+| `input` | integer | Optional: only from `read`, or from `text` with several inputs or `--paths-from`. The input's number in the call, counting from 1: the arguments first, then the paths of `--paths-from`. Page lines carry no such number; a page belongs to the header before it. |
 
 ### `producer`
 
@@ -107,7 +107,7 @@ A caller that keys its stored text by producer can hash this object as it is: a 
 | `chars` | integer | The length of `text`, in Unicode code points. |
 | `layer` | string | `pdfintake` for a layer pdfintake wrote, `other` for any other text (the document's own, or another tool's invisible layer), `none` for a page with no text. |
 | `flags` | array | Codes saying the page's text may be missing or wrong (below), in a fixed order. |
-| `lang` | array or null | The page's languages, when it was read with OCR: by this call for `read`, by the run `--record` names for `text`. `null` otherwise, and where `read` kept the words the file already had. |
+| `lang` | array or null | The page's languages, when it was read with OCR: by this call for `read`, by the run `--record` names for `text`. `null` otherwise, and where `read` kept the words the file already had. A page read with OCR whose language couldn't be told, such as one with too little text, has `null` here as well; its `pack` is still given. |
 | `lang_basis` | string or null | How `lang` was decided: `forced`, `hinted` or `detected`; `null` when `lang` is. |
 | `pack` | string or null | The language pack that same call or run read the page with; `null` otherwise. |
 

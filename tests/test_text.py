@@ -759,6 +759,14 @@ def test_the_documents_example_validates_and_the_schema_isnt_empty():
     assert not any_line.is_valid({**header, "format_version": 2})
 
 
+def test_a_list_counts_as_many_inputs_wherever_the_format_says_so():
+    """A list with one path gives the lines for many inputs too, so no sentence names several inputs alone."""
+    for path, places in ((TEXT_DOC, 2), (SCHEMA, 4)):
+        said = path.read_text(encoding="utf-8")
+        assert said.count("text` with several inputs") == places, path.name
+        assert said.count("text` with several inputs or `--paths-from`") == places, path.name
+
+
 def test_the_schema_matches_the_document_and_the_code():
     schema = _schema()
     assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
@@ -778,7 +786,7 @@ def test_the_schema_matches_the_document_and_the_code():
     props = header["properties"]
     assert props["producer"]["required"] == _doc_keys("`producer`")
     assert props["record"]["required"] == _doc_keys("`record`")
-    # What only `read`, or `text` with several inputs, gives is named, and never required.
+    # What only `read`, or `text` with several inputs or a list, gives is named, and never required.
     assert _doc_keys("Header keys", optional=True) == ["input"] and "input" in props
     assert _doc_keys("`producer`", optional=True) == ["options"]
     assert props["producer"]["properties"]["options"]["required"] == _doc_keys("`options`")

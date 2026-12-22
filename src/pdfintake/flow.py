@@ -100,6 +100,7 @@ import sys
 import threading
 import time
 import unicodedata
+import weakref
 from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -270,6 +271,14 @@ def _open_voter(base: InstalledPack) -> Any:
         return None
 
 
+def _open_text_detector(base: InstalledPack) -> Any:
+    """The no-text stop's detector on the base pack's RapidOCR models, hash-checked right before the
+    open like the voter's. Raises when it can't run here."""
+    from .ocr.engines import rapid
+
+    return rapid.open_detector({key: base.asset_path(key) for key in (rapid.VOTER_DET_KEY, rapid.VOTER_REC_KEY)})
+
+
 class _ThreadVoters:
     """The orientation voter as one RapidOCR session per thread, so the vote's four turns can be read
     at once. ``first`` (the session whose open told the run the voter works) goes to the first thread
@@ -395,6 +404,8 @@ class _Batch:
         self._passwords: list[str] | None = None
         self._loaded: dict[str, Any] = {}
         self._errors: dict[str, PdfIntakeError] = {}
+        self._text_detector: Any = None
+        self._text_detector_tried = False
 
     def _get(self, name: str, load: Any) -> Any:
         if name in self._errors:
@@ -437,6 +448,16 @@ class _Batch:
         base = self.base()
         packs.setdefault(base.manifest.id, base)
         return packs
+
+    def text_detector(self) -> Any:
+        """The no-text stop's detector, opened on first use and closed when the batch is let go. None
+        after an open that failed: it isn't tried again, and every page is read."""
+        if not self._text_detector_tried:
+            self._text_detector_tried = True
+            detector = _open_text_detector(self.base())
+            weakref.finalize(self, detector.close)
+            self._text_detector = detector
+        return self._text_detector
 
 
 def _fresh(exc: PdfIntakeError) -> PdfIntakeError:
@@ -1136,8 +1157,29 @@ def _build(d: _Doc) -> _Built | None:
 
 
 def _no_text(d: _Doc) -> bool:
-    """``read``'s no-text stop: whether an image input has no text at all, so nothing needs to read it."""
-    return False
+    """``read``'s no-text stop: whether an image input has no text at all, so nothing needs to read it.
+
+    The detector sees each page as it was assembled, at the size the orientation vote does. One page
+    with text is enough to read them all, and so is anything that goes wrong: whatever stops a read is
+    then found, and named, by the read itself."""
+    from .pdf.render import Renderer
+
+    assert d.source is not None and d.assembled
+    try:
+        detector = d.batch.text_detector()
+        if detector is None:
+            return False
+        with Renderer(d.source) as r:
+            for i in range(len(d.assembled)):
+                img = r.render_scaled(i, VOTE_DPI)
+                try:
+                    if detector.has_text(img):
+                        return False
+                finally:
+                    img.close()
+        return True
+    except Exception:                                  # noqa: BLE001 - it may only ever save work
+        return False
 
 
 def _note_readers(d: _Doc, signals: Any, ocr: Sequence[Any], lp: LanguagePlan, packs: Mapping[str, InstalledPack],

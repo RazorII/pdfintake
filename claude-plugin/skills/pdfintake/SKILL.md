@@ -271,6 +271,8 @@ The output is JSON lines: a header with the file's `warnings`, one line per page
 pdfintake text 'OUTPUT.pdf' --record RECORD-ID
 ```
 
+  With one file, `text` ends after the last page: it has no `done` line.
+
 - **A PDF that already has a text layer** gives its words with `text`, which never reads a page with OCR and refuses images.
 - **`read` came with pdfintake 0.5.9.** If `pdfintake --version` shows an older one, use `run`, then `text`.
 - `--lang`, `--force-lang`, `--fetch never` and `--paths-from` mean the same as in section 2. Pass `--thorough` only when the user asks for it: the saved choice doesn't count here.

@@ -1,6 +1,6 @@
 # The decision record
 
-Every `pdfintake run` and `pdfintake apply` writes one **record** per output document. The record is the only interface between the CLI and anything that drives it, the Claude skill included. This page describes record version 1. The code that writes and checks it is `src/pdfintake/record.py`. `pdfintake text`, which gives a PDF's text layer back, writes no record; its output is described in [text-output.md](text-output.md).
+Every `pdfintake run` and `pdfintake apply` writes one **record** per output document. The record is the only interface between the CLI and anything that drives it, the Claude skill included. This page describes record version 1. The code that writes and checks it is `src/pdfintake/record.py`. `pdfintake text`, which gives a PDF's text layer back, and `pdfintake read`, which gives a file's text without writing a PDF, write no record; their output is described in [text-output.md](text-output.md).
 
 **A run never waits for an answer.** pdfintake doesn't ask anything during a run, and no record holds a question. Every choice comes from the flags the run was given or a default. What a person might still want to do afterwards (read a page again with another language, save a smaller copy) is listed in the record's `offers`, to report once after the whole batch. Nothing has to be done about an offer for a run to finish, and `run` never exits 10.
 
@@ -12,7 +12,7 @@ Every `pdfintake run` and `pdfintake apply` writes one **record** per output doc
 
 ## Five rules
 
-1. **A record never holds document text.** It holds counts, hashes, scores, codes and paths, never what a page says. OCR results are reduced to counts before they reach a record, and `record.validate` refuses any object key named `text`, `lines`, `words`, `near` or ending in `_text` anywhere in it. Characters left out of a text layer are named as code points (`"dropped": {"U+4E2D": 1}`), never as the characters themselves. File paths are kept (PRIVACY.md says so). `pdfintake text` writes no record at all: the text it reads goes only to its standard output or to the file its caller names.
+1. **A record never holds document text.** It holds counts, hashes, scores, codes and paths, never what a page says. OCR results are reduced to counts before they reach a record, and `record.validate` refuses any object key named `text`, `lines`, `words`, `near` or ending in `_text` anywhere in it. Characters left out of a text layer are named as code points (`"dropped": {"U+4E2D": 1}`), never as the characters themselves. File paths are kept (PRIVACY.md says so). `pdfintake text` and `pdfintake read` write no record at all: the text goes only to their standard output or to the file their caller names.
 2. **Every vocabulary is closed.** Statuses, offer kinds, apply flags, option ids, output kinds, copy reasons, warning codes, note codes and usage codes come from fixed tables in core. A new code is a core change, never something a language pack can add.
 3. **An offer is acted on with ids only.** If a person asks for it later, an offer is acted on with
 
@@ -177,7 +177,7 @@ A warning is something the user should hear about. Show every one, always; a deg
 | orientation | `orientation_disagree`, `not_turned_annotations` |
 | input | `input_repaired`, `contains_jbig2`, `revisions_dropped`, `objects_dropped`, `render_capped`, `metadata_format_limit` |
 | export | `exporting_a_copy` (export only: the export was made from a searchable copy, not from the original) |
-| text | Never in a record, only from `pdfintake text` and `pdfintake read`: `no_text_layer` (pages with pictures but no text layer; run `pdfintake run` first), `no_text_found` (`read` looked at the page and found no text), `old_layer_not_removed` (`read` only: an old text layer can't be taken out safely, so the text is the one the file already has) |
+| text | Never in a record, only from `pdfintake text` and `pdfintake read`: `no_text_layer` (pages with pictures but no text; `read` can give their words, and `run` can add a text layer), `no_text_found` (`read` looked at the page and found no text), `old_layer_not_removed` (`read` only: an old text layer can't be taken out safely, so the text is the one the file already has) |
 
 `layer_dropped_chars` reads "Some characters couldn't be written into the text layer." It counts characters with no glyph in the layer's fonts and characters of lines whose box couldn't be placed.
 
@@ -262,9 +262,9 @@ A finished record with a `smaller` offer (made-up values, shortened):
 
 The run is finished as it stands. If the person later asks for the smaller copy, the command is `pdfintake apply r-20261105-1a2b3c4d --choice smaller --json`.
 
-## pdfintake text
+## pdfintake text and pdfintake read
 
-`pdfintake text` gives the text layer a PDF already has, one page at a time, as JSON lines or plain text. It never reads a page with OCR, never changes or writes a PDF, and writes no record; with `--record RECORD-ID` it adds what that run's record says about each page. Its output format, every key, flag and exit code: [text-output.md](text-output.md).
+`pdfintake text` gives the text layer a PDF already has, one page at a time, as JSON lines or plain text. It never reads a page with OCR, never changes or writes a PDF, and writes no record; with `--record RECORD-ID` it adds what that run's record says about each page. `pdfintake read` gives the text `run` would give a PDF or an image, OCR included, and writes no PDF and no record either. The output format of both, every key, flag and exit code: [text-output.md](text-output.md).
 
 ## Compatibility
 

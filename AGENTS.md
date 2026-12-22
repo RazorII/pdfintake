@@ -30,7 +30,7 @@ You're helping someone contribute to pdfintake: a command that turns scans, phon
 - Use a real password anywhere, or let one reach argv, the environment, a record, a log or an error message. Test passwords are invented strings in fixtures. pdfintake reads passwords only from a saved, private passwords file, and never touches a keychain or password manager.
 - Start a process from `src/` (`subprocess`, `os.system`, `os.popen`, `multiprocessing`), or import PyMuPDF.
 - Hand-edit `src/pdfintake/langpacks/index.json`, `tools/published-packs.json`, `src/pdfintake/ocr/calibration.json` or `src/pdfintake/pdf/glyphnames.json`. They're generated: `index.json` by `tools/build_index.py`, `published-packs.json` by `scripts/release.sh` (through `tools/build_index.py --record-release`), `calibration.json` by the maintainer's kit measurement, `glyphnames.json` by `tools/build_glyphnames.py` from its pinned sources. Don't change `tools/canary-env.txt` either: the maintainer owns it, and it pins the exact library versions every canary is drawn with.
-- Print, log or record a page's text from `pdfintake text` anywhere but its standard output or the `-o` file, or let `text` read a page with OCR. It gives the layer a PDF already has; a PDF without one gets it from `run`.
+- Print, log or record a page's text anywhere but the standard output of `pdfintake text` or `pdfintake read`, or their `-o` file. Or let `text` read a page with OCR: it gives the layer a PDF already has, `read` gives the text of anything `run` can read, and `run` writes that text into a PDF.
 - Push, tag, release or publish anything. The person and the maintainer do that.
 
 ## Run the tests

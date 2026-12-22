@@ -17,6 +17,7 @@ pdfintake run 'Receipt.pdf'
 - **The input is never modified.** pdfintake fingerprints it before it starts and checks it again before it writes.
 - **A run never stops to ask.** Every choice comes from a flag or a default, so a batch of hundreds of files runs in the background and finishes.
 - **The text comes back out, page by page** (`pdfintake text`), for a search index, a script or `grep`: exactly the layer pdfintake verified, with each page's languages and anything that makes its text doubtful.
+- **Or you get only the words** (`pdfintake read`): the text of a scan, a photo or any other PDF, without writing a PDF.
 
 English is built in, and French, German, Hungarian, Italian, Polish, Portuguese, Spanish, Thai and Vietnamese are language packs, downloaded the first time a document needs one. Anyone can add a language with the kit in this repo ([docs/add-a-language.md](docs/add-a-language.md)).
 
@@ -70,6 +71,7 @@ pdfintake packs list                                     # language packs, insta
 pdfintake record show r-20261105-1a2b3c4d                # a saved record again
 pdfintake export clean 'scan (searchable).pdf' -o 'share.pdf' --provenance ordinary
 pdfintake text 'scan (searchable).pdf'                   # its text layer, one JSON line per page
+pdfintake read 'receipt.png' --format txt                # the words of a scan or photo, without a PDF
 pdfintake --version
 ```
 
@@ -114,7 +116,7 @@ XFA forms are still refused, because their pages are drawn only when they're vie
 
 ### Getting the text back out
 
-`pdfintake text` gives the text layer a PDF already has, one page at a time, for a search index, a script or `grep`. It reads each page the way pdfintake checks every file it writes, so the text is what was verified. It never reads a page with OCR, never changes the PDF and stores nothing: a scan without a text layer gets one from `pdfintake run` first.
+`pdfintake text` gives the text layer a PDF already has, one page at a time, for a search index, a script or `grep`. It reads each page the way pdfintake checks every file it writes, so the text is what was verified. It never reads a page with OCR, never changes the PDF and stores nothing. For a scan without a text layer, use `pdfintake read` (below).
 
 ```
 pdfintake text 'scan (searchable).pdf'                                   # JSON lines on standard output
@@ -126,31 +128,50 @@ pdfintake text 'scan (searchable).pdf' --record r-20261105-1a2b3c4d     # adds t
 
 - **JSON lines** (the default): a header line, then one line per page, such as `{"page": 1, "text": "…", "chars": 812, "layer": "pdfintake", "flags": [], "lang": ["de"], "lang_basis": "detected", "pack": "de"}`. The header holds the PDF's SHA-256, its page count, the range, pdfintake's version and what read the text (`producer`).
 - **`layer`** says where a page's text comes from: `pdfintake` (a layer pdfintake wrote), `other` (the document's own text, or another tool's invisible layer) or `none`.
-- **`flags`** say a page's text may be missing or wrong: `no_text_layer` (pictures but no text; run `pdfintake run`), `garbled_text` (letters whose font has no map, so they read as something else), `image_text_not_read` (printed text over pictures pdfintake didn't read), and with `--record`, `font_map_partial` and that run's warnings about the page, such as `layer_dropped_chars` or `language_uncertain`.
+- **`flags`** say a page's text may be missing or wrong: `no_text_layer` (pictures but no text; use `pdfintake read`), `garbled_text` (letters whose font has no map, so they read as something else), `image_text_not_read` (printed text over pictures pdfintake didn't read), and with `--record`, `font_map_partial` and that run's warnings about the page, such as `number_with_letter` or `language_uncertain`.
 - **Plain text** (`--format txt`) ends every page with a form feed, as pdftotext does, so page N is the Nth piece.
 - **`--record ID`** names the `run` that wrote this PDF. Its output must be this exact file (exit 5 otherwise); its languages, packs and page warnings are then added.
 - **`-o FILE`** writes a file instead of standard output, never over an existing one without `--overwrite`; with `--json` you get a summary of counts, never the text. With the text on standard output, `--json` turns an error into one JSON object.
-- An image is refused (exit 2): `pdfintake run` makes a PDF of it, and `text` reads that. A PDF that needs a password is refused (exit 4, `encrypted`): the searchable copy `run` makes has none.
+- An image is refused (exit 2): `pdfintake read` gives its text. A PDF that needs a password is refused too (exit 4, `encrypted`): `pdfintake read` opens it with a saved password, and the searchable copy `run` makes has none.
 
 Every key, flag and exit code is in [docs/text-output.md](docs/text-output.md).
+
+### Text without a PDF
+
+`pdfintake read` gives the words of a PDF or an image without writing a PDF. They're the words `pdfintake run --no-thorough` would put in its PDF, in the same format `text` uses:
+
+```
+$ pdfintake read 'receipt.png' --format txt
+Receipt 4711
+Two lamps and one table, delivered on the third of May
+Total amount 1290 units, paid in cash
+Example Furniture Company, Sample Street 12
+```
+
+- **Many files in one call.** `pdfintake read 'a.pdf' 'b.jpg'` prints JSON lines, each file's as soon as it's read. A file that can't be read gets one error line and the rest carry on. The last line counts them; without it, the output isn't complete.
+- **Text that's already there is used.** A page with real text is never read with OCR. If a new read of an old scan comes out worse than the text it already had, you get the old text.
+- **Nothing is kept.** `read` writes no PDF and no record, and deletes its working files when it ends.
+- **Thorough mode** is used only with `--thorough`, even if you turned it on for `run`.
+
+If you want the searchable PDF as well, use `run` and then `text`, so the pages are read with OCR only once. The few cases where the words differ from `run`'s, and every option: [docs/text-output.md](docs/text-output.md).
 
 ### Exit codes
 
 | Exit code | Meaning |
 |---|---|
 | 0 | Done (read the warnings and offers anyway), including a file skipped because no saved password opened it |
-| 1 | A file failed, including a failed check or an input pdfintake can't place without losing data |
-| 2 | Bad arguments, an output that exists or would hit an input, mixed PDFs and images, an input that is missing or isn't a regular file (`input_not_file`: a folder, a pipe or a device), `--overwrite` where a searchable copy is already in the way (`copy_never_overwrites`), an output open in another program on Windows (`output_in_use`), a saved passwords file pdfintake won't use (`passwords_file_unsafe`); for `apply`, an unknown record or a flag that doesn't fit the offer; for `text`, an image or anything else that isn't a PDF (`unsupported_input`), a page range the PDF doesn't have (`bad_pages`) or an unknown record |
+| 1 | A file failed, including a failed check or an input pdfintake can't place without losing data; for `text` and `read`, also when the program reading the output stops early, as `head` does |
+| 2 | Bad arguments, an output that exists or would hit an input, mixed PDFs and images, an input that is missing or isn't a regular file (`input_not_file`: a folder, a pipe or a device), `--overwrite` where a searchable copy is already in the way (`copy_never_overwrites`), an output open in another program on Windows (`output_in_use`), a saved passwords file pdfintake won't use (`passwords_file_unsafe`); for `apply`, an unknown record or a flag that doesn't fit the offer; for `text`, an image or anything else that isn't a PDF (`unsupported_input`), a page range the PDF doesn't have (`bad_pages`) or an unknown record; for `read`, also a language code no pack answers to (`unknown_language`) |
 | 3 | Setup: the English data missing or broken, an unsupported platform, a broken model; for `pdfintake thorough enable`, a machine that can't run it, its libraries missing, no room, or a failed download or test read; for `apply --choice thorough`, thorough mode not set up yet (`thorough_not_ready`) |
-| 4 | Refused, nothing written: for `run`, an XFA form, metadata that can't be read, a damaged file, or one the two detectors disagree about; for `apply --choice smaller`, the same checks on the original again, or a file kept as a searchable copy, which never gets a smaller version (`no_smaller_for_a_copy`); for `text`, a PDF that needs a password (`encrypted`) or can't be read (`damaged`) |
+| 4 | Refused, nothing written: for `run`, an XFA form, metadata that can't be read, a damaged file, or one the two detectors disagree about; for `apply --choice smaller`, the same checks on the original again, or a file kept as a searchable copy, which never gets a smaller version (`no_smaller_for_a_copy`); for `text`, a PDF that needs a password (`encrypted`) or can't be read (`damaged`); for `read`, the same when no saved password opens it, where `run` skips the file with exit 0 |
 | 5 | Stale: the input changed during the run, or since the record; for `text --record`, a PDF that isn't that record's output (`record_mismatch`) |
 | 6 | Kit only: a must-survive or metric floor failed |
 | 7 | Kit only: the re-bench differs from the pack's claim beyond tolerance |
 | 8 | Kit only: the privacy guard tripped in `kit private` |
 
-With several files, each output gets its own record, and the process exits with the most important code among them (2, then 3, 1, 4, 5, 0).
+With several files, each output gets its own record, and the process exits with the most important code among them (2, then 3, 1, 4, 5, 0). `read` and `text` with several files write no record; each file's own exit code is in its error line.
 
-Stopped by SIGTERM or SIGHUP (a closed terminal, a service manager stopping it), `run` and `apply` remove their work files and any half-written output, then exit with 128 plus the signal number (143 for SIGTERM, 129 for SIGHUP). Run the same files again.
+Stopped by SIGTERM or SIGHUP (a closed terminal, a service manager stopping it), `run`, `apply` and `read` remove their work files and any half-written output, then exit with 128 plus the signal number (143 for SIGTERM, 129 for SIGHUP). Run the same files again.
 
 ## How it reads text
 
@@ -226,7 +247,7 @@ claude plugin marketplace add RazorII/claude-plugins
 claude plugin install pdfintake@razorii
 ```
 
-Install pdfintake first, as in [Install](#install): the plugin doesn't install it, and if it's missing, Claude points you back there. What it runs and downloads, and the five commands to allow in Claude Code so a batch never stops on a permission prompt, are listed in [claude-plugin/README.md](claude-plugin/README.md).
+Install pdfintake first, as in [Install](#install): the plugin doesn't install it, and if it's missing, Claude points you back there. What it runs and downloads, and the six commands to allow in Claude Code so a batch never stops on a permission prompt, are listed in [claude-plugin/README.md](claude-plugin/README.md).
 
 Claude Code doesn't update plugins from this marketplace on its own until you let it: in `/plugin`, open **Marketplaces**, pick **razorii** and choose **Enable auto-update**. Without that, update by hand with `claude plugin update pdfintake@razorii`.
 

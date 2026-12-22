@@ -22,11 +22,12 @@ pdfintake and its Claude plugin collect no data.
     - the two orientation checks' results: the turns they weighed, their scores and the name of the writing system they saw, never any text;
     - for a PDF built from images, the date it was first built, and nothing else.
   - a staged smaller copy in `staging/`.
-  - **for `pdfintake text`, nothing.** The text goes only to standard output or the file you name. With `-o FILE` it is built in `staging/` and removed as soon as it is copied to FILE, and the check for fonts without a map works on copies in `work/` that are removed when the command ends. It writes no record.
+  - **for `pdfintake text`, nothing.** The text goes only to standard output or the file you name. With `-o FILE` it is built in `staging/`, or in `work/` when there are several files, and removed as soon as it is copied to FILE. The check for fonts without a map works on copies in `work/` that are removed when the command ends. It writes no record.
+  - **for `pdfintake read`, nothing from your files.** It writes no PDF, no record and no cache entry, and deletes its working files in `work/` when it ends. The text goes to standard output, or with `-o FILE` into that file, and nowhere else.
   - thorough mode's model in `thorough/`, if you turned the mode on.
   - downloaded language packs in `packs/`, with `tessdata/` (the pack files Tesseract reads) and `canary/` (each pack's self-check results, from the pack's own test image, never from your documents).
 
-  The cache in `work/` and the staged copies in `staging/` are deleted 14 days after they were last written, the next time `pdfintake run` starts. If a run is killed before it can clean up, the next run removes the working files it left (on Windows, the 14-day clean-up does).
+  The cache in `work/` and the staged copies in `staging/` are deleted 14 days after they were last written, the next time `pdfintake run` or `pdfintake read` starts, or `pdfintake text` with several files. If one of them is killed before it can clean up, the next one removes the working files it left. A folder killed right as it was being made or removed stays until it's ten minutes old, and on Windows the 14-day clean-up removes them all.
 
   **A password-protected or edit-locked file is never cached.** Its pictures, reads and votes would come from its unlocked pages, so all of its working files, the unlocked copy included, are deleted as soon as its run ends.
 

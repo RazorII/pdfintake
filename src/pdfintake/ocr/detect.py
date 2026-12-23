@@ -51,7 +51,7 @@ if TYPE_CHECKING:
 
 WORD_MIN_CONF = 0.4                 # a word counts for the language windows at this confidence or more
 OSD_TARGET_DPI = 300.0              # OSD is unreliable on coarser renders (measured)
-PROBE_TIMEOUT_S = 120.0             # one probe read of one page
+PROBE_TIMEOUT_S = 300.0             # one probe read of one page: as long as any other reader gets
 # A probe line counts only when its script's characters are at least this share of the line's
 # letters (its own script's characters plus the letters of every other script; digits, punctuation
 # and unattached marks count for neither). A probe's recogniser reads accented Latin letters as
@@ -200,6 +200,8 @@ class ProbeResult:
     # Beyond DESIGN §2.2 (additive): the installed manifest's ``probe.min_chars``, which the index's
     # detect copy reduces to ``"probe": true``. ``langplan`` compares ``chars`` with it when set.
     min_chars: int | None = None
+    # The read's status when it gave nothing to count ("timeout", "failed"): the page may hold the script all the same.
+    failed: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -475,9 +477,9 @@ def run_probe(page: PageImage, session: "EngineSession", *, pack: str, script: s
     try:
         read = session.read(page, timeout_s=PROBE_TIMEOUT_S)
     except EngineFailure:
-        return ProbeResult(pack, 0, 0, min_chars)
+        return ProbeResult(pack, 0, 0, min_chars, "failed")
     if read.status != "ok":
-        return ProbeResult(pack, 0, 0, min_chars)
+        return ProbeResult(pack, 0, 0, min_chars, read.status if read.status in ("failed", "timeout") else None)
     chars = lines = 0
     for ln in read.lines:
         n, other = _line_script_counts(ln.text or "", script)

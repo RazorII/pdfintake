@@ -388,6 +388,35 @@ def test_a_fired_probe_skips_the_mixed_script_check(tmp_path: Path, fakes: dict[
     assert sig.signals[0].probes["th"].chars >= 20 and calls == []
 
 
+@pytest.mark.parametrize("outcome,code", [
+    ("timeout", "reader_timeout"),
+    ("failed", "reader_failed"),
+    (EngineFailure("fake_read", "made up"), "reader_failed"),
+    ([], None),                                           # it read the page and found no text: nothing to say
+    (["Only Latin letters here"], None),
+])
+def test_a_probe_that_gave_out_is_said_on_its_page(outcome: Any, code: str | None, tmp_path: Path,
+                                                   fakes: dict[str, FakeOcr]):
+    """Without the probe a Thai page passes for a Latin one and is read as English, so the page says it."""
+    real = fakes["fk_probe"].script
+    fakes["fk_probe"].script = lambda lang, i: outcome if i == 1 else real(lang, i)
+    root = tmp_path / "packs"
+    en, th = base_pack(root), thai_pack(root)
+    sig = pipeline.gather(image_pdf(tmp_path / "w.pdf", 3), [page_class(i) for i in range(3)], en,
+                          {"en": en, "th": th}, KEY, tmp_path / "work", workers=1, osd={0: None, 1: None, 2: None})
+    assert sig.warnings == ({1: [code]} if code else {})
+
+
+def test_a_probe_that_cannot_open_is_said_on_every_page_it_should_have_read(tmp_path: Path, fakes: dict[str, FakeOcr]):
+    fakes["fk_probe"].open_error = "no memory"
+    root = tmp_path / "packs"
+    en, th = base_pack(root), thai_pack(root)
+    sig = pipeline.gather(image_pdf(tmp_path / "w.pdf", 2), [page_class(i) for i in range(2)], en,
+                          {"en": en, "th": th}, KEY, tmp_path / "work", workers=1,
+                          osd={0: THAI_OSD, 1: None})
+    assert sig.warnings == {1: ["reader_failed"]}         # page 0 is Thai by OSD: no probe was needed
+
+
 # --------------------------------------------------------------------------- the mixed-script trigger
 
 LOW = [build.line(t, build.quad(10, 10 + 40 * k, 200, 40 + 40 * k), conf=0.2) for k, t in enumerate(["?? ??", "?? ?"])]

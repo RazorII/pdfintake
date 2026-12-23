@@ -551,6 +551,57 @@ def test_wrapped_rows_never_overprint(tl, fonts):
         assert 0 <= tight[0] and tight[2] <= 300 and 0 <= tight[1] and tight[3] <= 400
 
 
+ON_ONE_SPOT = [("52817", 700), ("528", 420), ("528-4163", 1050)]     # three lines the readers gave for one place
+
+
+@pytest.mark.parametrize("rot", (0, 90, 180, 270))
+@pytest.mark.parametrize("left", (100, 1000), ids=["room", "at the right edge"])
+def test_lines_on_one_spot_keep_all_their_characters(tl, fonts, rot, left):
+    """pdfium extracts a glyph drawn twice at one spot once, so equal starts have to lie apart."""
+    pdf = blank_pdf(1, (600, 600))
+    pdf.pages[0].obj["/Rotate"] = rot
+    lines = tuple(LayerLine(t, q(left, 100, left + w * (0.1 if left == 1000 else 1), 220)) for t, w in ON_ONE_SPOT)
+    rep = tl.write_layer(pdf, [LayerPage(0, 1200, 1200, lines + lines[:1])], fonts, marker=MARKER)
+    data = save(pdf)
+    want = "".join(t for t, _w in ON_ONE_SPOT)          # the repeated line is written once
+    assert squash(rep.expected_text[0]) == want
+    assert sorted(squash(page_text(data, 0))) == sorted(want)
+    for tight, _loose in _ink_boxes(data, 0):
+        assert 0 <= tight[0] and tight[2] <= 600 and 0 <= tight[1] and tight[3] <= 600
+
+
+def test_only_a_line_that_would_lose_characters_moves(tl, fonts):
+    """Every line pdfium gives back whole stays where it was, to the last digit."""
+    page = (0, 0, 600, 600)
+
+    def fit(text, y=100, right=400):
+        return tl.fit_line(LayerLine(text, q(100, y, right, y + 60)), (0.5, 0.5), page, fonts)
+
+    short, total, elsewhere = fit("528"), fit("Total 4521"), [fit(f"W{n}", 300 + 70 * n) for n in range(5)]
+    assert tl._apart(short, [], fonts, 600) == short
+    assert tl._apart(fit("528", 200), [short], fonts, 600) == fit("528", 200)             # another row
+    assert tl._apart(total, [short], fonts, 600) == total                                 # no letter in common
+    assert tl._apart(fit("528-4163"), [fit("52817 and more")], fonts, 600) == fit("528-4163")   # too far back
+    assert tl._apart(short, [short, *elsewhere], fonts, 600) == short                     # so is this repeat
+    assert tl._apart(short, [short, *elsewhere[:4]], fonts, 600) == []
+    line = fit("528-4163", right=500)
+    moved = tl._apart(line, [short], fonts, 600)
+    assert moved != line and [(r.text, r.y, r.size) for r in moved] == [(r.text, r.y, r.size) for r in line]
+    assert abs(moved[0].x - line[0].x) <= 2 * tl.SPOT * max(line[0].size, short[0].size) + 0.02
+
+
+def test_every_line_that_stays_comes_back_whole(tl, fonts):
+    """The same cases as pdfium reads them: what the rule leaves alone loses nothing."""
+    for texts in (["52817 and more", "528-4163"], ["528", *(f"W{n}" for n in range(5)), "528"],
+                  ["5281763", "5281"], ["528176", "5281"]):
+        pdf = blank_pdf(1, (600, 600))
+        lines = [LayerLine(t, q(100, 100 + (70 * n if t[0] == "W" else 0), 400, 160 + (70 * n if t[0] == "W" else 0)))
+                 for n, t in enumerate(texts)]
+        rep = tl.write_layer(pdf, [LayerPage(0, 1200, 1200, tuple(lines))], fonts, marker=MARKER)
+        assert sorted(squash(page_text(save(pdf), 0))) == sorted(squash("".join(texts)))
+        assert squash(rep.expected_text[0]) == squash("".join(texts))
+
+
 def test_rotated_and_offset_pages_put_the_text_where_the_render_shows_it(tl, fonts):
     """The layer, made visible, inks inside the boxes given in render pixels, for every /Rotate."""
     import numpy as np

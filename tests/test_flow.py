@@ -2086,11 +2086,14 @@ class FakeVoter:
     def __init__(self) -> None:
         self.reads = 0
         self.fail = False
+        self.late: str | None = None             # the turn that runs out of time ("000")
 
     def read(self, page: PageImage, *, timeout_s: float) -> EngineRead:
         self.reads += 1
         if self.fail:
             raise EngineFailure("engine_failed", "made-up failure under load")
+        if self.late and page.path.stem.endswith("-" + self.late):
+            return EngineRead("voter", "fakevote", "fakevote:en", "reader", "timeout", [], timeout_s, None, {})
         lines = build.lines_for(["Bread rises as the dough warms"], char_w=14.0, with_words=True)
         return EngineRead("voter", "fakevote", "fakevote:en", "reader", "ok", lines, 0.001, None, {})
 
@@ -2176,6 +2179,21 @@ def test_an_orientation_that_met_a_failure_is_never_kept(env: Env, tmp_path: Pat
     third = flow.run([src], flow.RunOptions(overwrite=True))[0]
     assert third.exit == 0 and _orient_step(third)["cached"] is True
     assert (orienting.voter.reads, orienting.osd.calls) == (8, 2)
+
+
+@pytest.mark.parametrize("osd_knows", [True, False])
+def test_an_orientation_read_that_ran_out_of_time_is_said_unless_osd_knows(env: Env, tmp_path: Path,
+                                                                           orienting: Orienting, osd_knows: bool,
+                                                                           untouched):
+    orienting.voter.late, orienting.osd.fail = "000", not osd_knows
+    src = image_pdf(tmp_path / "Scan.pdf")
+    untouched(src)
+    rec = flow.run([src])[0]
+    page = record.to_json(rec)["pages"][0]
+    assert rec.exit == 0 and page["orientation"]["turn_cw"] == 0 and _orient_step(rec)["baked"] == []
+    assert page["orientation"]["by"] == ("osd" if osd_knows else "none")
+    assert [(w.code, w.page) for w in rec.warnings if w.code.startswith("reader_")] == (
+        [] if osd_knows else [("reader_timeout", 1)])
 
 
 def test_a_tampered_model_stops_the_file_on_an_orientation_hit(env: Env, tmp_path: Path, orienting: Orienting,

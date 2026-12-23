@@ -13,6 +13,7 @@ import io
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -258,7 +259,47 @@ def test_vote_scales_large_pages_down() -> None:
 @pytest.mark.parametrize("fail", ["raise", "failed"])
 def test_vote_engine_failure_counts_as_no_text(fail: str) -> None:
     v = orient.vote(marker_page(), 0, MarkerVoter(fail=fail))
+    assert (v.turn_cw, v.margin, v.boxes, v.failed) == (0, 0.0, 0, "failed")
+
+
+class OneTurnLost(MarkerVoter):
+    """Reads upside down text as well as upright, like RapidOCR on some pages, and loses one of the four reads."""
+
+    def __init__(self, lost: int, how: str) -> None:
+        super().__init__()
+        self.lost, self.how = lost, how
+
+    def read(self, page: PageImage, *, timeout_s: float) -> EngineRead:
+        got = super().read(page, timeout_s=timeout_s)
+        if page.path.stem.endswith(f"-{self.lost:03d}"):
+            if self.how == "raise":
+                raise EngineFailure("engine_crashed", "the fake voter failed")
+            return EngineRead("orient", "fake", "fake:orient", "checker", self.how, [], 0.0)  # type: ignore[arg-type]
+        lines = [replace(ln, text="sample words read the wrong way up", conf=0.6) if ln.text == "xz" else ln
+                 for ln in got.lines]
+        return replace(got, lines=lines)
+
+
+@pytest.mark.parametrize("pooled", [False, True])
+@pytest.mark.parametrize("how", ["raise", "failed", "timeout"])
+@pytest.mark.parametrize("lost", TURNS)
+def test_a_vote_with_an_unread_turn_never_turns_a_page(lost: int, how: str, pooled: bool) -> None:
+    voter = OneTurnLost(lost, how)
+    if pooled:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            v = orient.vote(marker_page(), 0, voter, pool=pool)
+    else:
+        v = orient.vote(marker_page(), 0, voter)
     assert (v.turn_cw, v.margin, v.boxes) == (0, 0.0, 0)
+    assert v.failed == ("timeout" if how == "timeout" else "failed")
+    d = decide(v, None, 0)
+    assert (d.turn_cw, d.by, d.confident) == (0, "none", False)
+    assert decide(v, osd_for(90), 0).by == "osd"             # OSD is still asked
+
+
+def test_a_turn_without_text_still_leaves_a_vote() -> None:
+    v = orient.vote(marker_page(), 0, OneTurnLost(90, "empty"))
+    assert v.failed is None and v.boxes == 3 and v.turn_cw == 0
 
 
 def test_vote_blank_page_has_no_boxes() -> None:

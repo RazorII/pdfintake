@@ -8,7 +8,7 @@ would. The words are then read back from that build with ``layertext.read``, nev
 readers' lines, because the layer writer drops characters its fonts can't carry. Shrinking, the
 record, the commit and the offers are ``run``'s alone.
 
-**Four exceptions.** In all of them only the words come from the file; the codes come from this call.
+**Three exceptions.** In all of them only the words come from the file; the codes come from this call.
 
 1. ``run`` would write nothing, or a file with the input's own words: the words ``text`` gives
    (``_adds_no_text``).
@@ -21,7 +21,6 @@ record, the commit and the offers are ``run``'s alone.
    new text): the words ``text`` gives, with the reason's code in the header's ``warnings``. When a
    check failed and the file has no words of its own, or is an image, it is an error
    (``verify_failed``), never empty pages.
-4. An image on which the no-text stop found nothing: empty pages, ``no_text_found``.
 
 "The file" is the input's copy in the work folder; for a locked file a saved password opened, the
 opened copy. A locked file none opened is refused (``encrypted``), as ``text`` refuses it.
@@ -58,10 +57,9 @@ from .intake.sniff import MAX_IMAGE_PIXELS
 from .pdf import layertext
 from .pdf.layertext import PageText, TextExport
 
-__all__ = ["Call", "ERROR_MESSAGES", "Exported", "NO_TEXT_STOP_DEFAULT", "OTHER_ERROR", "ReadOptions", "error_line",
+__all__ = ["Call", "ERROR_MESSAGES", "Exported", "OTHER_ERROR", "ReadOptions", "error_line",
            "export_all", "layers", "read_document", "reading", "reads"]
 
-NO_TEXT_STOP_DEFAULT = False         # set from the measurement before release
 # The page's language has no pack in this call, so another pack read it.
 _NO_PACK = frozenset({"no_pack_for_language", "pack_not_installed", "pack_broken"})
 # What this call says about a page's new text; wrong beside the words the file already had.
@@ -79,7 +77,6 @@ class ReadOptions:
     keep_existing_layer: bool = False
     fetch: Literal["auto", "never"] = "auto"
     thorough: bool = False
-    no_text_stop: bool = NO_TEXT_STOP_DEFAULT
     workers: int | None = None
     passwords_file: Path | None = None
 
@@ -94,7 +91,7 @@ class ReadOptions:
         """The producer's ``options``: always these keys, so a caller can compare two of them."""
         return {"font_maps_repaired": font_maps_repaired, "lang": _codes(self.lang),
                 "force_lang": _codes(self.force_lang), "keep_existing_layer": bool(self.keep_existing_layer),
-                "no_text_stop": bool(self.no_text_stop), "thorough": bool(self.thorough)}
+                "thorough": bool(self.thorough)}
 
 
 def _codes(given: Sequence[str]) -> list[str]:
@@ -148,8 +145,7 @@ def read_document(path: Path, options: ReadOptions, batch: flow._Batch, *, input
     if problem is not None:
         raise problem
     opts = options.run_options()
-    d = flow._Doc([path], kind, opts, batch, flow._new_record([path], opts, batch), reading=True,
-                  no_text_stop=options.no_text_stop)
+    d = flow._Doc([path], kind, opts, batch, flow._new_record([path], opts, batch), reading=True)
     try:
         return _read(d, options, input_no)
     except Exception as exc:                           # noqa: BLE001 - one input's failure, by its code
@@ -207,26 +203,21 @@ def _read(d: flow._Doc, options: ReadOptions, input_no: int) -> TextExport:
 
     mapped = False
     font_maps = "checked"
-    if d.no_text:
-        assert d.assembled is not None
-        lines = [PageText(i + 1, "", "none", layertext.ordered({"no_text_found", *_flags(call, i)}))
-                 for i in range(len(d.assembled))]
-    else:
-        new = None
-        if b is not None and not _adds_no_text(d, b):
-            failed = _failed_text_checks(d, b)
-            if not failed:
-                new = layertext.read(b.built, work=d.work, made_by=d.rec)
-                mapped, font_maps = b.mapped, new.font_maps
-                lines = _new_words(d, b, new, call)
-            else:
-                reason = "verify_failed"
-        if new is None:
-            own = _own_words(d)
-            font_maps = own.font_maps
-            if reason == "verify_failed" and not any(p.text for p in own.lines):   # an image never has any
-                raise _check_failed(failed)
-            lines = [_own_page(p, call, looked=set() if reason else _looked(d), lost=_lost(b)) for p in own.lines]
+    new = None
+    if b is not None and not _adds_no_text(d, b):
+        failed = _failed_text_checks(d, b)
+        if not failed:
+            new = layertext.read(b.built, work=d.work, made_by=d.rec)
+            mapped, font_maps = b.mapped, new.font_maps
+            lines = _new_words(d, b, new, call)
+        else:
+            reason = "verify_failed"
+    if new is None:
+        own = _own_words(d)
+        font_maps = own.font_maps
+        if reason == "verify_failed" and not any(p.text for p in own.lines):   # an image never has any
+            raise _check_failed(failed)
+        lines = [_own_page(p, call, looked=set() if reason else _looked(d), lost=_lost(b)) for p in own.lines]
     assert d.seal is not None
     d.seal.check()
 

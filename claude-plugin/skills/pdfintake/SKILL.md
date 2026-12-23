@@ -276,7 +276,6 @@ pdfintake text 'OUTPUT.pdf' --record RECORD-ID
 - **A PDF that already has a text layer** gives its words with `text`, which never reads a page with OCR and refuses images.
 - **`read` came with pdfintake 0.5.9.** If `pdfintake --version` shows an older one, use `run`, then `text`.
 - `--lang`, `--force-lang`, `--fetch never` and `--paths-from` mean the same as in section 2. Pass `--thorough` only when the user asks for it: the saved choice doesn't count here.
-- Leave `--no-text-stop` out. `--no-text-stop on` doesn't read an image where a first check finds no text, and that check can miss very pale or very small print, or a single word. Pass it only when the user asks to skip photos without text, and say what it can miss.
 
 Many files go in one call, PDFs and images mixed. Write the lines to a temporary file, read what you need from it, and delete it unless the user wants to keep it:
 

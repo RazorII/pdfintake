@@ -18,7 +18,7 @@ Commands (DESIGN §4.1 as changed by §10-§12)::
                    [--record RECORD-ID] [--overwrite] [--json]
     pdfintake read INPUT... [--paths-from FILE] [-o FILE|-] [--format jsonl|txt]
                    [--lang CODE[,CODE]|none | --force-lang CODE[,CODE]|none] [--keep-existing-layer]
-                   [--fetch auto|never] [--thorough] [--no-text-stop on|off] [--passwords-file FILE]
+                   [--fetch auto|never] [--thorough] [--passwords-file FILE]
                    [--workers N] [--overwrite] [--json]
     pdfintake passwords add --from-file FILE [--passwords-file FILE] [--json]
     pdfintake kit ...                       (needs pdfintake[kit])
@@ -292,10 +292,6 @@ def build_parser() -> argparse.ArgumentParser:
                    help="auto: download the language packs a file needs (default); never: stay offline")
     p.add_argument("--thorough", action="store_true",
                    help="also read every OCR page with dots.mocr (Apple silicon; see 'pdfintake thorough')")
-    p.add_argument("--no-text-stop", choices=("on", "off"), default=None,
-                   help="for photos without text: on looks for any text in each image first and doesn't read an "
-                        "image where it finds none, so very pale, very small or single-word print can be lost; "
-                        "off reads every image (default)")
     p.add_argument("--passwords-file", metavar="FILE",
                    help="the saved passwords to try on a password-protected file (default: the config folder's "
                         "'passwords' file, when it exists)")
@@ -1013,14 +1009,12 @@ def _cmd_read(args: argparse.Namespace) -> int:
     def start(paths: list[Path], to_file: bool) -> Any:
         from . import ocrtext
 
-        stop = ocrtext.NO_TEXT_STOP_DEFAULT if args.no_text_stop is None else args.no_text_stop == "on"
         options = ocrtext.ReadOptions(
             lang=_lang_codes(args.lang, "--lang"),
             force_lang=_lang_codes(args.force_lang, "--force-lang"),
             keep_existing_layer=bool(args.keep_existing_layer),
             fetch=args.fetch,
             thorough=bool(args.thorough),
-            no_text_stop=stop,
             workers=args.workers,
             passwords_file=Path(args.passwords_file) if args.passwords_file is not None else None,
         )

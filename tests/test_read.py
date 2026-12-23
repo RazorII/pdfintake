@@ -570,33 +570,6 @@ def test_the_off_page_check_looks_at_the_pages_run_checks(env: Env, tmp_path: Pa
     assert seen == [{1, 2}, {1, 2}]                    # read's, then run's
 
 
-# --- the no-text stop
-
-def test_the_no_text_stop_gives_empty_pages_and_reads_nothing(env: Env, tmp_path: Path, untouched,
-                                                              monkeypatch: pytest.MonkeyPatch):
-    src = tmp_path / "Photo.png"
-    page_image().save(src)
-    untouched(src)
-    monkeypatch.setattr(flow, "_no_text", lambda d: True)
-    monkeypatch.setattr(flow, "_open_voter", lambda base: pytest.fail("orientation ran after the stop"))
-    got = read_one(src, no_text_stop=True)
-    assert [(p.text, p.layer, p.flags) for p in got.lines] == [("", "none", ["no_text_found"])]
-    assert (got.route, got.packs, codes_of(got)) == ("ocr", [], [])
-    assert got.engines is not None and list(got.engines) == ["rapidocr"]
-    assert env.reader.reads == []
-
-
-def test_the_stop_is_asked_only_for_images_and_only_when_on(env: Env, tmp_path: Path, untouched,
-                                                            monkeypatch: pytest.MonkeyPatch):
-    photo, scan = tmp_path / "Photo.png", image_pdf(tmp_path / "Scan.pdf")
-    page_image().save(photo)
-    untouched(photo, scan)
-    monkeypatch.setattr(flow, "_no_text", lambda d: True)
-    assert "4521" in read_one(photo, no_text_stop=False).lines[0].text
-    assert "4521" in read_one(scan, no_text_stop=True).lines[0].text
-    assert ocrtext.NO_TEXT_STOP_DEFAULT is False and ReadOptions().no_text_stop is False
-
-
 # --------------------------------------------------------------------------- codes, header and producer
 
 def test_a_page_read_and_found_empty_says_so(env: Env, tmp_path: Path, untouched):
@@ -660,7 +633,7 @@ def test_the_header_and_producer_say_what_was_used(env: Env, tmp_path: Path, unt
     assert set(made["engines"]) == {"pdfium", "pypdfium2", "fakeocr", "fakechk"}
     assert made["packs"] == [{"id": "en", "version": "1.0.0"}, {"id": "hu", "version": "1.0.0"}]
     assert made["options"] == {"font_maps_repaired": False, "lang": ["hu", "en"], "force_lang": [],
-                               "keep_existing_layer": False, "no_text_stop": False, "thorough": False}
+                               "keep_existing_layer": False, "thorough": False}
 
 
 def test_every_line_fits_the_schema(env: Env, tmp_path: Path, untouched):

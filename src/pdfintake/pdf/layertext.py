@@ -111,7 +111,7 @@ class TextExport:
     font_maps: str = "checked"          # record, checked or failed: what said which pages' fonts lack maps
     input: int | None = None            # the input's number in the call, from 1; None for ``text`` with one input
     # ``pdfintake read`` only (ocrtext.py); None leaves the key, or the value ``text`` has, as it is.
-    route: str = "layer"                # ``ocr`` when a reader or the no-text detector looked at a page
+    route: str = "layer"                # ``ocr`` when a reader looked at a page
     engines: dict[str, str] | None = None
     packs: list[dict[str, str]] | None = None
     options: dict[str, Any] | None = None

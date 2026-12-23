@@ -58,7 +58,7 @@ OSD_OVERRULE_CONF = 10.0            # an OSD call this sure beats a confident vo
 VOTE_LONG_SIDE = 1100               # the vote image is scaled down to this long side (px)
 VOTE_SCORE_FLOOR = 1.0              # the runner-up score is floored here, so a page with almost no
                                     # text can't reach the margin (best must score >= 10 chars x conf)
-VOTE_TIMEOUT_S = 60.0               # per voter read
+VOTE_TIMEOUT_S = 300.0              # per voter read: as long as any other reader gets
 VOTE_DEFAULT_DPI = 110.0            # assumed when the image carries no dpi
 FORM_NAME = "/PdfIntakeOrient0"     # fixed, so a bake gives the same bytes every time
 
@@ -92,6 +92,8 @@ class OrientVote:
     boxes: int
     # Per-turn scores (non-space characters x confidence on horizontal lines), for the record and the kit.
     scores: Mapping[int, float] = field(default_factory=dict, compare=False)
+    # "timeout" or "failed" when a turn went unread: the others can't be compared with it, so there is no vote.
+    failed: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -122,9 +124,13 @@ def vote(image: "PIL.Image.Image", page: int, voter: "EngineSession", *, dpi: fl
 
     ``image`` is the page as displayed (rendered honouring ``/Rotate``). Each turned copy is written
     as a PNG (to ``workdir``, else a temporary folder that is removed afterwards) and read with
-    ``voter``; an engine failure or a non-ok read scores 0 for that turn. ``margin`` is the best score
+    ``voter``; a read without text scores 0 for that turn. ``margin`` is the best score
     over the runner-up (floored at ``VOTE_SCORE_FLOOR``); ``boxes`` counts the horizontal text boxes
     of the winning turn, 0 when nothing was read.
+
+    A read that failed or ran out of time is no score at all: were it the upright copy's, the upside
+    down one would win by a wide margin. Then there is no vote (``boxes`` 0, ``failed`` says why), and
+    ``decide`` is left with OSD.
 
     With a ``pool``, the four copies are read at once, one read per worker, so ``voter`` must take
     concurrent reads (``flow`` passes one RapidOCR session per worker thread). Each turn is still
@@ -145,10 +151,12 @@ def vote(image: "PIL.Image.Image", page: int, voter: "EngineSession", *, dpi: fl
     boxes: dict[int, int] = {}
     if workdir is not None:
         Path(workdir).mkdir(parents=True, exist_ok=True)
-        _vote_all(img, page, voter, Path(workdir), src_dpi, timeout_s, scores, boxes, pool)
+        failed = _vote_all(img, page, voter, Path(workdir), src_dpi, timeout_s, scores, boxes, pool)
     else:
         with tempfile.TemporaryDirectory(prefix="pdfintake-orient-") as tmp:
-            _vote_all(img, page, voter, Path(tmp), src_dpi, timeout_s, scores, boxes, pool)
+            failed = _vote_all(img, page, voter, Path(tmp), src_dpi, timeout_s, scores, boxes, pool)
+    if failed:
+        return OrientVote(page, 0, 0.0, 0, scores, failed)
     best = max(TURNS, key=lambda r: (scores[r], -r))          # ties go to the smaller turn, 0 first
     ranked = sorted(scores.values(), reverse=True)
     if ranked[0] <= 0.0:
@@ -159,7 +167,8 @@ def vote(image: "PIL.Image.Image", page: int, voter: "EngineSession", *, dpi: fl
 
 def _vote_all(img: "PIL.Image.Image", page: int, voter: "EngineSession", folder: Path, dpi: float,
               timeout_s: float, scores: dict[int, float], boxes: dict[int, int],
-              pool: "Executor | None" = None) -> None:
+              pool: "Executor | None" = None) -> str | None:
+    """Fill ``scores`` and ``boxes`` per turn; "timeout" or "failed" when a turn went unread, else None."""
     copies: list[tuple[int, PageImage]] = []
     try:
         for r in TURNS:
@@ -179,6 +188,8 @@ def _vote_all(img: "PIL.Image.Image", page: int, voter: "EngineSession", folder:
         reads = list(pool.map(read, copies)) if pool is not None else [read(c) for c in copies]
         for r, got in reads:
             scores[r], boxes[r] = _score(got)
+        bad = {"failed" if got is None else got.status for _r, got in reads} & {"failed", "timeout"}
+        return "timeout" if "timeout" in bad else "failed" if bad else None
     finally:
         for _, pi in copies:
             try:

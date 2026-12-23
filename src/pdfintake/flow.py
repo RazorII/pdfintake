@@ -1951,6 +1951,8 @@ def _orient(d: _Doc, src: Path, pages: Sequence[int], base: InstalledPack) -> tu
     for i, dec in decisions.items():
         for code in orient.decision_warnings(dec):
             _warn(d, code, i + 1)
+        if votes[i].failed and not dec.confident:      # nobody knows which way is up, and the page stays as it lies
+            _warn(d, "reader_timeout" if votes[i].failed == "timeout" else "reader_failed", i + 1)
     for i in rep.kept_annotated:
         _warn(d, "not_turned_annotations", i + 1)
     for i in rep.kept_flag:

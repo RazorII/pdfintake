@@ -407,6 +407,27 @@ def test_a_probe_that_gave_out_is_said_on_its_page(outcome: Any, code: str | Non
     assert sig.warnings == ({1: [code]} if code else {})
 
 
+@pytest.mark.parametrize("outcome,code", [
+    ("timeout", "reader_timeout"),
+    ("failed", "reader_failed"),
+    (EngineFailure("fake_read", "made up"), "reader_failed"),
+    ([], None),                                           # it read the page and found no text: nothing to say
+])
+def test_a_language_read_that_gave_out_is_said_on_its_page(outcome: Any, code: str | None, tmp_path: Path,
+                                                           fakes: dict[str, FakeOcr]):
+    """The first read of a Latin page names its language. Without it the page counts as English, so the page says it;
+    a page another script's probe has claimed doesn't need it."""
+    real = fakes["fk_tess"].script
+    fakes["fk_tess"].script = lambda lang, i: outcome if i in (1, 2) else real(lang, i)
+    probe = fakes["fk_probe"].script
+    fakes["fk_probe"].script = lambda lang, i: THAI_TEXT if i == 2 else [] if i == 1 else probe(lang, i)
+    root = tmp_path / "packs"
+    en, th = base_pack(root), thai_pack(root)
+    sig = pipeline.gather(image_pdf(tmp_path / "w.pdf", 3), [page_class(i) for i in range(3)], en,
+                          {"en": en, "th": th}, KEY, tmp_path / "work", workers=1, osd={0: None, 1: None, 2: None})
+    assert sig.warnings == ({1: [code]} if code else {})
+
+
 def test_a_probe_that_cannot_open_is_said_on_every_page_it_should_have_read(tmp_path: Path, fakes: dict[str, FakeOcr]):
     fakes["fk_probe"].open_error = "no memory"
     root = tmp_path / "packs"

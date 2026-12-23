@@ -772,7 +772,8 @@ def _page_signals(ctx: _Gather, page: PageImage, given: Any) -> tuple[PageSignal
     instead of after them; the signals are the same either way.
 
     The third value is the page's warnings: a probe that failed or ran out of time counts nothing, so a
-    page in its script would pass for a Latin one, and be read as English, without a word about it."""
+    page in its script would pass for a Latin one, and be read as English, without a word about it. The
+    same goes for the eng read, which names a Latin page's language."""
     osd = _page_osd(ctx, page) if given is _MISSING else given
     probing = detect.script_call(osd).name is None
     eng_at = _spawn(ctx.engines, lambda: _read(ctx.sessions, ctx.eng, page, ctx.watch)) if ctx.eng is not None else None
@@ -797,6 +798,8 @@ def _page_signals(ctx: _Gather, page: PageImage, given: Any) -> tuple[PageSignal
             warnings = []
         else:
             mixed = _mixed(ctx, page, eng)
+            if eng.status in TRANSIENT_STATUSES:
+                warnings.append("reader_timeout" if eng.status == "timeout" else "reader_failed")
         windows = detect.language_windows(eng)
     else:
         probes, warnings = {}, []

@@ -51,6 +51,9 @@ _PASSWORDS_PROBLEMS = {
     "nul": "A line of the saved passwords file holds a NUL character, which no password can contain, so every "
            "password-protected file will fail with exit 2 until that line is removed; run one to see its number.",
 }
+_FAILED = "failed its self-check on this computer."
+_OUT_OF_TIME = ("ran out of time in its self-check on this computer. That happens when the computer is very busy: "
+                "try again when it's quieter.")
 NETWORK_TIMEOUT_S = 15.0
 VISION_REVISION = 3
 VISION_LEVEL = "accurate"
@@ -204,11 +207,12 @@ def _network() -> dict[str, Any]:
                            "or release-assets.githubusercontent.com"}
 
 
-def _canaries(packs: Mapping[str, Any], base: Any, platform_key: str) -> tuple[list[dict[str, Any]], list[str]]:
+def _canaries(packs: Mapping[str, Any], base: Any, platform_key: str) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """A row per use, and what happened to each pack that failed, as the rest of "The … pack …"."""
     from .langpacks import canary
 
     rows: list[dict[str, Any]] = []
-    failed: list[str] = []
+    failed: dict[str, str] = {}
     for pid in sorted(packs):
         pack = packs[pid]
         if pack.manifest.canary is None:
@@ -219,15 +223,15 @@ def _canaries(packs: Mapping[str, Any], base: Any, platform_key: str) -> tuple[l
             results = canary.check(pack, base, platform_key)
         except PdfIntakeError as exc:
             rows.append({"pack": pid, "use_id": None, "engine": None, **_error(exc)})
-            failed.append(pid)
+            failed[pid] = _FAILED
             continue
         for r in results:
             rows.append({"pack": pid, "use_id": r.use_id, "engine": r.engine, "ok": bool(r.ok),
                          "missing": len(r.missing), "seconds": round(float(r.seconds), 3),
                          "cached": bool(r.cached), "skipped": canary.skipped(r),
                          "error": None if r.error is None else str(r.error)[:200]})
-            if not r.ok and pid not in failed:
-                failed.append(pid)
+            if not r.ok:
+                failed[pid] = _OUT_OF_TIME if canary.out_of_time(results) else _FAILED
     return rows, failed
 
 
@@ -293,12 +297,12 @@ def _report(*, canary: bool, check_network: bool) -> dict[str, Any]:
             problems.append(exc.message)
         rows, failed = _canaries(installed, base, plat.key)
         rep["canaries"] = rows
-        for pid in failed:
+        for pid, happened in failed.items():
             if pid == base.manifest.id:
                 blocking = True
-                problems.append("The English base pack failed its self-check on this computer.")
+                problems.append(f"The English base pack {happened}")
             else:
-                problems.append(f"The {pid} language pack failed its self-check on this computer.")
+                problems.append(f"The {pid} language pack {happened}")
     rep["network"] = _network() if check_network else None
     if rep["network"] is not None and not rep["network"]["ok"]:
         problems.append(rep["network"].get("message") or "the pack host couldn't be reached")

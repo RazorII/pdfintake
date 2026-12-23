@@ -15,7 +15,8 @@ reader by itself. But a pack where no ``reader`` use read the canary and passed 
 (``store`` checks that, with ``skipped``). A canary string that is empty after normalisation would
 be found in any read, so it fails every use. Any other failure (missing strings, a failed or
 timed-out read, a broken model) makes the pack unusable for this run: ``store.ensure`` raises
-PackError ``pack_broken``. Nothing is asked (DESIGN §12.3): the run passes the pack to
+PackError ``pack_broken``, whose message blames the time and not the pack when nothing but time ran
+out (``out_of_time``). Nothing is asked (DESIGN §12.3): the run passes the pack to
 ``langplan.resolve_unsure(..., broken=...)``, and its pages are read with the base pack, with the
 warning ``pack_broken`` and an offer to read them again with that pack later. A base pack whose
 canary fails is a SetupError for the run, since nothing can stand in for it.
@@ -50,7 +51,7 @@ if TYPE_CHECKING:
 
 PACK_BROKEN = "pack_broken"          # the warning a failed canary becomes (DESIGN §3.2, §12.3)
 CACHE_VERSION = 1
-READ_TIMEOUT_S = 120.0
+READ_TIMEOUT_S = 300.0               # a use without its own timeout_s: as long as it gets for a page
 NOT_READ_STATES = ("not_on_platform", "unsupported_language")
 NOT_READ_PREFIX = "not read: "       # the error of a use this platform skipped (ok=True, nothing read)
 _PNG_SIG = b"\x89PNG\r\n\x1a\n"
@@ -67,6 +68,7 @@ class CanaryResult:
     seconds: float
     cached: bool
     error: str | None
+    timed_out: bool = False              # the read ran out of time, which says nothing about the pack
 
 
 def cache_key(engine: str, engine_version: str | None, model_sha256s: Sequence[str], os_version: str) -> str:
@@ -87,6 +89,12 @@ def skipped(result: CanaryResult) -> bool:
     """True for a use that wasn't read here (its engine isn't on this platform, or doesn't support the
     language): ``ok`` without a read. A cached pass was read when it was cached, so it isn't skipped."""
     return result.ok and not result.cached and (result.error or "").startswith(NOT_READ_PREFIX)
+
+
+def out_of_time(results: Sequence[CanaryResult]) -> bool:
+    """True when a use failed and every failed use only ran out of time: a busy computer, not a broken pack."""
+    failed = [r for r in results if not r.ok]
+    return bool(failed) and all(r.timed_out for r in failed)
 
 
 def check(pack: InstalledPack, base: InstalledPack, platform_key: str) -> list[CanaryResult]:
@@ -121,8 +129,8 @@ def _check_use(pack: InstalledPack, base: InstalledPack, use: EngineUse, page: P
     must = list(m.canary.must_find)  # type: ignore[union-attr]
 
     def result(ok: bool, found: list[str], missing: list[str], seconds: float, error: str | None,
-               cached: bool = False) -> CanaryResult:
-        return CanaryResult(m.id, use.id, use.engine, ok, found, missing, round(seconds, 3), cached, error)
+               cached: bool = False, timed_out: bool = False) -> CanaryResult:
+        return CanaryResult(m.id, use.id, use.engine, ok, found, missing, round(seconds, 3), cached, error, timed_out)
 
     blank = [s for s in must if not _squash(_normalize_text(m.normalize, s))]
     if blank or not must:
@@ -164,7 +172,7 @@ def _check_use(pack: InstalledPack, base: InstalledPack, use: EngineUse, page: P
     seconds = time.perf_counter() - start
     if read.status != "ok":
         why = f"the read ended with status {read.status}" + (f" ({read.error})" if read.error else "")
-        return result(False, [], must, seconds, why)
+        return result(False, [], must, seconds, why, timed_out=read.status == "timeout")
     text = _squash("".join(line.text for line in _normalized(m.normalize, read.lines)))
     found = [s for s in must if _squash(_normalize_text(m.normalize, s)) in text]
     missing = [s for s in must if s not in found]

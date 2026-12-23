@@ -12,12 +12,13 @@ from pathlib import Path
 
 import pytest
 
-from pdfintake import platforms
+from pdfintake import doctor, platforms
 from pdfintake.errors import EngineFailure, IntegrityError, PackError
 from pdfintake.langpacks import canary, store
 from pdfintake.langpacks import index as I
 from pdfintake.langpacks import manifest as M
 from pdfintake.ocr import engines
+from pdfintake.types import EngineRead
 from test_store import Env, TextEngine, index_entry, make_env, make_pack, write_pack_dir
 
 KEY = platforms.current().key
@@ -154,6 +155,53 @@ def test_an_engine_that_raises_fails_the_canary(env: Env, monkeypatch: pytest.Mo
     monkeypatch.setattr("test_store.TextSession.read", boom)
     [r] = canary.check(pack, store.base(), KEY)
     assert not r.ok and "truncated" in (r.error or "") and cache_files() == []
+
+
+def slow(monkeypatch: pytest.MonkeyPatch, limits: list[float]) -> None:
+    """Every read ends the way a reader ends one that ran out of time."""
+
+    def read(self, page, *, timeout_s):  # noqa: ANN001
+        limits.append(timeout_s)
+        return EngineRead(self.use_id, self.engine.name, "made-up", self.role, "timeout", [], timeout_s,
+                          error=f"no result within {timeout_s:g} s")
+
+    monkeypatch.setattr("test_store.TextSession.read", read)
+
+
+def test_a_self_check_that_runs_out_of_time_blames_the_time_and_not_the_pack(env: Env, monkeypatch: pytest.MonkeyPatch):
+    """On a very busy Mac (issue #1) Vision gave no answer in the English pack's self-check, and every file
+    failed with "The English language pack failed its self-check on this computer"."""
+    limits: list[float] = []
+    slow(monkeypatch, limits)
+    entry = env.entries["en"]
+    with pytest.raises(PackError) as info:
+        store.ensure(entry, allow_network=False)
+    said = info.value.message
+    assert info.value.code == "pack_broken" and info.value.detail["results"][0]["ok"] is False
+    assert "ran out of time" in said and "very busy" in said and "no result within 300 s" in said
+    assert "failed its self-check" not in said
+    assert limits == [300.0] and cache_files() == []              # as long as a page's read gets; never cached
+
+
+def test_a_wrong_read_beside_a_late_one_still_blames_the_pack(env: Env, monkeypatch: pytest.MonkeyPatch):
+    late = canary.CanaryResult("xa", "a", "fake", False, [], ["x"], 300.0, False, "late", timed_out=True)
+    wrong = canary.CanaryResult("xa", "b", "fake", False, [], ["x"], 1.0, False, "didn't find 1")
+    good = canary.CanaryResult("xa", "c", "fake", True, ["x"], [], 1.0, False, None)
+    assert [canary.out_of_time(r) for r in ([late], [late, good], [late, wrong], [wrong], [good], [])] == [
+        True, True, False, False, False, False]
+    monkeypatch.setattr(store, "_canary_check", lambda *a: [late, wrong])
+    with pytest.raises(PackError, match="failed its self-check on this computer"):
+        store.ensure(env.entries["en"], allow_network=False)
+
+
+def test_doctor_says_when_a_self_check_ran_out_of_time(env: Env, monkeypatch: pytest.MonkeyPatch):
+    b = store.base()
+    late = canary.CanaryResult("en", "a", "fake", False, [], ["x"], 300.0, False, "late", timed_out=True)
+    wrong = canary.CanaryResult("en", "a", "fake", False, [], ["x"], 1.0, False, "didn't find 1")
+    for result, said in ((late, "ran out of time in its self-check"), (wrong, "failed its self-check")):
+        monkeypatch.setattr(canary, "check", lambda *a, _r=result: [_r])
+        rows, failed = doctor._canaries({"en": b}, b, KEY)
+        assert [r["ok"] for r in rows] == [False] and list(failed) == ["en"] and failed["en"].startswith(said)
 
 
 def test_an_empty_read_fails_the_canary(env: Env):

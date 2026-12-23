@@ -628,6 +628,11 @@ def _require_canary(pack: InstalledPack, b: InstalledPack, entry: IndexEntry) ->
     failed = [r for r in results if not r.ok]
     if failed:
         what = "; ".join(f"{r.use_id} ({r.engine}): {r.error or 'missing ' + ', '.join(r.missing)}" for r in failed)
+        if canary.out_of_time(results):
+            raise PackError("pack_broken",
+                            f"The self-check of the {entry.title} language pack ran out of time on this computer, so the "
+                            "pack isn't used this run. That happens when the computer is very busy: try again when it's "
+                            f"quieter ({what}).", pack=entry.id, results=details)
         raise PackError("pack_broken",
                         f"The {entry.title} language pack failed its self-check on this computer, so it isn't used "
                         f"this run ({what}).", pack=entry.id, results=details)

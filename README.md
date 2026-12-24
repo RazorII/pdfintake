@@ -211,10 +211,10 @@ It covers embedded TrueType and CFF fonts drawn as Type0 (Identity) fonts, and s
 
 ![pdfintake benchmarks across releases](docs/benchmarks/history.svg)
 
-| 0.5.8 on a MacBook Pro with Apple M5 Pro | Character accuracy | Digit accuracy | Seconds per page | Size per page |
+| 0.5.9 on a MacBook Pro with Apple M5 Pro | Character accuracy | Digit accuracy | Seconds per page | Size per page |
 |---|---|---|---|---|
-| Standard | 95.91% | 97.36% | 8.6 s | 1019 KB |
-| Thorough mode | 95.83% | 96.21% | 21.2 s | 1019 KB |
+| Standard | 95.91% | 97.33% | 8.7 s | 1019 KB |
+| Thorough mode | 95.83% | 96.19% | 21.2 s | 1019 KB |
 
 Thorough mode now writes each line it adds where that line is printed, so it scores close to standard. On the scanned mixed-script pages it reads the Greek lines right, where standard gets about 150 characters wrong on each. It still scores a little lower overall, for two reasons. On the clean and small-print versions of those pages, the language pack's own reader already reads the Greek, without its accents, and thorough adds its correct reading beside that one instead of replacing it. On tiny print it also sometimes adds a wrong number (see [Thorough mode](#thorough-mode-apple-silicon-opt-in)).
 

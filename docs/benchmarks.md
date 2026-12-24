@@ -24,6 +24,8 @@ How well each release of pdfintake reads, how fast, and how big its output is, m
 | 0.5.7 | 2026-12-16 | MacBook Pro, Apple M5 Pro, 64 GB (thorough) | `public-v1` @`7df6bfc9dfb5` | 95.77 | 96.47 | 21.23 | 1018.7 | [`run-0.5.7-thorough-2026-12-16.json`](benchmarks/run-0.5.7-thorough-2026-12-16.json) |
 | 0.5.8 | 2026-12-18 | MacBook Pro, Apple M5 Pro, 64 GB | `public-v1` @`7df6bfc9dfb5` | 95.91 | 97.36 | 8.63 | 1018.6 | [`run-0.5.8-standard-2026-12-18.json`](benchmarks/run-0.5.8-standard-2026-12-18.json) |
 | 0.5.8 | 2026-12-18 | MacBook Pro, Apple M5 Pro, 64 GB (thorough) | `public-v1` @`7df6bfc9dfb5` | 95.83 | 96.21 | 21.19 | 1018.7 | [`run-0.5.8-thorough-2026-12-18.json`](benchmarks/run-0.5.8-thorough-2026-12-18.json) |
+| 0.5.9 | 2026-12-24 | MacBook Pro, Apple M5 Pro, 64 GB | `public-v1` @`7df6bfc9dfb5` | 95.91 | 97.33 | 8.68 | 1018.6 | [`run-0.5.9-standard-2026-12-24.json`](benchmarks/run-0.5.9-standard-2026-12-24.json) |
+| 0.5.9 | 2026-12-25 | MacBook Pro, Apple M5 Pro, 64 GB (thorough) | `public-v1` @`7df6bfc9dfb5` | 95.83 | 96.19 | 21.2 | 1018.7 | [`run-0.5.9-thorough-2026-12-25.json`](benchmarks/run-0.5.9-thorough-2026-12-25.json) |
 
 The chart joins a line only between runs on the same Mac and the same dataset revision (and variant, where one is named), so a changed machine or dataset starts a new line.
 <!-- bench-history:end -->
@@ -33,20 +35,20 @@ The chart joins a line only between runs on the same Mac and the same dataset re
 The newest measured release, a row per language pack. Every run file in [`benchmarks/`](benchmarks/) also breaks each pack down by page condition (clean, scan, small) and page kind (prose, form, microprint, mixed script), and gives each page's scores.
 
 <!-- bench-packs:start -->
-0.5.8, standard readers, on MacBook Pro, Apple M5 Pro, 64 GB (`mac17-8`), 2026-12-18:
+0.5.9, standard readers, on MacBook Pro, Apple M5 Pro, 64 GB (`mac17-8`), 2026-12-24:
 
 | Pack | Pages | Character accuracy (%) | Digit accuracy (%) | Seconds per page | KB per page |
 |---|---:|---:|---:|---:|---:|
 | de | 24 | 99.37 | 99.49 | 9.56 | 1023 |
-| en | 24 | 99.34 | 96.72 | 7.21 | 1012 |
-| es | 24 | 99.35 | 98.87 | 7.15 | 1004 |
-| fr | 24 | 99.41 | 99.90 | 6.99 | 1009 |
-| hu | 24 | 90.51 | 96.00 | 9.61 | 1026 |
-| it | 24 | 99.35 | 94.21 | 7.17 | 1007 |
-| pl | 24 | 93.25 | 97.85 | 8.97 | 1032 |
-| pt | 24 | 99.34 | 98.28 | 7.14 | 1006 |
-| th | 45 | 81.77 | 99.66 | 13.31 | 1050 |
-| vi | 24 | 97.44 | 92.65 | 9.16 | 1017 |
+| en | 24 | 99.34 | 96.72 | 7.26 | 1012 |
+| es | 24 | 99.35 | 98.87 | 7.20 | 1004 |
+| fr | 24 | 99.41 | 99.90 | 7.03 | 1009 |
+| hu | 24 | 90.51 | 95.97 | 9.73 | 1026 |
+| it | 24 | 99.34 | 93.92 | 7.18 | 1007 |
+| pl | 24 | 93.25 | 97.85 | 9.06 | 1032 |
+| pt | 24 | 99.34 | 98.28 | 7.20 | 1006 |
+| th | 45 | 81.77 | 99.66 | 13.37 | 1050 |
+| vi | 24 | 97.44 | 92.65 | 9.18 | 1017 |
 
 Test conditions:
 
@@ -54,26 +56,26 @@ Test conditions:
 |---|---|
 | The Mac | MacBook Pro, Apple M5 Pro, 18 CPU cores (6 Super, 12 Performance), 20 GPU cores, 64 GB, macOS 27.3 (26C62) |
 | Setup | on mains power, Energy Mode high power, lid open, nice 0, scheduling priority 31 |
-| Started cool and idle | yes, after waiting 1273 s |
-| Chip temperature | 79.1 °C on average, 92.1 at most |
-| Fans | 2486 rpm on average, 3217 at most |
-| System power | 42.6 W on average, 92.7 at most; 10.7 Wh per 100 pages |
-| pdfintake's peak memory | 2.92 GiB resident (RSS, which also counts the files it mapped) |
+| Started cool and idle | yes, after waiting 366 s |
+| Chip temperature | 79.9 °C on average, 93.1 at most |
+| Fans | 2068 rpm on average, 2756 at most |
+| System power | 42.2 W on average, 94.2 at most; 10.7 Wh per 100 pages |
+| pdfintake's peak memory | 2.35 GiB (memory footprint, as Activity Monitor counts it) |
 | Sensors | the Mac's own sensors, read through IOKit and the SMC, without root |
 
-0.5.8, thorough readers, on MacBook Pro, Apple M5 Pro, 64 GB (`mac17-8`), 2026-12-18:
+0.5.9, thorough readers, on MacBook Pro, Apple M5 Pro, 64 GB (`mac17-8`), 2026-12-25:
 
 | Pack | Pages | Character accuracy (%) | Digit accuracy (%) | Seconds per page | KB per page |
 |---|---:|---:|---:|---:|---:|
-| de | 24 | 99.27 | 98.41 | 20.57 | 1024 |
-| en | 24 | 99.26 | 95.35 | 17.50 | 1012 |
-| es | 24 | 99.28 | 97.33 | 19.29 | 1005 |
-| fr | 24 | 99.33 | 98.47 | 19.91 | 1009 |
-| hu | 24 | 90.43 | 95.79 | 22.52 | 1026 |
-| it | 24 | 99.25 | 91.52 | 22.32 | 1007 |
-| pl | 24 | 93.16 | 97.37 | 24.17 | 1032 |
-| pt | 24 | 99.23 | 96.87 | 20.78 | 1007 |
-| th | 45 | 81.77 | 99.66 | 25.04 | 1050 |
+| de | 24 | 99.27 | 98.41 | 20.62 | 1024 |
+| en | 24 | 99.27 | 95.57 | 17.55 | 1012 |
+| es | 24 | 99.28 | 97.33 | 19.34 | 1005 |
+| fr | 24 | 99.33 | 98.47 | 19.98 | 1009 |
+| hu | 24 | 90.43 | 95.75 | 22.47 | 1026 |
+| it | 24 | 99.24 | 91.23 | 22.29 | 1007 |
+| pl | 24 | 93.16 | 97.37 | 24.10 | 1032 |
+| pt | 24 | 99.23 | 96.87 | 20.77 | 1007 |
+| th | 45 | 81.77 | 99.66 | 25.03 | 1050 |
 | vi | 24 | 97.37 | 91.28 | 19.85 | 1017 |
 
 Test conditions:
@@ -82,11 +84,11 @@ Test conditions:
 |---|---|
 | The Mac | MacBook Pro, Apple M5 Pro, 18 CPU cores (6 Super, 12 Performance), 20 GPU cores, 64 GB, macOS 27.3 (26C62) |
 | Setup | on mains power, Energy Mode high power, lid open, nice 0, scheduling priority 31 |
-| Started cool and idle | yes, after waiting 363 s |
-| Chip temperature | 69.4 °C on average, 88.7 at most |
-| Fans | 3514 rpm on average, 4037 at most |
-| System power | 56.5 W on average, 114.7 at most; 33.8 Wh per 100 pages |
-| pdfintake's peak memory | 6.9 GiB resident (RSS, which also counts the files it mapped) |
+| Started cool and idle | yes, after waiting 730 s |
+| Chip temperature | 70.9 °C on average, 88.3 at most |
+| Fans | 2866 rpm on average, 3237 at most |
+| System power | 55.9 W on average, 114.8 at most; 33.5 Wh per 100 pages |
+| pdfintake's peak memory | 7.23 GiB (memory footprint, as Activity Monitor counts it) |
 | Sensors | the Mac's own sensors, read through IOKit and the SMC, without root |
 <!-- bench-packs:end -->
 

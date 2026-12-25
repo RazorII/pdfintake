@@ -26,9 +26,18 @@ unless the download itself failed. Every skipped check is listed in ``warnings``
 **Re-bench** (``rebench=True``): the pack's corpus is rendered again and the manifest's reader set
 for this platform is benched through ``pipeline.read_pages``, then compared with the numbers the
 manifest claims for this platform. Tolerance (DESIGN §7.3): 0.01 absolute for a reader set without
-Vision, 0.02 with it; a must-survive floor is absolute. A platform the pack claims nothing for is
+Vision, 0.02 with it; a must-survive floor is absolute. One exception: Vision comes with macOS and
+changes with it, so when it is one of the *readers* and its version here isn't the one the claims
+name, a figure may be better by any amount and worse by up to ``VISION_VERSION_ALLOWANCE``. The
+report holds what applied under ``allowed`` (``better: null`` means any amount) and, for a set with
+Vision, both versions under ``vision_versions``. A platform the pack claims nothing for is
 measured and checked against the floors only, and the re-bench says so in ``warning`` (and the
 result in ``warnings``), so a pass that compared no number is never silent.
+
+An average can hide a page that lost half its words, so the re-bench also compares each page with the
+same set's pages in ``bench.json`` and lists every one that fell by more than ``PAGE_DROP`` under
+``pages_down``, the largest fall first. The list fails nothing, and ``warning`` counts the pages that
+have a figure on one side only.
 
 ``PackVerify.ok`` is False on any failed check. The CLI exits 1 when any of the four checks failed
 or the re-bench couldn't run, whatever the re-bench found; only when the re-bench findings are the
@@ -41,6 +50,7 @@ with fewer than two fonts for any of the pack's scripts (DESIGN §3.6), so CI en
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -53,9 +63,15 @@ from typing import TYPE_CHECKING, Any
 from ..errors import PdfIntakeError
 
 if TYPE_CHECKING:
-    from ..langpacks.manifest import Manifest
+    from ..langpacks.manifest import Manifest, ReaderSet
 
 DEFAULT_TOLERANCE: Mapping[str, float] = {"default": 0.01, "vision": 0.02}
+# How much worse a figure may be when Vision reads and is another version than the claims name.
+# Measured on GitHub's macOS 15 runner against claims from macOS 27.2: the largest loss was 0.035 for
+# Thai and 0.028 for Vietnamese, rounded up to the next hundredth. Never above 0.05.
+VISION_VERSION_ALLOWANCE = 0.04
+# A page whose main figure fell by more than this is named in the report.
+PAGE_DROP = 0.05
 CONDS = ("clean", "scan", "small")
 
 
@@ -265,8 +281,14 @@ def layer_round_trip(words: list[str], fonts: list[Any], dest: Path) -> list[str
     return [w for w in words[: len(lines)] if unicodedata.normalize("NFC", "".join(w.split())) not in hay]
 
 
-def compare(claim: Mapping[str, Any] | None, measured: Mapping[str, Any], must: Any, *, tolerance: float) -> dict[str, Any]:
-    """The re-bench against the claim: ``drift`` (beyond tolerance) and ``floors`` (absolute) findings."""
+def compare(claim: Mapping[str, Any] | None, measured: Mapping[str, Any], must: Any, *, tolerance: float,
+            worse: float | None = None, better: float | None = None) -> dict[str, Any]:
+    """The re-bench against the claim: ``drift`` (beyond tolerance) and ``floors`` (absolute) findings.
+
+    ``worse`` and ``better`` are the allowed loss and gain where they differ from ``tolerance``. They
+    never touch a floor."""
+    loss = tolerance if worse is None else worse
+    gain = tolerance if better is None else better
     drift: list[str] = []
     floors: list[str] = []
     for ms in must:
@@ -284,9 +306,69 @@ def compare(claim: Mapping[str, Any] | None, measured: Mapping[str, Any], must: 
                 v = got.get(cond)
                 if v is None:
                     drift.append(f"{name} {cond}: claimed {want}, not measured")
-                elif abs(float(v) - float(want)) > tolerance + 1e-9:
-                    drift.append(f"{name} {cond}: claimed {want}, measured {v:.4f} (tolerance {tolerance})")
+                    continue
+                diff = float(v) - float(want)
+                allowed = loss if diff < 0 else gain
+                if abs(diff) > allowed + 1e-9:
+                    drift.append(f"{name} {cond}: claimed {want}, measured {v:.4f} (tolerance {allowed})")
     return {"drift": drift, "floors": floors}
+
+
+def _vision_limits(readers: "ReaderSet", claimed: str | None, here: str | None,
+                   tolerance: float) -> tuple[float, float, str | None]:
+    """The allowed loss, the allowed gain, and a sentence for the report when Vision's version matters.
+
+    Only Vision as a reader counts. A checker's words are in the figures too, but it mostly just adds what
+    the readers missed: in the claimed sets of en, es and it that moved no figure by more than 0.01.
+    ``engine_versions`` doesn't tell, because it also names engines the bench tried and the pack doesn't
+    use."""
+    if not any(u.engine == "vision" and u.role == "reader" for u in readers.engines):
+        return tolerance, tolerance, None
+    unknown = [where for where, v in (("here", here), ("in the pack's claims", claimed)) if v is None]
+    if unknown:
+        return tolerance, tolerance, (f"Vision's version isn't known {' and '.join(unknown)}, so the normal "
+                                      f"tolerance of {tolerance} applies")
+    if claimed == here:
+        return tolerance, tolerance, None
+    return VISION_VERSION_ALLOWANCE, math.inf, (
+        f"Vision here is {here}, the claims are from {claimed}: a figure may be up to "
+        f"{VISION_VERSION_ALLOWANCE} lower, or higher by any amount")
+
+
+def _pages_down(pack_dir: Path, raw: Mapping[str, Any], key: str, corpus_ref: str,
+                measured: Mapping[str, Any]) -> tuple[list[dict[str, Any]], str | None]:
+    """The pages that fell by more than ``PAGE_DROP`` since bench.json, the largest fall first; and
+    what couldn't be compared."""
+    from . import bench as B
+    from . import report as RP
+
+    data = RP._bench_data(pack_dir)
+    plats = data.get("platforms")
+    res = plats.get(key) if isinstance(plats, Mapping) else None
+    readers = RP._parsed_readers(pack_dir, raw)
+    canon = readers.get(key) or readers.get("default")
+    found = None
+    if data.get("kit") == B.KIT_VERSION and data.get("corpus") == corpus_ref and isinstance(res, Mapping):
+        found = next((s for s in res.get("sets") or () if isinstance(s, Mapping) and s.get("ok")
+                      and canon and RP._canon(s.get("reader_set")) == canon), None)
+    if found is None:
+        return [], (f"the pages weren't compared one by one: bench.json has no result of this reader set for {key} "
+                    "from this kit and this corpus")
+    metric = measured.get("primary_metric")
+    before, after = ({p.get("page"): p[metric] for p in pages or () if isinstance(p, Mapping)
+                      and isinstance(p.get(metric), (int, float))}
+                     for pages in (found.get("pages"), measured.get("pages")))
+    down = []
+    for page in before.keys() & after.keys():
+        was, now = before[page], after[page]
+        if was - now > PAGE_DROP + 1e-9:
+            down.append((now - was, {"page": page, "metric": metric, "bench": round(was, 4),
+                                     "measured": round(now, 4)}))
+    alone = [f"{n} {where}" for n, where in ((len(after.keys() - before.keys()), "measured here but not in bench.json"),
+                                             (len(before.keys() - after.keys()), "in bench.json but not measured here"))
+             if n]
+    note = f"not every page could be compared, so pages_down may miss one: {', '.join(alone)}" if alone else None
+    return [row for _diff, row in sorted(down, key=lambda d: (d[0], d[1]["page"]))], note
 
 
 def verify_pack(pack_dir: Path, *, download: bool, rebench: bool, tolerance: Mapping[str, float] = DEFAULT_TOLERANCE,
@@ -481,15 +563,27 @@ def _rebench(pack_dir: Path, manifest: "Manifest", raw: Mapping[str, Any], wroot
                                                    f"{result.messages.get(0, 'no message')}")
     tol = float(tolerance.get("vision" if measured.get("vision") else "default", 0.01))
     claim = B._plain((manifest.bench.get("platforms") or {}).get(key))
-    found = compare(claim, measured, manifest.must_survive, tolerance=tol)
-    out = {"platform": key, "tolerance": tol, "claimed": claim or None,
+    versions = {"claimed": ((raw.get("bench") or {}).get("engine_versions") or {}).get("vision"),
+                "here": result.engine_versions.get("vision")}
+    versions = {k: None if v in (None, "", "unavailable") else str(v) for k, v in versions.items()}
+    worse, better, note = _vision_limits(rs, versions["claimed"], versions["here"], tol)
+    found = compare(claim, measured, manifest.must_survive, tolerance=tol, worse=worse, better=better)
+    out = {"platform": key, "tolerance": tol,
+           "allowed": {"worse": worse, "better": None if math.isinf(better) else better}, "claimed": claim or None,
            "measured": {"metrics": measured.get("metrics"), "must": measured.get("must"),
                         "must_coverage": measured.get("must_coverage"),
                         "worst_page": measured.get("worst_page"), "seconds_per_page": measured.get("seconds_per_page")},
            "engine_versions": result.engine_versions, **found}
+    if measured.get("vision"):
+        out["vision_versions"] = versions
     if not claim:
         # Not a failure (a pack may not have been benched here yet), but never a silent pass: the
         # re-bench compared no number on this platform (kit trial es, item 18).
         out["warning"] = (f"the pack claims no numbers for {key}, so only the must-survive floors were checked; "
                           f"a `pdfintake kit bench {pack_id}` on {key} and a new `kit choose` give it numbers to compare")
+        return out
+    out["pages_down"], unpaged = _pages_down(pack_dir, raw, key, C.corpus_ref(corpus), measured)
+    notes = [n for n in (note, unpaged) if n]
+    if notes:
+        out["warning"] = "; ".join(notes)
     return out

@@ -511,6 +511,25 @@ def test_o_is_never_a_list_named_from_the_home_folder(env: Env, tmp_path: Path, 
     assert opened == [] and listed.read_text(encoding="utf-8") == f"{scan}\n"
 
 
+@pytest.mark.parametrize("name", ["a link to itself", "a NUL"])
+def test_an_output_run_cant_look_up_fails_in_the_inputs_record_with_a_list_too(
+        env: Env, tmp_path: Path, untouched, name: str, capsys: pytest.CaptureFixture[str]):
+    scan = image_pdf(tmp_path / "Scan.pdf")
+    listed = list_file(tmp_path, scan)
+    untouched(scan, listed)
+    got = []
+    for given in ((scan,), ("--paths-from", listed)):
+        out = tmp_path / "no\0name.pdf"
+        if name == "a link to itself":
+            out = tmp_path / "Loop.pdf"
+            out.unlink(missing_ok=True)
+            _linked(os.symlink, out, out)
+        code, printed, _ = call(capsys, "run", *given, "-o", out, "--overwrite", "--json")
+        (rec,) = json.loads(printed)["records"]
+        got.append((code, rec["status"], rec["output"] is None, rec["steps"][-1]["detail"].get("code")))
+    assert got[0] == got[1]                            # the list changes nothing about it
+
+
 def test_no_name_run_chooses_is_the_list_of_paths(env: Env, tmp_path: Path, untouched,
                                                   capsys: pytest.CaptureFixture[str]):
     # The name is known once pdfintake has seen what the file needs, so the refusal is in that input's record.

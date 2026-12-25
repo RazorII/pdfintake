@@ -469,7 +469,9 @@ def run(inputs: Sequence[Path], opts: RunOptions | None = None, *, lists: Sequen
         raise UsageError("no_inputs", "No input files were given.")
     lists = [fsutil.user_path(p) for p in lists]
     if lists and opts.out is not None:                 # the name is known before any input is opened
-        fsutil.guard_lists(lists, fsutil.user_path(opts.out))
+        # A name that can't be looked up (a link to itself, a NUL) goes on: it fails in the input's record.
+        with contextlib.suppress(OSError, RuntimeError, ValueError):
+            fsutil.guard_lists(lists, fsutil.user_path(opts.out))
     from .ocr import engines
 
     engines.warm_up()

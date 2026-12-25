@@ -484,7 +484,7 @@ def test_release_sh_is_docpdfs_with_the_name_swapped():
     for line in ('grep -qx "__version__ = \\"$v\\"" src/pdfintake/__init__.py',
                  'publisher="RazorII"',
                  'git tag -a "$tag" -m "pdfintake $v" "$head_sha"',
-                 'git push --atomic origin HEAD "refs/tags/$tag"',
+                 'git push --atomic origin "$head_sha${branch:+:refs/heads/$branch}" "refs/tags/$tag"',
                  'git ls-remote --exit-code --tags origin "refs/tags/$tag"',
                  '[ -z "$(git status --porcelain)" ]'):
         assert line in text, line
@@ -545,6 +545,13 @@ elif a[:2] == ["show", "-s"] and a[2] in ("--format=%P", "--format=%s") and len(
 elif a[:3] == ["diff-tree", "-r", "--name-only"] and len(a) == 5:
     assert state["history"][a[4]]["parents"] == [a[3]], a
     out("\n".join(state["history"][a[4]]["files"]))
+elif a[:2] == ["cat-file", "blob"] and len(a) == 3:
+    # The record is the only file read out of a commit; None: that commit has none.
+    commit, path = a[2].split(":", 1)
+    assert path == "tools/published-packs.json", a
+    if state["history"][commit].get("record") is None:
+        sys.exit(128)
+    sys.stdout.write(state["history"][commit]["record"])
 elif a[:3] == ["rev-parse", "-q", "--verify"] and len(a) == 4:
     tag = a[3].rsplit("/", 1)[1]
     if tag not in state["tags"]:
@@ -579,6 +586,11 @@ elif a[0] == "tag":
 elif a[:2] == ["push", "--atomic"]:
     if not state["push_ok"]:
         sys.exit(1)
+    source, _, branch = a[3].partition(":refs/heads/")
+    if source == "HEAD":                    # git pushes the branch that is checked out by now
+        source, branch = state["head"], state["branch"]
+    if branch:
+        state.setdefault("remote_branches", {})[branch] = source
     state["remote_tags"].append(a[4].rsplit("/", 1)[1])
     save()
 elif a[:2] == ["add", "--"]:
@@ -589,7 +601,12 @@ elif a[0] == "commit":
     paths = a[a.index("--") + 1:]
     assert "-m" in a and paths and set(paths) <= set(state.get("staged", [])), a
     parent, state["head"] = state["head"], state["head"] + "+"
-    state["history"][state["head"]] = {"parents": [parent], "subject": a[a.index("-m") + 1], "files": paths}
+    with open(os.path.join(state["root"], paths[0]), "a+", encoding="utf-8") as f:
+        f.write(state.get("slipped_in", ""))        # an edit between the script's cp and its commit
+        f.seek(0)
+        committed = f.read()
+    state["history"][state["head"]] = {"parents": [parent], "subject": a[a.index("-m") + 1], "files": paths,
+                                       "record": committed}
     state.setdefault("commits", []).append({"message": a[a.index("-m") + 1], "paths": paths, "head": state["head"]})
     state["staged"] = []
     save()
@@ -971,6 +988,9 @@ class FakeRelease:
 
     def run(self, version: str | None = None, *, scan: str | None = SCAN, **env: str) -> subprocess.CompletedProcess[str]:
         """Run release.sh with ``RELEASE_SCAN=scan``; ``scan=None`` leaves the variable unset."""
+        published = self.root / "tools/published-packs.json"
+        self.state["history"][self.START].setdefault(
+            "record", published.read_text(encoding="utf-8") if published.exists() else None)
         self.state_path.write_text(json.dumps(self.state), encoding="utf-8")
         e = {k: v for k, v in os.environ.items() if k not in {"PDFINTAKE_RELEASE_STRICT", "RELEASE_SCAN", "VIRTUAL_ENV",
                                                                 "PDFINTAKE_DIST", "UV", "GITHUB_PATH"}}
@@ -998,6 +1018,13 @@ class FakeRelease:
     def change(self, after: str, *, nth: int = 1, **state: Any) -> None:
         """As the ``nth`` call that starts with ``after`` ends, the checkout or GitHub becomes ``state``."""
         self.state.setdefault("changes", []).append({"after": after, "nth": nth, "set": state})
+
+    def record(self, earlier: dict[str, Any] | None = None) -> str:
+        """The published record this release writes on top of ``earlier`` (none yet), as the tool renders it."""
+        tool = _build_index()
+        index = json.loads((self.root / "src/pdfintake/langpacks/index.json").read_text(encoding="utf-8"))
+        return tool.render_record(tool.record_release(earlier or tool.load_record(None), index, self.root / "packs",
+                                                      self.VERSION))
 
     def asked(self) -> list[str]:
         """What GitHub was asked about its tests."""
@@ -1459,7 +1486,7 @@ def test_a_rerun_commits_no_second_record(rel: FakeRelease):
     assert proc.returncode == 0, proc.stderr
     assert len(rel.state["commits"]) == 1
     assert not any(c.startswith(("git add", "git commit", "git tag")) for c in rel.calls()), rel.calls()
-    assert "git push --atomic origin HEAD refs/tags/v0.2.0" in rel.calls()
+    assert "git push --atomic origin c0ffee+:refs/heads/main refs/tags/v0.2.0" in rel.calls()
 
 
 @posix
@@ -1628,7 +1655,8 @@ def test_a_checkout_that_changes_during_a_gate_tags_nothing(rel: FakeRelease, du
                                     {"porcelain": " M README.md\n"}], ids=["head", "head-on-top", "branch", "tree"])
 def test_a_checkout_that_changes_after_the_record_commit_isnt_tagged(rel: FakeRelease, change: dict[str, str]):
     rel.state["history"]["beef"] = {"parents": ["0ld"], "subject": "Another change", "files": ["README.md"]}
-    rel.state["history"]["c0ffee++"] = {"parents": ["c0ffee+"], "subject": RECORD_SUBJECT, "files": [RECORD]}
+    rel.state["history"]["c0ffee++"] = {"parents": ["c0ffee+"], "subject": RECORD_SUBJECT, "files": [RECORD],
+                                         "record": rel.record()}
     rel.change("git commit", **change)
     proc = rel.run()
     assert proc.returncode != 0 and "(seen before the tag)" in proc.stderr, proc.stderr
@@ -1636,13 +1664,74 @@ def test_a_checkout_that_changes_after_the_record_commit_isnt_tagged(rel: FakeRe
 
 
 @posix
-def test_the_tag_names_the_record_commit_whatever_head_is_by_then(rel: FakeRelease):
-    """HEAD moves after the last check, while git looks whether the tag exists already."""
-    rel.change("git cat-file", nth=2, head="beef")
-    rel.run()
-    assert rel.state["head"] == "beef", "the change came"
+@pytest.mark.parametrize("change", [{"head": "beef"}, {"branch": "other"}, {"branch": ""}],
+                         ids=["head", "branch", "detached"])
+@pytest.mark.parametrize("after, nth", [("git cat-file -t", 2), ("git tag -a", 1)], ids=["before-tag", "after-tag"])
+def test_the_tag_and_the_push_name_the_record_commit_whatever_head_is_by_then(
+        rel: FakeRelease, after: str, nth: int, change: dict[str, str]):
+    """HEAD or the branch moves after the last check: while git looks whether the tag exists already,
+    or once the tag is made."""
+    rel.change(after, nth=nth, **change)
+    proc = rel.run()
+    assert proc.returncode == 0, proc.stderr
+    assert {k: rel.state[k] for k in change} == change, "the change came"
     assert rel.state["tags"]["v0.2.0"] == rel.state["commits"][0]["head"] == "c0ffee+"
-    assert rel.index_of("git status --porcelain") < rel.index_of("git tag -a v0.2.0")
+    assert rel.state["remote_branches"] == {"main": "c0ffee+"}
+
+
+def _forgets(record: str) -> str:
+    """``record`` without what the releases before this one published."""
+    d = json.loads(record)
+    d["releases"] = d["releases"][-1:]
+    d["packs"].pop("zz")
+    return _build_index().render_record(d)
+
+
+def _with_an_earlier_release(rel: FakeRelease) -> dict[str, Any]:
+    """The commit the run begins on records v0.1.0 with a pack zz, which this release's index doesn't list."""
+    pins = json.loads(rel.record())["packs"]["th"]["1.0.0"]
+    earlier = {"record_version": 1, "releases": ["v0.1.0"], "packs": {"zz": {"3.0.0": dict(pins, release="v0.1.0")}}}
+    (rel.root / RECORD).write_text(_build_index().render_record(earlier), encoding="utf-8", newline="\n")
+    return earlier
+
+
+@posix
+def test_a_record_edited_while_the_script_commits_it_isnt_tagged(rel: FakeRelease):
+    rel.change("git add", slipped_in="junk\n")
+    proc = rel.run()
+    assert proc.returncode != 0 and not rel.tagged(), proc.stderr
+    assert rel.state["history"]["c0ffee+"]["record"].endswith("}\njunk\n"), "the edit was committed"
+    assert f"{RECORD} in c0ffee+ isn't what this script records on top of c0ffee" in proc.stderr
+    assert "(seen before the tag)" in proc.stderr
+
+
+@posix
+@pytest.mark.parametrize("case", ["right", "forgets-an-earlier-release", "not-json", "deleted",
+                                  "tested-commit-has-a-broken-record"])
+def test_a_rerun_takes_a_record_commit_for_the_scripts_own_only_with_the_scripts_record(rel: FakeRelease, case: str):
+    """HEAD has the script's subject and changes only the record. What the record holds decides
+    whether GitHub is asked about the parent or about HEAD, which it never tested."""
+    right = rel.record(_with_an_earlier_release(rel))
+    parent = (rel.root / RECORD).read_text(encoding="utf-8") if case != "tested-commit-has-a-broken-record" else "junk\n"
+    held = {"forgets-an-earlier-release": _forgets(right), "not-json": right + "junk\n", "deleted": None}.get(case, right)
+    rel.state["history"]["c0ffee"]["record"] = parent
+    rel.state["history"]["beef"] = {"parents": ["c0ffee"], "subject": RECORD_SUBJECT, "files": [RECORD], "record": held}
+    rel.state["head"] = "beef"
+    if held is None:
+        (rel.root / RECORD).unlink()
+    else:
+        (rel.root / RECORD).write_text(held, encoding="utf-8", newline="\n")
+    proc = rel.run()
+    if case == "right":
+        assert proc.returncode == 0, proc.stderr
+        assert rel.state["tags"]["v0.2.0"] == "beef" and "commits" not in rel.state
+        assert "zz" in json.loads(held)["packs"]
+        return
+    assert proc.returncode != 0 and "test.yml hasn't run on beef" in proc.stderr, proc.stderr
+    assert f"{RECORD} in beef isn't what this script records on top of c0ffee" in proc.stderr
+    assert "To release c0ffee, go back to it" in proc.stderr
+    assert ("isn't valid JSON" in proc.stderr) == (case == "tested-commit-has-a-broken-record")
+    assert not rel.tagged() and "commits" not in rel.state
 
 
 @posix
@@ -1676,7 +1765,7 @@ def test_a_rerun_on_the_record_commit_asks_about_its_parent(rel: FakeRelease):
 ], ids=["another-file-too", "another-file", "another-subject", "another-release", "merge", "first-commit"])
 def test_a_commit_that_isnt_the_scripts_own_record_is_asked_about_itself(rel: FakeRelease, commit: dict[str, Any]):
     rel.state["head"] = "beef"
-    rel.state["history"]["beef"] = commit
+    rel.state["history"]["beef"] = dict(commit, record=rel.record())     # the record itself is right
     proc = rel.run()
     assert proc.returncode != 0 and "test.yml hasn't run on beef" in proc.stderr, proc.stderr
     assert not rel.tagged() and "commits" not in rel.state
@@ -1685,7 +1774,8 @@ def test_a_commit_that_isnt_the_scripts_own_record_is_asked_about_itself(rel: Fa
 @posix
 def test_a_record_commit_that_isnt_the_scripts_own_isnt_tagged(rel: FakeRelease):
     """A commit on top of the tested one, made while the script records: one more file is enough."""
-    rel.state["history"]["beef"] = {"parents": ["c0ffee"], "subject": RECORD_SUBJECT, "files": [RECORD, "README.md"]}
+    rel.state["history"]["beef"] = {"parents": ["c0ffee"], "subject": RECORD_SUBJECT, "files": [RECORD, "README.md"],
+                                    "record": rel.record()}
     rel.change("git commit", head="beef")
     proc = rel.run()
     assert proc.returncode != 0 and "(seen before the tag)" in proc.stderr and not rel.tagged(), proc.stderr

@@ -34,7 +34,7 @@
 #     still going, and its newest ci-ok passed. So push that commit and wait for ci-ok before you
 #     start this script;
 #   - HEAD, the branch and the files are still what they were when this run began, apart from the
-#     script's own record commit (next paragraph).
+#     script's own record commit (next paragraph), which holds exactly what the script writes.
 # Then it records every pack version the index pins as published by this release, in
 # tools/published-packs.json (tools/build_index.py --record-release), and commits that file, so the
 # tag points at a commit that knows offline which pack versions are out: from then on
@@ -115,18 +115,30 @@ unmoved() {   # call it on a line of its own: after || or in an if, set -e doesn
     exit 1
   fi
 }
-# The commit this script makes itself: one parent, only the record changed, and the script's own subject.
+# The commit this script makes itself: one parent, only the record changed, the script's own subject,
+# and the record exactly as it is built again here from the parent's. GitHub never tests this commit.
 record="tools/published-packs.json"
 record_subject="Record the packs pdfintake $v publishes"
 record_parent() {   # prints the parent when $1 is such a commit, and nothing when it isn't
-  local parents subject files
+  local parents subject files said
   parents="$(git show -s --format=%P "$1")" || return 1
   subject="$(git show -s --format=%s "$1")" || return 1
   case "$parents" in ''|*' '*) return 0 ;; esac
   [ "$subject" = "$record_subject" ] || return 0
   files="$(git diff-tree -r --name-only "$parents" "$1")" || return 1
   [ "$files" = "$record" ] || return 0
-  printf '%s\n' "$parents"
+  # A parent without a record is this repo's first release: the tool starts an empty one. A commit
+  # without one took the record away.
+  git cat-file blob "$parents:$record" > "$work/rebuilt.json" 2>/dev/null || rm -f "$work/rebuilt.json"
+  git cat-file blob "$1:$record" > "$work/committed.json" 2>/dev/null || rm -f "$work/committed.json"
+  if ! said="$("$py" tools/build_index.py --record-release "$v" --published "$work/rebuilt.json" </dev/null 2>&1)"; then
+    printf '%s\n' "$said" >&2
+  elif cmp -s "$work/rebuilt.json" "$work/committed.json"; then
+    printf '%s\n' "$parents"
+    return 0
+  fi
+  echo "$record in $1 isn't what this script records on top of $parents, so that commit isn't the script's own." >&2
+  echo "To release $parents, go back to it, then run this again." >&2
 }
 # pdfintake is published as RazorII. A fresh clone takes the global git name, so
 # check every commit this release pushes (those no origin branch holds yet) and the name the tag
@@ -540,7 +552,7 @@ if ! cmp -s "$work/record.json" "$record"; then
 fi
 
 # The commit that gets the tag: the one this run began on, or the script's own record commit on top
-# of it. From here on this run is about that commit, and the tag names it.
+# of it. From here on this run is about that commit: the tag and the push name it, not HEAD.
 now="$(git rev-parse --verify 'HEAD^{commit}')"
 if [ "$now" != "$head_sha" ]; then
   parent="$(record_parent "$now")"
@@ -554,8 +566,9 @@ if [ "$(git cat-file -t "refs/tags/$tag" 2>/dev/null)" != tag ] || [ "$(git rev-
   git tag -a "$tag" -m "pdfintake $v" "$head_sha"
 fi
 # --atomic: main and the tag land together or not at all, so a refused tag can't leave main published
-# without its release (installs pin to the tag).
-git push --atomic origin HEAD "refs/tags/$tag"
+# without its release (installs pin to the tag). On a detached HEAD there is no branch to name, and git
+# refuses the push.
+git push --atomic origin "$head_sha${branch:+:refs/heads/$branch}" "refs/tags/$tag"
 git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || { echo "$tag did not reach GitHub" >&2; exit 1; }
 echo "$tag is on GitHub"
 

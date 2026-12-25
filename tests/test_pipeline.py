@@ -1073,6 +1073,22 @@ def test_the_single_rules_empty_reader_is_said_too(tmp_path: Path, fakes: dict[s
     assert o.warnings == ["main_reader_empty"]
 
 
+@pytest.mark.parametrize("pid", ["pl", "th"])
+def test_the_message_fits_a_page_that_keeps_only_its_numbers(pid: str, tmp_path: Path, fakes: dict[str, FakeOcr]):
+    # Most packs take only numbers and codes over from the other reader, so the rest of the page is missing.
+    fakes["fk_tess"].script = lambda lang, i: []
+    fakes["fk_chk"].script = lambda lang, i: [*EN_TEXT, "Ref 4521"]
+    o = read_shipped(tmp_path, pid)
+    assert [f.text for f in o.fills] == ["4521"] and o.warnings == ["main_reader_empty"]
+    root = Path(__file__).resolve().parents[1]
+    said = [record.WARNING_MESSAGES["main_reader_empty"]]
+    for name in ("docs/text-output.md", "claude-plugin/skills/pdfintake/SKILL.md"):
+        said += [ln for ln in (root / name).read_text(encoding="utf-8").splitlines()
+                 if ln.startswith(("| `main_reader_empty`", "- `main_reader_empty`"))]
+    assert len(said) == 3
+    assert all("Many words may be missing" in text and "ccented" not in text for text in said)
+
+
 def test_the_corroborated_rules_empty_reader_is_said_too(tmp_path: Path, fakes: dict[str, FakeOcr],
                                                          monkeypatch: pytest.MonkeyPatch):
     fakes["fk_tess"].script = lambda lang, i: []

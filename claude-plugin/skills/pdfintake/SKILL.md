@@ -169,7 +169,7 @@ Every warning goes to the user. Explain it in a few plain words; the record's `m
 - `reader_timeout`: one reader took too long and was stopped, so its text came from the others.
 - `fallback_used`: the readers couldn't settle the page, so pdfintake used its fallback reader's text. Searching may miss some words.
 - `agreement_low`: the readers agreed less than usual, so some words in the text layer may be wrong.
-- `main_reader_empty`: the main reader found no text on the page, so its words come from another reader, and accented letters may be wrong or missing.
+- `main_reader_empty`: the main reader found no text on the page, so its text comes from another reader. Many words may be missing, often all but the numbers and codes, and some letters may be wrong.
 - `no_layer_readers_failed`: every reader failed, so this page has no text layer and isn't searchable.
 - `vision_language_unsupported`: Apple Vision can't read this language on this Mac, so the other readers read it alone.
 - `thorough_failed`: thorough mode's dots.mocr read failed on this page, so the regular readers read it alone.

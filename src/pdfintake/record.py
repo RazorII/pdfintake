@@ -160,8 +160,8 @@ WARNING_MESSAGES: Mapping[str, str] = {
     "reader_timeout": "One of the readers took too long on this page and was stopped, so its text layer comes from the others.",
     "fallback_used": "The readers couldn't settle this page, so pdfintake used its fallback reader.",
     "agreement_low": "The readers agreed less than usual on this page, so some words may be wrong.",
-    "main_reader_empty": ("The main reader found no text on this page, so its words come from another reader. "
-                          "Accented letters may be wrong or missing."),
+    "main_reader_empty": ("The main reader found no text on this page, so its text comes from another reader. "
+                          "Many words may be missing, and some letters may be wrong."),
     "thorough_failed": "Thorough mode's dots.mocr read failed on this page, so the regular readers read it alone.",
     "thorough_unavailable": "Thorough mode was asked for but can't run here, so the regular readers read every page alone.",
     "no_layer_readers_failed": "Every reader failed on this page, so it has no text layer.",

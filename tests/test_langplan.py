@@ -1465,6 +1465,7 @@ def test_a_scandinavian_letter_goes_to_the_scandinavian_pack(real_identifier, co
         assert len(text) > 120 and s.windows
         p = planned([text], real_index(GMQ_ENTRY))
         assert packs(p) == ["gmq"] and p.pages[0].languages[0].tag == {"nb": "no"}.get(code, code)
+        assert p.confident and p.warnings == [] and p.pages[0].composition == "language"      # and nothing is asked
 
 
 @pytest.mark.parametrize("code", sorted(language_texts.OTHERS))

@@ -9,6 +9,8 @@
 #
 # pdfintake also hosts its data wheels (English and the language packs) as release assets, and the
 # core pins them by SHA-256. So before anything is tagged this script refuses unless:
+#   - PYTHON imports pdfintake from this checkout's src, at this version: an editable install may
+#     point at another checkout, and then every gate below would test that one;
 #   - the repo-level tests pass with nothing skipped (missing docs or index fail, not skip);
 #   - the Apple Vision tests pass on this Mac with nothing skipped (scripts/vision-local.sh);
 #   - thorough mode's real-model tests pass on this Mac with nothing skipped (scripts/thorough-local.sh);
@@ -27,7 +29,12 @@
 #     export with uv build --wheel) under this version's name; that build is the wheel the release
 #     attaches, at the SHA-256 the release page lists;
 #   - the release scan (RELEASE_SCAN, below) finds nothing in the wheels this release hosts,
-#     the pdfintake wheel among them.
+#     the pdfintake wheel among them;
+#   - GitHub's tests are green on the commit this run began on: test.yml has run on it, no run is
+#     still going, and its newest ci-ok passed. So push that commit and wait for ci-ok before you
+#     start this script;
+#   - HEAD, the branch and the files are still what they were when this run began, apart from the
+#     script's own record commit (next paragraph), which holds exactly what the script writes.
 # Then it records every pack version the index pins as published by this release, in
 # tools/published-packs.json (tools/build_index.py --record-release), and commits that file, so the
 # tag points at a commit that knows offline which pack versions are out: from then on
@@ -65,7 +72,74 @@ slug="RazorII/pdfintake"
 py="${PYTHON:-python3}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+# What the gates import: asked the way they start Python (this folder, this environment, a program
+# that isn't a file, so the current folder comes first on the path as it does for python -m pytest).
+# vision-local.sh and thorough-local.sh change neither the folder nor what Python imports, so this
+# holds for them too. samefile, because one folder can have two spellings (a link, é in two forms).
+PYTHONDONTWRITEBYTECODE=1 "$py" - "$PWD/src" "$v" <<'PY'
+import os
+import sys
+
+src, version = sys.argv[1:]
+here = os.path.join(os.path.realpath(src), "pdfintake")
+fix = 'Run this again with PYTHONPATH="$PWD/src" from the top folder of this checkout.'
+try:
+    import pdfintake
+except ImportError as exc:
+    sys.exit(f"PYTHON ({sys.executable}) can't import pdfintake: {exc}. The gates must test {here}. {fix}")
+where = getattr(pdfintake, "__file__", None)
+found = os.path.dirname(os.path.realpath(where)) if where else str(list(pdfintake.__path__))
+if not (where and os.path.samefile(found, here)):
+    sys.exit(f"PYTHON ({sys.executable}) imports pdfintake from {found}, not from {here}, "
+             f"so the gates would test another copy. {fix}")
+got = getattr(pdfintake, "__version__", None)
+if got != version:
+    sys.exit(f"PYTHON ({sys.executable}) imports pdfintake {got} from {found}, but this release is {version}. {fix}")
+PY
 [ -z "$(git status --porcelain)" ] || { echo "commit everything first" >&2; exit 1; }
+# The commit and the branch this run is about. The gates run for many minutes, and the tag must not
+# land on something they never saw. The branch is empty on a detached HEAD.
+head_sha="$(git rev-parse --verify 'HEAD^{commit}')"
+branch="$(git symbolic-ref --short -q HEAD || true)"
+unmoved() {   # call it on a line of its own: after || or in an if, set -e doesn't stop at a failing git
+  local now now_branch changes
+  now="$(git rev-parse --verify 'HEAD^{commit}')"
+  now_branch="$(git symbolic-ref --short -q HEAD || true)"
+  changes="$(git status --porcelain --untracked-files=all)"
+  if [ "$now" != "$head_sha" ] || [ "$now_branch" != "$branch" ] || [ -n "$changes" ]; then
+    echo "this checkout changed while the release ran (seen $1), so nothing is tagged." >&2
+    echo "expected ${branch:-a detached HEAD} at $head_sha with no changes;" \
+      "found ${now_branch:-a detached HEAD} at $now${changes:+ with these changes:}" >&2
+    [ -z "$changes" ] || printf '%s\n' "$changes" >&2
+    echo "Go back to the commit you want to release, then run this again." >&2
+    exit 1
+  fi
+}
+# The commit this script makes itself: one parent, only the record changed, the script's own subject,
+# and the record exactly as it is built again here from the parent's. GitHub never tests this commit.
+record="tools/published-packs.json"
+record_subject="Record the packs pdfintake $v publishes"
+record_parent() {   # prints the parent when $1 is such a commit, and nothing when it isn't
+  local parents subject files said
+  parents="$(git show -s --format=%P "$1")" || return 1
+  subject="$(git show -s --format=%s "$1")" || return 1
+  case "$parents" in ''|*' '*) return 0 ;; esac
+  [ "$subject" = "$record_subject" ] || return 0
+  files="$(git diff-tree -r --name-only "$parents" "$1")" || return 1
+  [ "$files" = "$record" ] || return 0
+  # A parent without a record is this repo's first release: the tool starts an empty one. A commit
+  # without one took the record away.
+  git cat-file blob "$parents:$record" > "$work/rebuilt.json" 2>/dev/null || rm -f "$work/rebuilt.json"
+  git cat-file blob "$1:$record" > "$work/committed.json" 2>/dev/null || rm -f "$work/committed.json"
+  if ! said="$("$py" tools/build_index.py --record-release "$v" --published "$work/rebuilt.json" </dev/null 2>&1)"; then
+    printf '%s\n' "$said" >&2
+  elif cmp -s "$work/rebuilt.json" "$work/committed.json"; then
+    printf '%s\n' "$parents"
+    return 0
+  fi
+  echo "$record in $1 isn't what this script records on top of $parents, so that commit isn't the script's own." >&2
+  echo "To release $parents, go back to it, then run this again." >&2
+}
 # pdfintake is published as RazorII. A fresh clone takes the global git name, so
 # check every commit this release pushes (those no origin branch holds yet) and the name the tag
 # will carry before anything is pushed. Commits already on GitHub are public as they are: an
@@ -92,6 +166,8 @@ from pathlib import Path
 SLUG = "RazorII/pdfintake"
 ASSET_URL = re.compile(r"^https://github\.com/" + re.escape(SLUG) +
                        r"/releases/download/(v(\d+)\.(\d+)\.(\d+))/([A-Za-z0-9_.+-]+\.whl)$")
+PUSH_IT = ("push it, wait for ci-ok, then run this again (test.yml starts by itself on main and on pull "
+           "requests; on another branch, start it with gh workflow run test.yml --ref BRANCH)")
 PIN = re.compile(r"^pdfintake-data-en\s*@\s*(\S+?)#sha256=([0-9a-f]{64})\s*$")
 
 
@@ -310,6 +386,40 @@ def immutable(path, err, rc):
             "(Settings, General, Releases) before tagging")
 
 
+def ci_done(path, err, rc, head):
+    """test.yml has run on the commit, and no run of it is still going."""
+    answer = gh_answer(path, err, rc, f"test.yml's runs on {head}")
+    runs = answer.get("workflow_runs") if isinstance(answer, dict) else None
+    if not isinstance(runs, list):
+        die(f"couldn't read test.yml's runs on {head}: GitHub's answer has no workflow_runs list")
+    mine = [r for r in runs if isinstance(r, dict) and r.get("head_sha") == head]
+    if not mine:
+        die(f"test.yml hasn't run on {head}: {PUSH_IT}")
+    going = [str(r.get("status")) for r in mine if r.get("status") != "completed"]
+    if going:
+        die(f"test.yml is still running on {head} ({', '.join(going)}): wait for it, then run this again")
+
+
+def ci_ok(path, err, rc, head):
+    """GitHub Actions' newest check run named ci-ok on the commit passed. Any app may put a check run
+    of any name on a commit, so another app's doesn't count."""
+    answer = gh_answer(path, err, rc, f"the check runs of {head}")
+    if answer is None:
+        die(f"GitHub has no commit {head}: {PUSH_IT}")
+    runs = answer.get("check_runs") if isinstance(answer, dict) else None
+    if not isinstance(runs, list):
+        die(f"couldn't read the check runs of {head}: GitHub's answer has no check_runs list")
+    mine = [r for r in runs if isinstance(r, dict) and r.get("name") == "ci-ok" and r.get("head_sha") == head
+            and isinstance(r.get("app"), dict) and r["app"].get("slug") == "github-actions"]
+    if not mine:
+        die(f"no ci-ok check run by GitHub Actions on {head} yet: {PUSH_IT}")
+    latest = max(mine, key=lambda r: r.get("id") if isinstance(r.get("id"), int) else -1)
+    if latest.get("status") != "completed":
+        die(f"ci-ok on {head} hasn't finished ({latest.get('status')}): wait for it, then run this again")
+    if latest.get("conclusion") != "success":
+        die(f"ci-ok on {head} concluded {latest.get('conclusion')}: fix it, push, wait for ci-ok, then run this again")
+
+
 def new_run(before, after, tag):
     seen = {r["id"] for r in json.loads(Path(before).read_text(encoding="utf-8")).get("workflow_runs", [])}
     runs = [r for r in json.loads(Path(after).read_text(encoding="utf-8")).get("workflow_runs", [])
@@ -329,7 +439,7 @@ def no_skips(report, rc):
 if __name__ == "__main__":
     cmd, *args = sys.argv[1:]
     {"plan": plan, "check-built": check_built, "state": state, "check": check, "code-wheel": code_wheel,
-     "missing": missing,
+     "missing": missing, "ci-done": ci_done, "ci-ok": ci_ok,
      "new-run": new_run, "no-skips": no_skips, "immutable": immutable, "environment": environment}[cmd](*args)
 PY
 helper() { "$py" "$work/helper.py" "$@"; }
@@ -397,16 +507,35 @@ code_wheel="$work/code/$name"
 printf 'pdfintake\t%s\t%s\t%s\t%s\n' "$tag" "$name" "$code_sha" "$(wc -c < "$code_wheel" | tr -d ' ')" >> "$work/expect.tsv"
 echo "$name is the wheel this release attaches, sha256:$code_sha"
 
+unmoved "after the wheels were built"
+
 # Gate 5: the release scan (RELEASE_SCAN) on the wheels this release will host: the pdfintake
 # wheel, and the data wheels it hosts, if any.
 "${scan[@]}" ${built[@]+"${built[@]}"} "$code_wheel" || { echo "the release scan stopped the release: see its findings above" >&2; exit 1; }
+
+# Gate 6: GitHub's tests are green on the commit this run began on. When that is this script's own
+# record commit (a rerun after a failed push), GitHub never tested it, so its parent is asked about.
+# Once this very tag is on GitHub (a rerun of a release that got that far), nothing is asked: GitHub
+# deletes old runs, and a missing one must not stop the rerun.
+remote_tag="$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)"
+if [ -z "$remote_tag" ] || [ "$remote_tag" != "$(git rev-parse -q --verify "refs/tags/$tag" || true)" ]; then
+  parent="$(record_parent "$head_sha")"
+  ci_sha="${parent:-$head_sha}"
+  rc=0
+  gh api "repos/$slug/actions/workflows/test.yml/runs?head_sha=$ci_sha&per_page=100" \
+    > "$work/test-runs.json" 2> "$work/test-runs.err" || rc=$?
+  helper ci-done "$work/test-runs.json" "$work/test-runs.err" "$rc" "$ci_sha"
+  rc=0
+  gh api "repos/$slug/commits/$ci_sha/check-runs?check_name=ci-ok&per_page=100" \
+    > "$work/checks.json" 2> "$work/checks.err" || rc=$?
+  helper ci-ok "$work/checks.json" "$work/checks.err" "$rc" "$ci_sha"
+fi
 
 # The published record: every pack version the index pins counts as published from this release
 # on. It goes into the commit the tag points at, so it's checked before anything is committed: a tag
 # that exists already must be this release's own annotated tag at HEAD (a rerun), and a rerun finds
 # the release recorded. The record is written to the work folder first and copied in only if it
 # changed.
-record="tools/published-packs.json"
 tag_type="$(git cat-file -t "refs/tags/$tag" 2>/dev/null || true)"
 if [ -n "$tag_type" ] && { [ "$tag_type" != tag ] || [ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$(git rev-parse HEAD)" ]; }; then
   echo "fatal: tag '$tag' already exists and isn't this release's annotated tag at HEAD; it is never replaced" >&2
@@ -414,21 +543,32 @@ if [ -n "$tag_type" ] && { [ "$tag_type" != tag ] || [ "$(git rev-parse "refs/ta
 fi
 [ ! -f "$record" ] || cp "$record" "$work/record.json"
 "$py" tools/build_index.py --record-release "$v" --published "$work/record.json" </dev/null
+unmoved "before the record commit"
 if ! cmp -s "$work/record.json" "$record"; then
   [ -z "$tag_type" ] || { echo "$tag is already tagged at HEAD, but $record doesn't record it, and a tag never moves: stopping" >&2; exit 1; }
   cp "$work/record.json" "$record"
   git add -- "$record"
-  git commit -q -m "Record the packs pdfintake $v publishes" -- "$record"
+  git commit -q -m "$record_subject" -- "$record"
 fi
+
+# The commit that gets the tag: the one this run began on, or the script's own record commit on top
+# of it. From here on this run is about that commit: the tag and the push name it, not HEAD.
+now="$(git rev-parse --verify 'HEAD^{commit}')"
+if [ "$now" != "$head_sha" ]; then
+  parent="$(record_parent "$now")"
+  if [ "$parent" = "$head_sha" ]; then head_sha="$now"; fi   # anything else is stopped on the next line
+fi
+unmoved "before the tag"
 
 # A rerun after a failed push finds its own annotated tag already at HEAD and pushes it again. A tag anywhere
 # else, or a lightweight one, still stops here: git tag -a refuses to replace it.
-if [ "$(git cat-file -t "refs/tags/$tag" 2>/dev/null)" != tag ] || [ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$(git rev-parse HEAD)" ]; then
-  git tag -a "$tag" -m "pdfintake $v"
+if [ "$(git cat-file -t "refs/tags/$tag" 2>/dev/null)" != tag ] || [ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$head_sha" ]; then
+  git tag -a "$tag" -m "pdfintake $v" "$head_sha"
 fi
 # --atomic: main and the tag land together or not at all, so a refused tag can't leave main published
-# without its release (installs pin to the tag).
-git push --atomic origin HEAD "refs/tags/$tag"
+# without its release (installs pin to the tag). On a detached HEAD there is no branch to name, and git
+# refuses the push.
+git push --atomic origin "$head_sha${branch:+:refs/heads/$branch}" "refs/tags/$tag"
 git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || { echo "$tag did not reach GitHub" >&2; exit 1; }
 echo "$tag is on GitHub"
 

@@ -15,10 +15,11 @@ The rest checks the release machinery itself, never against GitHub:
   checking it against the attached one with a read-only token, then attesting that digest in a job
   that does nothing else, first-party actions only);
 * ``scripts/release.sh`` runs against a fake ``git``, ``gh`` and release scanner in a temporary
-  repo. It refuses to run at all without a usable ``RELEASE_SCAN``, and refuses to tag on every
+  repo. It refuses to run at all without a usable ``RELEASE_SCAN``, or when ``PYTHON`` would test
+  another copy of pdfintake, and refuses to tag on every
   gate: a skipped or failed repo test, the Vision gate, immutable releases off, a wheel whose hash
-  differs from its pin, an earlier release that doesn't hold its wheel immutably, and a scanner
-  finding. It rebuilds the wheels it hosts through the real ``scripts/dev-install.sh --wheels-only``
+  differs from its pin, an earlier release that doesn't hold its wheel immutably, a scanner
+  finding, GitHub's tests not green on the commit, and a checkout that changed during the run. It rebuilds the wheels it hosts through the real ``scripts/dev-install.sh --wheels-only``
   (a fake ``uv`` and ``datawheel.py``), which draws each canary before the build. Before the tag it
   records the pack versions the release publishes in ``tools/published-packs.json`` and commits that
   file, once. After the tag, it follows GitHub's
@@ -482,8 +483,8 @@ def test_release_sh_is_docpdfs_with_the_name_swapped():
     text = (SCRIPTS / "release.sh").read_text(encoding="utf-8")
     for line in ('grep -qx "__version__ = \\"$v\\"" src/pdfintake/__init__.py',
                  'publisher="RazorII"',
-                 'git tag -a "$tag" -m "pdfintake $v"',
-                 'git push --atomic origin HEAD "refs/tags/$tag"',
+                 'git tag -a "$tag" -m "pdfintake $v" "$head_sha"',
+                 'git push --atomic origin "$head_sha${branch:+:refs/heads/$branch}" "refs/tags/$tag"',
                  'git ls-remote --exit-code --tags origin "refs/tags/$tag"',
                  '[ -z "$(git status --porcelain)" ]'):
         assert line in text, line
@@ -491,8 +492,30 @@ def test_release_sh_is_docpdfs_with_the_name_swapped():
     assert "pypi" not in text.lower() and "twine" not in text
 
 
-FAKE_GIT = r'''
+# What a gate or another terminal changes while release.sh runs. state["changes"] holds
+# {"after": the start of a logged call, "nth": which such call, "set": new state}; both fakes, the
+# gates' stand-ins and the scanner's apply it as that call ends.
+CHANGES = r'''
+def changed(state, call):
+    hit = False
+    for c in state.get("changes", []):
+        if call.startswith(c["after"]):
+            c["nth"] -= 1
+            if c["nth"] == 0:
+                state.update(c["set"])
+            hit = True
+    return hit
+'''
+
+FAKE_CHANGE = CHANGES + r'''
 import json, os, sys
+state = json.load(open(os.environ["FAKE_STATE"], encoding="utf-8"))
+if changed(state, sys.argv[1]):
+    json.dump(state, open(os.environ["FAKE_STATE"], "w", encoding="utf-8"))
+'''
+
+FAKE_GIT = CHANGES + r'''
+import atexit, json, os, sys
 state_path = os.environ["FAKE_STATE"]
 state = json.load(open(state_path, encoding="utf-8"))
 a = sys.argv[1:]
@@ -502,10 +525,38 @@ def out(s=""):
     print(s)
 def save():
     json.dump(state, open(state_path, "w", encoding="utf-8"))
+atexit.register(lambda: changed(state, "git " + " ".join(a)) and save())
+def tag_object(tag):
+    # an annotated tag is an object of its own, never the commit it names
+    return "tag-object-of-" + state["tags"][tag]
 if a == ["rev-parse", "--show-toplevel"]:
     out(state["root"])
-elif a == ["status", "--porcelain"]:
+elif a in (["status", "--porcelain"], ["status", "--porcelain", "--untracked-files=all"]):
     sys.stdout.write(state["porcelain"])
+elif a == ["rev-parse", "--verify", "HEAD^{commit}"]:
+    out(state["head"])
+elif a == ["symbolic-ref", "--short", "-q", "HEAD"]:
+    if not state["branch"]:
+        sys.exit(1)
+    out(state["branch"])
+elif a[:2] == ["show", "-s"] and a[2] in ("--format=%P", "--format=%s") and len(a) == 4:
+    commit = state["history"][a[3]]
+    out(" ".join(commit["parents"]) if a[2].endswith("%P") else commit["subject"])
+elif a[:3] == ["diff-tree", "-r", "--name-only"] and len(a) == 5:
+    assert state["history"][a[4]]["parents"] == [a[3]], a
+    out("\n".join(state["history"][a[4]]["files"]))
+elif a[:2] == ["cat-file", "blob"] and len(a) == 3:
+    # The record is the only file read out of a commit; None: that commit has none.
+    commit, path = a[2].split(":", 1)
+    assert path == "tools/published-packs.json", a
+    if state["history"][commit].get("record") is None:
+        sys.exit(128)
+    sys.stdout.write(state["history"][commit]["record"])
+elif a[:3] == ["rev-parse", "-q", "--verify"] and len(a) == 4:
+    tag = a[3].rsplit("/", 1)[1]
+    if tag not in state["tags"]:
+        sys.exit(1)
+    out(tag_object(tag))
 elif a[0] == "log":
     # the commits no origin branch holds; the whole history adds any already-pushed outside author
     out("\n".join(state["authors"] if "--not" in a else state.get("all_authors", state["authors"])))
@@ -525,15 +576,21 @@ elif a[0] == "rev-parse":
         sys.exit(128)
     out(state["tags"][tag])
 elif a[0] == "tag":
-    tag = a[2]
+    tag, commit = a[2], a[5]
+    assert a[:2] == ["tag", "-a"] and a[3] == "-m" and len(a) == 6, a
     if tag in state["tags"]:
         print(f"fatal: tag '{tag}' already exists", file=sys.stderr)
         sys.exit(128)
-    state["tags"][tag] = state["head"]
+    state["tags"][tag] = commit
     save()
 elif a[:2] == ["push", "--atomic"]:
     if not state["push_ok"]:
         sys.exit(1)
+    source, _, branch = a[3].partition(":refs/heads/")
+    if source == "HEAD":                    # git pushes the branch that is checked out by now
+        source, branch = state["head"], state["branch"]
+    if branch:
+        state.setdefault("remote_branches", {})[branch] = source
     state["remote_tags"].append(a[4].rsplit("/", 1)[1])
     save()
 elif a[:2] == ["add", "--"]:
@@ -543,19 +600,29 @@ elif a[0] == "commit":
     # release.sh commits only the published record, by path, with a message.
     paths = a[a.index("--") + 1:]
     assert "-m" in a and paths and set(paths) <= set(state.get("staged", [])), a
-    state["head"] = state["head"] + "+"
+    parent, state["head"] = state["head"], state["head"] + "+"
+    with open(os.path.join(state["root"], paths[0]), "a+", encoding="utf-8") as f:
+        f.write(state.get("slipped_in", ""))        # an edit between the script's cp and its commit
+        f.seek(0)
+        committed = f.read()
+    state["history"][state["head"]] = {"parents": [parent], "subject": a[a.index("-m") + 1], "files": paths,
+                                       "record": committed}
     state.setdefault("commits", []).append({"message": a[a.index("-m") + 1], "paths": paths, "head": state["head"]})
     state["staged"] = []
     save()
 elif a[0] == "ls-remote":
-    sys.exit(0 if a[-1].rsplit("/", 1)[1] in state["remote_tags"] else 2)
+    tag = a[-1].rsplit("/", 1)[1]
+    if tag in state["remote_tags"]:
+        out(state.get("remote_objects", {}).get(tag) or tag_object(tag) + "\t" + a[-1])
+    elif "--exit-code" in a:
+        sys.exit(2)
 else:
     print("fake git: unexpected " + " ".join(a), file=sys.stderr)
     sys.exit(99)
 '''
 
-FAKE_GH = r'''
-import json, os, sys
+FAKE_GH = CHANGES + r'''
+import atexit, json, os, sys
 state_path = os.environ["FAKE_STATE"]
 state = json.load(open(state_path, encoding="utf-8"))
 a = sys.argv[1:]
@@ -563,6 +630,7 @@ with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as log:
     log.write("gh " + " ".join(a) + "\n")
 def save():
     json.dump(state, open(state_path, "w", encoding="utf-8"))
+atexit.register(lambda: changed(state, "gh " + " ".join(a)) and save())
 def emit(obj):
     print(json.dumps(obj))
 def opt(name):
@@ -606,6 +674,15 @@ if a[0] == "api":
         emit(state["releases"])
     elif path.startswith(f"{slug}/actions/workflows/pack-publish.yml/runs"):
         emit({"workflow_runs": state["runs"]})
+    elif path.startswith(f"{slug}/actions/workflows/test.yml/runs?head_sha=") and path.endswith("&per_page=100"):
+        # Every run it has, other commits' too: the script must look at head_sha itself.
+        if "test-runs" in state.get("gh_fails", {}):
+            gh_failure(state["gh_fails"]["test-runs"])
+        emit({"workflow_runs": state["test_runs"]})
+    elif path.startswith(f"{slug}/commits/") and path.endswith("/check-runs?check_name=ci-ok&per_page=100"):
+        if "check-runs" in state.get("gh_fails", {}):
+            gh_failure(state["gh_fails"]["check-runs"])
+        emit({"check_runs": state["check_runs"]})
     elif path.startswith(f"{slug}/releases/"):
         rid = int(path.rsplit("/", 1)[1])
         rel = [r for r in state["releases"] if r["id"] == rid][0]
@@ -767,6 +844,18 @@ def _shell(path: Path, body: str) -> None:
     path.chmod(0o755)
 
 
+def _run_on(commit: str, status: str = "completed") -> dict[str, Any]:
+    """A run of test.yml, as GitHub lists it."""
+    return {"head_sha": commit, "status": status}
+
+
+def _ci_ok(commit: str, conclusion: str | None = "success", *, id: int = 1, app: str = "github-actions",
+           name: str = "ci-ok") -> dict[str, Any]:
+    """A check run, as GitHub lists it; without a conclusion it's still going."""
+    return {"id": id, "name": name, "head_sha": commit, "app": {"slug": app},
+            "status": "completed" if conclusion else "in_progress", "conclusion": conclusion}
+
+
 def _bash() -> str:
     # The release Mac's /bin/bash is 3.2: the scripts must run there.
     return "/bin/bash" if sys.platform == "darwin" and Path("/bin/bash").exists() else (shutil.which("bash") or "bash")
@@ -782,10 +871,11 @@ class FakeRelease:
     """A temporary repo with release.sh, fake tools on PATH, and a state file both fakes share."""
 
     VERSION = "0.2.0"
+    START = "c0ffee"        # the commit a run begins on
 
-    def __init__(self, tmp: Path, *, en_host: str = "v0.2.0", th_host: str = "v0.2.0") -> None:
+    def __init__(self, tmp: Path, *, en_host: str = "v0.2.0", th_host: str = "v0.2.0", root: str = "my répo") -> None:
         self.tmp = tmp
-        self.root = tmp / "my répo"
+        self.root = tmp / root
         self.bin = tmp / "bin"
         self.log = tmp / "calls.log"
         self.state_path = tmp / "state.json"
@@ -801,7 +891,10 @@ class FakeRelease:
         (self.root / "tools/build_wheel.py").write_text(FAKE_BUILD_WHEEL, encoding="utf-8")
         shutil.copy(SCRIPTS / "bench_history.py", self.root / "scripts/bench_history.py")
         self.write_bench_history([{"version": self.VERSION, "date": "2026-01-02", "no_run": "made-up reason"}])
-        _shell(self.root / "scripts/vision-local.sh", 'echo "vision-local" >> "$FAKE_LOG"\nexit "${FAKE_VISION_RC:-0}"\n')
+        change = f'[ -z "${{FAKE_CHANGES:-}}" ] || "{sys.executable}" "{self.bin / "change_fake.py"}" '
+        (self.bin / "change_fake.py").write_text(FAKE_CHANGE, encoding="utf-8")
+        _shell(self.root / "scripts/vision-local.sh",
+               f'echo "vision-local" >> "$FAKE_LOG"\n{change} vision-local\nexit "${{FAKE_VISION_RC:-0}}"\n')
         _shell(self.root / "scripts/thorough-local.sh",
                'echo "thorough-local" >> "$FAKE_LOG"\nexit "${FAKE_THOROUGH_RC:-0}"\n')
         for name in ("test_release", "test_docs", "test_plugin_folder", "test_platform_table"):
@@ -817,12 +910,15 @@ class FakeRelease:
         _tool(self.bin, "gh", FAKE_GH)
         _tool(self.bin, "uv", FAKE_UV)
         (self.bin / "draw_fake.py").write_text(FAKE_DRAW, encoding="utf-8")
-        _shell(self.bin / "scanner", 'echo "scanner $*" >> "$FAKE_LOG"\nexit "${FAKE_SCAN_RC:-0}"\n')
+        _shell(self.bin / "scanner",
+               f'echo "scanner $*" >> "$FAKE_LOG"\n{change} scanner\nexit "${{FAKE_SCAN_RC:-0}}"\n')
         self.state: dict[str, Any] = {
             "root": str(self.root), "porcelain": "", "authors": ["RazorII"], "user": "RazorII",
-            "tags": {}, "tag_types": {}, "head": "c0ffee", "remote_tags": [], "push_ok": True,
+            "tags": {}, "tag_types": {}, "head": self.START, "branch": "main", "remote_tags": [], "push_ok": True,
             "immutable": True, "releases": [], "runs": [], "ci_fail": False, "publish_immutable": True,
             "ci_assets": {}, "ci_fail_assets": {},
+            "history": {self.START: {"parents": ["0ld"], "subject": "Bump the version", "files": ["README.md"]}},
+            "test_runs": [_run_on(self.START)], "check_runs": [_ci_ok(self.START)],     # GitHub's tests are green
             "environment": {"name": "pack-publish", "protection_rules": [
                 {"type": "required_reviewers", "prevent_self_review": False,
                  "reviewers": [{"type": "User", "reviewer": {"login": "RazorII"}}]}]},
@@ -892,12 +988,20 @@ class FakeRelease:
 
     def run(self, version: str | None = None, *, scan: str | None = SCAN, **env: str) -> subprocess.CompletedProcess[str]:
         """Run release.sh with ``RELEASE_SCAN=scan``; ``scan=None`` leaves the variable unset."""
+        published = self.root / "tools/published-packs.json"
+        self.state["history"][self.START].setdefault(
+            "record", published.read_text(encoding="utf-8") if published.exists() else None)
         self.state_path.write_text(json.dumps(self.state), encoding="utf-8")
         e = {k: v for k, v in os.environ.items() if k not in {"PDFINTAKE_RELEASE_STRICT", "RELEASE_SCAN", "VIRTUAL_ENV",
                                                                 "PDFINTAKE_DIST", "UV", "GITHUB_PATH"}}
         e.update(PATH=f"{self.bin}{os.pathsep}{e['PATH']}", FAKE_STATE=str(self.state_path), FAKE_LOG=str(self.log),
                  FAKE_DRAW=str(self.bin / "draw_fake.py"), PYTHON=sys.executable, HOME=str(self.tmp),
-                 PYTHONDONTWRITEBYTECODE="1", **env)
+                 PYTHONDONTWRITEBYTECODE="1")
+        e["PYTHONPATH"] = str(self.root / "src")        # the pdfintake of the checkout being released
+        e.pop("PYTHONSAFEPATH", None)
+        if self.state.get("changes"):
+            e["FAKE_CHANGES"] = "1"
+        e.update(env)
         if scan is not None:
             e["RELEASE_SCAN"] = scan
         proc = subprocess.run([_bash(), str(self.root / "scripts/release.sh"), version or self.VERSION],
@@ -910,6 +1014,21 @@ class FakeRelease:
 
     def index_of(self, prefix: str) -> int:
         return next(i for i, c in enumerate(self.calls()) if c.startswith(prefix))
+
+    def change(self, after: str, *, nth: int = 1, **state: Any) -> None:
+        """As the ``nth`` call that starts with ``after`` ends, the checkout or GitHub becomes ``state``."""
+        self.state.setdefault("changes", []).append({"after": after, "nth": nth, "set": state})
+
+    def record(self, earlier: dict[str, Any] | None = None) -> str:
+        """The published record this release writes on top of ``earlier`` (none yet), as the tool renders it."""
+        tool = _build_index()
+        index = json.loads((self.root / "src/pdfintake/langpacks/index.json").read_text(encoding="utf-8"))
+        return tool.render_record(tool.record_release(earlier or tool.load_record(None), index, self.root / "packs",
+                                                      self.VERSION))
+
+    def asked(self) -> list[str]:
+        """What GitHub was asked about its tests."""
+        return [c for c in self.calls() if "/test.yml/runs" in c or "/check-runs" in c]
 
     def tagged(self) -> bool:
         return any(c.startswith(("git tag", "git push")) for c in self.calls())
@@ -931,7 +1050,10 @@ def test_release_happy_path_publishes_an_immutable_release_with_every_pinned_dig
     assert "v0.2.0 is published as an immutable release" in proc.stdout
     order = [rel.index_of(p) for p in ("vision-local", "thorough-local", "gh api repos/RazorII/pdfintake/immutable-releases",
                                        "gh api repos/RazorII/pdfintake/environments/pack-publish",
-                                       "datawheel build packs/en", "scanner check", "git tag -a v0.2.0",
+                                       "datawheel build packs/en", "scanner check",
+                                       "gh api repos/RazorII/pdfintake/actions/workflows/test.yml/runs?head_sha=c0ffee&",
+                                       "gh api repos/RazorII/pdfintake/commits/c0ffee/check-runs?check_name=ci-ok&",
+                                       "git commit", "git tag -a v0.2.0",
                                        "git push --atomic", "gh release create v0.2.0", "gh workflow run pack-publish.yml",
                                        "gh run watch", "gh release upload v0.2.0", "gh release edit v0.2.0")]
     assert order == sorted(order), rel.calls()
@@ -1364,7 +1486,7 @@ def test_a_rerun_commits_no_second_record(rel: FakeRelease):
     assert proc.returncode == 0, proc.stderr
     assert len(rel.state["commits"]) == 1
     assert not any(c.startswith(("git add", "git commit", "git tag")) for c in rel.calls()), rel.calls()
-    assert "git push --atomic origin HEAD refs/tags/v0.2.0" in rel.calls()
+    assert "git push --atomic origin c0ffee+:refs/heads/main refs/tags/v0.2.0" in rel.calls()
 
 
 @posix
@@ -1459,6 +1581,291 @@ def test_an_outside_contributors_commit_already_on_github_doesnt_stop_a_release(
     proc = rel.run()
     assert "must be by" not in proc.stderr
     assert any(c.startswith("git log") and "HEAD --not --remotes=origin" in c for c in rel.calls())
+
+
+RECORD_SUBJECT = "Record the packs pdfintake 0.2.0 publishes"
+RECORD = "tools/published-packs.json"
+
+
+@posix
+@pytest.mark.parametrize("runs, checks, says", [
+    ([], [], "test.yml hasn't run on c0ffee"),
+    ([_run_on("0ther")], [_ci_ok("0ther")], "test.yml hasn't run on c0ffee"),
+    ([_run_on("c0ffee"), _run_on("c0ffee", "queued")], [_ci_ok("c0ffee")],
+     "test.yml is still running on c0ffee (queued)"),
+    ([_run_on("c0ffee")], [], "no ci-ok check run by GitHub Actions on c0ffee"),
+    ([_run_on("c0ffee")], [_ci_ok("0ther")], "no ci-ok check run by GitHub Actions on c0ffee"),
+    ([_run_on("c0ffee")], [_ci_ok("c0ffee", name="suite")], "no ci-ok check run by GitHub Actions on c0ffee"),
+    ([_run_on("c0ffee")], [_ci_ok("c0ffee", app="someone-elses-app")],
+     "no ci-ok check run by GitHub Actions on c0ffee"),
+    ([_run_on("c0ffee")], [_ci_ok("c0ffee", None)], "ci-ok on c0ffee hasn't finished (in_progress)"),
+    ([_run_on("c0ffee")], [_ci_ok("c0ffee", "failure")], "ci-ok on c0ffee concluded failure"),
+    # Listed oldest first and newest first: the newest decides either way.
+    ([_run_on("c0ffee")], [_ci_ok("c0ffee", id=1), _ci_ok("c0ffee", "failure", id=2)], "ci-ok on c0ffee concluded failure"),
+    ([_run_on("c0ffee")], [_ci_ok("c0ffee", "failure", id=2), _ci_ok("c0ffee", id=1)], "ci-ok on c0ffee concluded failure"),
+], ids=["never-ran", "ran-on-another-commit", "still-running", "no-ci-ok", "ci-ok-of-another-commit", "another-check",
+        "another-app", "unfinished", "red", "newer-red-last", "newer-red-first"])
+def test_release_refuses_to_tag_unless_githubs_tests_are_green_on_the_commit(
+        rel: FakeRelease, runs: list[dict[str, Any]], checks: list[dict[str, Any]], says: str):
+    rel.state.update(test_runs=runs, check_runs=checks)
+    proc = rel.run()
+    assert proc.returncode != 0 and says in proc.stderr, proc.stderr
+    assert not rel.tagged() and "commits" not in rel.state
+
+
+@posix
+def test_a_newer_green_ci_ok_replaces_an_older_red_one(rel: FakeRelease):
+    rel.state["check_runs"] = [_ci_ok("c0ffee", "failure", id=1), _ci_ok("c0ffee", id=3),
+                               _ci_ok("c0ffee", "failure", id=4, app="someone-elses-app")]
+    proc = rel.run()
+    assert proc.returncode == 0, proc.stderr
+
+
+@posix
+@pytest.mark.parametrize("kind, said", [("network", "error connecting to api.github.com"),
+                                        ("auth", "Bad credentials (HTTP 401)")])
+@pytest.mark.parametrize("question, what", [("test-runs", "test.yml's runs on c0ffee"),
+                                            ("check-runs", "the check runs of c0ffee")])
+def test_a_failure_to_ask_about_githubs_tests_is_reported_as_itself(
+        rel: FakeRelease, kind: str, said: str, question: str, what: str):
+    rel.state["gh_fails"] = {question: kind}
+    proc = rel.run()
+    assert proc.returncode != 0 and not rel.tagged() and "commits" not in rel.state
+    assert f"couldn't read {what} for RazorII/pdfintake: " in proc.stderr and said in proc.stderr, proc.stderr
+    assert "hasn't run" not in proc.stderr and "no ci-ok" not in proc.stderr
+
+
+@posix
+@pytest.mark.parametrize("change", [{"head": "beef"}, {"branch": "other"}, {"branch": ""},
+                                    {"porcelain": "?? new file.txt\n"}], ids=["head", "branch", "detached", "tree"])
+@pytest.mark.parametrize("during, seen", [("vision-local", "after the wheels were built"),
+                                          ("scanner", "before the record commit")])
+def test_a_checkout_that_changes_during_a_gate_tags_nothing(rel: FakeRelease, during: str, seen: str, change: dict[str, str]):
+    rel.change(during, **change)
+    proc = rel.run()
+    assert proc.returncode != 0 and f"this checkout changed while the release ran (seen {seen})" in proc.stderr, proc.stderr
+    assert "expected main at c0ffee with no changes" in proc.stderr and next(iter(change.values())).strip() in proc.stderr
+    assert not rel.tagged() and "commits" not in rel.state
+    assert not (rel.root / RECORD).exists(), "the record isn't written into a checkout that changed"
+    assert any(c.startswith("scanner") for c in rel.calls()) == (during != "vision-local")
+
+
+@posix
+@pytest.mark.parametrize("change", [{"head": "beef"}, {"head": "c0ffee++"}, {"branch": "other"},
+                                    {"porcelain": " M README.md\n"}], ids=["head", "head-on-top", "branch", "tree"])
+def test_a_checkout_that_changes_after_the_record_commit_isnt_tagged(rel: FakeRelease, change: dict[str, str]):
+    rel.state["history"]["beef"] = {"parents": ["0ld"], "subject": "Another change", "files": ["README.md"]}
+    rel.state["history"]["c0ffee++"] = {"parents": ["c0ffee+"], "subject": RECORD_SUBJECT, "files": [RECORD],
+                                         "record": rel.record()}
+    rel.change("git commit", **change)
+    proc = rel.run()
+    assert proc.returncode != 0 and "(seen before the tag)" in proc.stderr, proc.stderr
+    assert len(rel.state["commits"]) == 1 and not rel.tagged()
+
+
+@posix
+@pytest.mark.parametrize("change", [{"head": "beef"}, {"branch": "other"}, {"branch": ""}],
+                         ids=["head", "branch", "detached"])
+@pytest.mark.parametrize("after, nth", [("git cat-file -t", 2), ("git tag -a", 1)], ids=["before-tag", "after-tag"])
+def test_the_tag_and_the_push_name_the_record_commit_whatever_head_is_by_then(
+        rel: FakeRelease, after: str, nth: int, change: dict[str, str]):
+    """HEAD or the branch moves after the last check: while git looks whether the tag exists already,
+    or once the tag is made."""
+    rel.change(after, nth=nth, **change)
+    proc = rel.run()
+    assert proc.returncode == 0, proc.stderr
+    assert {k: rel.state[k] for k in change} == change, "the change came"
+    assert rel.state["tags"]["v0.2.0"] == rel.state["commits"][0]["head"] == "c0ffee+"
+    assert rel.state["remote_branches"] == {"main": "c0ffee+"}
+
+
+def _forgets(record: str) -> str:
+    """``record`` without what the releases before this one published."""
+    d = json.loads(record)
+    d["releases"] = d["releases"][-1:]
+    d["packs"].pop("zz")
+    return _build_index().render_record(d)
+
+
+def _with_an_earlier_release(rel: FakeRelease) -> dict[str, Any]:
+    """The commit the run begins on records v0.1.0 with a pack zz, which this release's index doesn't list."""
+    pins = json.loads(rel.record())["packs"]["th"]["1.0.0"]
+    earlier = {"record_version": 1, "releases": ["v0.1.0"], "packs": {"zz": {"3.0.0": dict(pins, release="v0.1.0")}}}
+    (rel.root / RECORD).write_text(_build_index().render_record(earlier), encoding="utf-8", newline="\n")
+    return earlier
+
+
+@posix
+def test_a_record_edited_while_the_script_commits_it_isnt_tagged(rel: FakeRelease):
+    rel.change("git add", slipped_in="junk\n")
+    proc = rel.run()
+    assert proc.returncode != 0 and not rel.tagged(), proc.stderr
+    assert rel.state["history"]["c0ffee+"]["record"].endswith("}\njunk\n"), "the edit was committed"
+    assert f"{RECORD} in c0ffee+ isn't what this script records on top of c0ffee" in proc.stderr
+    assert "(seen before the tag)" in proc.stderr
+
+
+@posix
+@pytest.mark.parametrize("case", ["right", "forgets-an-earlier-release", "not-json", "deleted",
+                                  "tested-commit-has-a-broken-record"])
+def test_a_rerun_takes_a_record_commit_for_the_scripts_own_only_with_the_scripts_record(rel: FakeRelease, case: str):
+    """HEAD has the script's subject and changes only the record. What the record holds decides
+    whether GitHub is asked about the parent or about HEAD, which it never tested."""
+    right = rel.record(_with_an_earlier_release(rel))
+    parent = (rel.root / RECORD).read_text(encoding="utf-8") if case != "tested-commit-has-a-broken-record" else "junk\n"
+    held = {"forgets-an-earlier-release": _forgets(right), "not-json": right + "junk\n", "deleted": None}.get(case, right)
+    rel.state["history"]["c0ffee"]["record"] = parent
+    rel.state["history"]["beef"] = {"parents": ["c0ffee"], "subject": RECORD_SUBJECT, "files": [RECORD], "record": held}
+    rel.state["head"] = "beef"
+    if held is None:
+        (rel.root / RECORD).unlink()
+    else:
+        (rel.root / RECORD).write_text(held, encoding="utf-8", newline="\n")
+    proc = rel.run()
+    if case == "right":
+        assert proc.returncode == 0, proc.stderr
+        assert rel.state["tags"]["v0.2.0"] == "beef" and "commits" not in rel.state
+        assert "zz" in json.loads(held)["packs"]
+        return
+    assert proc.returncode != 0 and "test.yml hasn't run on beef" in proc.stderr, proc.stderr
+    assert f"{RECORD} in beef isn't what this script records on top of c0ffee" in proc.stderr
+    assert "To release c0ffee, go back to it" in proc.stderr
+    assert ("isn't valid JSON" in proc.stderr) == (case == "tested-commit-has-a-broken-record")
+    assert not rel.tagged() and "commits" not in rel.state
+
+
+@posix
+def test_a_detached_head_is_released_as_the_push_allows(rel: FakeRelease):
+    """No rule of the script's own about the branch: git refuses the push of a detached HEAD itself."""
+    rel.state["branch"] = ""
+    proc = rel.run()
+    assert proc.returncode == 0, proc.stderr
+
+
+@posix
+def test_a_rerun_on_the_record_commit_asks_about_its_parent(rel: FakeRelease):
+    rel.state["push_ok"] = False
+    assert rel.run().returncode != 0
+    assert rel.state["head"] == "c0ffee+"
+    rel.state["push_ok"] = True
+    rel.log.unlink()
+    proc = rel.run()
+    assert proc.returncode == 0, proc.stderr
+    assert len(rel.asked()) == 2 and all("c0ffee&" in c or "c0ffee/" in c for c in rel.asked()), rel.asked()
+
+
+@posix
+@pytest.mark.parametrize("commit", [
+    {"parents": ["c0ffee"], "subject": RECORD_SUBJECT, "files": [RECORD, "src/pdfintake/flow.py"]},
+    {"parents": ["c0ffee"], "subject": RECORD_SUBJECT, "files": ["src/pdfintake/flow.py"]},
+    {"parents": ["c0ffee"], "subject": "Something else", "files": [RECORD]},
+    {"parents": ["c0ffee"], "subject": "Record the packs pdfintake 0.1.0 publishes", "files": [RECORD]},
+    {"parents": ["c0ffee", "0ther"], "subject": RECORD_SUBJECT, "files": [RECORD]},
+    {"parents": [], "subject": RECORD_SUBJECT, "files": [RECORD]},
+], ids=["another-file-too", "another-file", "another-subject", "another-release", "merge", "first-commit"])
+def test_a_commit_that_isnt_the_scripts_own_record_is_asked_about_itself(rel: FakeRelease, commit: dict[str, Any]):
+    rel.state["head"] = "beef"
+    rel.state["history"]["beef"] = dict(commit, record=rel.record())     # the record itself is right
+    proc = rel.run()
+    assert proc.returncode != 0 and "test.yml hasn't run on beef" in proc.stderr, proc.stderr
+    assert not rel.tagged() and "commits" not in rel.state
+
+
+@posix
+def test_a_record_commit_that_isnt_the_scripts_own_isnt_tagged(rel: FakeRelease):
+    """A commit on top of the tested one, made while the script records: one more file is enough."""
+    rel.state["history"]["beef"] = {"parents": ["c0ffee"], "subject": RECORD_SUBJECT, "files": [RECORD, "README.md"],
+                                    "record": rel.record()}
+    rel.change("git commit", head="beef")
+    proc = rel.run()
+    assert proc.returncode != 0 and "(seen before the tag)" in proc.stderr and not rel.tagged(), proc.stderr
+
+
+@posix
+def test_a_rerun_of_a_published_release_doesnt_need_githubs_old_runs(rel: FakeRelease):
+    assert rel.run().returncode == 0
+    rel.state.update(test_runs=[], check_runs=[])           # GitHub deletes old runs
+    rel.log.unlink()
+    proc = rel.run()
+    assert proc.returncode == 0, proc.stderr
+    assert rel.asked() == []
+
+
+@posix
+def test_another_tag_of_this_name_on_github_doesnt_answer_for_the_tests(rel: FakeRelease):
+    """Only this checkout's own tag shows that the release got past the tests."""
+    rel.state.update(test_runs=[], check_runs=[], remote_tags=["v0.2.0"],
+                     remote_objects={"v0.2.0": "someone-elses-tag\trefs/tags/v0.2.0"})
+    proc = rel.run()
+    assert proc.returncode != 0 and "test.yml hasn't run on c0ffee" in proc.stderr, proc.stderr
+    assert not rel.tagged() and "commits" not in rel.state
+
+
+# --- what the gates import
+
+def _package(folder: Path, version: str) -> Path:
+    (folder / "pdfintake").mkdir(parents=True)
+    (folder / "pdfintake/__init__.py").write_text(f'__version__ = "{version}"\n', encoding="utf-8")
+    return folder
+
+
+@posix
+@pytest.mark.parametrize("version", ["0.2.0", "0.1.9"])
+def test_release_refuses_a_python_that_imports_another_pdfintake(rel: FakeRelease, tmp_path: Path, version: str):
+    other = _package(tmp_path / "other checkout" / "src", version)
+    proc = rel.run(PYTHONPATH=str(other))
+    assert proc.returncode != 0, proc.stdout
+    assert str(other.resolve() / "pdfintake") in proc.stderr and str(rel.root.resolve() / "src/pdfintake") in proc.stderr
+    assert 'PYTHONPATH="$PWD/src"' in proc.stderr
+    assert "vision-local" not in rel.calls() and not any(c.startswith("gh ") for c in rel.calls())
+
+
+@posix
+def test_release_refuses_a_checkout_that_imports_as_another_version(rel: FakeRelease):
+    init = rel.root / "src/pdfintake/__init__.py"
+    init.write_text('__version__ = "0.2.0"\n__version__ = "0.1.9"\n', encoding="utf-8")
+    proc = rel.run()
+    assert proc.returncode != 0 and "imports pdfintake 0.1.9 from" in proc.stderr, proc.stderr
+    assert "this release is 0.2.0" in proc.stderr and "vision-local" not in rel.calls()
+
+
+@posix
+def test_release_refuses_a_python_without_pdfintake(rel: FakeRelease, tmp_path: Path):
+    broken = tmp_path / "broken"
+    (broken / "pdfintake").mkdir(parents=True)
+    (broken / "pdfintake/__init__.py").write_text("import a_module_that_isnt_there\n", encoding="utf-8")
+    proc = rel.run(PYTHONPATH=str(broken))
+    assert proc.returncode != 0 and "can't import pdfintake" in proc.stderr and "Traceback" not in proc.stderr
+    assert "vision-local" not in rel.calls()
+
+
+@posix
+@pytest.mark.parametrize("linked", ["neither", "checkout", "import path"])
+def test_the_import_check_compares_folders_not_spellings(tmp_path: Path, linked: str):
+    rel = FakeRelease(tmp_path, root="my répo 📦 copy")
+    link = tmp_path / "a link"
+    link.symlink_to(rel.root, target_is_directory=True)
+    if linked == "checkout":
+        rel.state["root"] = str(link)
+    proc = rel.run(PYTHONPATH=str((link if linked == "import path" else rel.root) / "src"))
+    assert proc.returncode == 0, proc.stderr
+
+
+@posix
+def test_the_child_gates_start_python_where_the_import_check_does():
+    """release.sh asks once what PYTHON imports. That holds for its two child scripts while they run
+    the same PYTHON from the checkout's top folder and set nothing that changes what it imports."""
+    for name in ("vision-local.sh", "thorough-local.sh"):
+        text = (SCRIPTS / name).read_text(encoding="utf-8")
+        assert 'root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"\ncd "$root"\n' in text, name
+        report = f'- "$work/{name.split("-")[0]}.xml"'
+        assert 'py="${PYTHON:-python3}"' in text, name
+        assert re.findall(r'"\$py" (\S+ \S+)', text) == ["-m pytest", report], name
+        assert not re.search(r"PYTHON(PATH|HOME|SAFEPATH|NOUSERSITE)", text), name
+    release = (SCRIPTS / "release.sh").read_text(encoding="utf-8")
+    assert release.index("import pdfintake\n") < release.index("scripts/bench_history.py check")
+    for name in ("vision-local.sh", "thorough-local.sh"):
+        assert f'\nPYTHON="$py" scripts/{name}\n' in release
 
 
 # --- vision-local.sh

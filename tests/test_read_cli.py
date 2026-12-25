@@ -613,6 +613,19 @@ class _StopsInside:
         signal.raise_signal(self.number)
 
 
+def _swallowed_stop(number: int) -> str:
+    """A stop signal that arrives while a library call takes an argument, whose own error then hides it."""
+    take = ctypes.pythonapi.PyObject_Repr
+    was, take.argtypes = take.argtypes, [ctypes.c_void_p]
+    try:
+        take(_StopsInside(number))
+    except ctypes.ArgumentError:
+        return "lost"
+    finally:
+        take.argtypes = was
+    return "raised nothing"
+
+
 @pytest.fixture
 def stop_signals() -> Iterator[list[Any]]:
     """The two stop signals as a program started in a terminal has them: one started in the background of a
@@ -644,14 +657,7 @@ def test_a_stop_signal_a_library_swallowed_still_ends_the_call(env: Env, tmp_pat
 
     def check(seal: integrity.InputSeal) -> None:      # both commands call it while they read an input
         if seal.paths == [at] and not lost:
-            take = ctypes.pythonapi.PyObject_Repr
-            was, take.argtypes = take.argtypes, [ctypes.c_void_p]
-            try:
-                take(_StopsInside(number))
-            except ctypes.ArgumentError:
-                lost.append("lost")
-            finally:
-                take.argtypes = was
+            lost.append(_swallowed_stop(number))
         real(seal)
 
     monkeypatch.setattr(integrity.InputSeal, "check", check)
@@ -668,6 +674,37 @@ def test_a_stop_signal_a_library_swallowed_still_ends_the_call(env: Env, tmp_pat
         assert not (tmp_path / "out.jsonl").exists()
         assert len([r for r in rows_of(out) if "format" in r] if out else []) == (2 if last and not extra else 0)
     assert [signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)] == stop_signals
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("name,code", [("SIGINT", cli.EXIT_INTERRUPTED), ("SIGTERM", 128 + 15)])
+def test_a_stop_after_the_last_input_writes_no_file(env: Env, tmp_path: Path, untouched, stop_signals: list[Any],
+                                                    command: str, name: str, code: int,
+                                                    monkeypatch: pytest.MonkeyPatch,
+                                                    capsys: pytest.CaptureFixture[str]):
+    # Every input is read and checked; the stop comes, and is swallowed, before the export is written.
+    files, folder = [text_pdf(tmp_path / f"{n}.pdf") for n in range(2)], tmp_path / "out"
+    folder.mkdir()
+    there = folder / "there.jsonl"
+    there.write_bytes(b"an older export, made up\n")
+    untouched(*files, there)
+    lost: list[str] = []
+    real = ocrtext.export_all
+
+    def export_all(*a: Any, **k: Any) -> ocrtext.Exported:
+        got = real(*a, **k)
+        lost.append(_swallowed_stop(getattr(signal, name)))
+        return got
+
+    monkeypatch.setattr(ocrtext, "export_all", export_all)
+    for n, extra in enumerate((("-o", folder / "new.jsonl"), ("-o", there, "--overwrite")), start=1):
+        try:
+            got = cli.main([command, *map(str, files), *map(str, extra)])
+        except SystemExit as exc:
+            got = exc.code
+        out = capsys.readouterr().out
+        assert (got, lost) == (code, ["lost"] * n) and "2 read" not in out
+        assert [p.name for p in folder.iterdir()] == ["there.jsonl"] and env.work_left() == []
 
 
 # --------------------------------------------------------------------------- names no file has, and "~"

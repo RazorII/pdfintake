@@ -9,6 +9,8 @@ use; the ones below are a short sample of common Hungarian and rival words.
 from __future__ import annotations
 
 import json
+import random
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -306,6 +308,118 @@ def test_no_document_rule_when_most_text_pages_are_another_language():
 def test_a_sparse_page_with_english_words_stays_with_the_base_pack():
     p = run([sig(0, HU), sig(1, ["the and of to the"])])
     assert p.pages[1].pack == "en" and p.pages[1].composition == "base"
+
+
+# --------------------------------------------------------------------------- words Hungarian shares with others
+#
+# "meg" is also Norwegian (me) and "nem" also Danish (easy). A pack marks such words of its list as
+# shared: they don't outweigh the language identifier on a page with a full window.
+
+HU_SHARED = ["meg", "nem", "volt", "mint"]
+NB_NOTES = ["Ring meg i morgen.", "Send meg skjemaet når det er ferdig.", "Skriv til meg snart.",
+            "Kan du hjelpe meg med flyttingen?", "Takk for at du ventet på meg.", "Gi meg beskjed hvis noe endrer seg.",
+            "Hun fortalte meg om reisen.", "Det gleder meg å høre at dere har det bra.", "Mor ber meg hilse til alle.",
+            "Møt meg utenfor biblioteket klokka fem."]
+NN_NOTES = ["Ring meg i morgon.", "Send meg skjemaet når det er ferdig.", "Skriv til meg snart.",
+            "Kan du hjelpe meg med flyttinga?", "Gje meg beskjed om noko endrar seg.", "Ho fortalde meg om reisa.",
+            "Mor bed meg helse til alle.", "Eg gler meg til ferien."]
+DA_NOTES = ["Det er nem at samle.", "Opskriften er nem og billig.", "Vejen dertil er nem at finde.", "Opgaven var ikke nem.",
+            "En nem løsning findes ikke.", "Den nye formular er nem at udfylde.", "Betalingen er nem og sikker.",
+            "Bogen er nem at læse."]
+HU_NOTES = ["Kedves Mari, nem tudom, mikor jövök haza.", "Kérlek, ne várj meg engem, nem lesz késő.",
+            "Nem volt időm írni.", "Ezt a levelet nem kaptam meg.", "Kérem, küldje meg a számlát.",
+            "A csomag nem érkezett meg.", "Nem értem a kérdést.", "A pénzt nem kaptam meg időben.",
+            "Ma nem megyek dolgozni."]
+SCANDINAVIAN_NOTES = {"no": NB_NOTES, "nn": NN_NOTES, "da": DA_NOTES}
+
+HU_SHARED_ENTRY = entry("hu", size=12_350_405, detect_block={
+    **HU_ENTRY.detect, "function_words": {**HU_ENTRY.detect["function_words"], "shared": HU_SHARED}})
+GMQ_ENTRY = entry("gmq", codes=("no", "nn", "da", "sv"), detect_block={
+    "osd_scripts": ["Latin"], "langid": {"codes": ["no", "nn", "da", "sv"], "close_group": ["nb"]}})
+
+
+def with_shared(*more: FakeEntry) -> FakeIndex:
+    """INDEX with the Hungarian pack marking its shared words, and any more packs."""
+    return FakeIndex(1, tuple(HU_SHARED_ENTRY if e.id == "hu" else e for e in INDEX.entries) + more)
+
+
+def note_groups(notes: Sequence[str], size: int, count: int = 20) -> list[list[str]]:
+    """``count`` random groups of ``size`` sentences, the same ones on every run."""
+    rng = random.Random(f"{notes[0]}{size}")
+    return [rng.sample(list(notes), size) for _ in range(count)]
+
+
+def planned(lines: Sequence[str], index: FakeIndex, lang: Sequence[str] = ()) -> LanguagePlan:
+    """The settled plan of one page, with every pack of the index installed."""
+    installed = frozenset(e.id for e in index.entries)
+    p = langplan.resolve_unsure(run([sig(0, lines)], index=index, installed=installed, lang=lang), index)
+    check_codes(p)
+    return p
+
+
+@pytest.fixture
+def real_identifier() -> None:
+    pytest.importorskip("py3langid", reason="the language identifier py3langid isn't installed")
+
+
+@pytest.mark.parametrize("code", sorted(SCANDINAVIAN_NOTES))
+def test_a_letter_with_only_shared_words_is_not_hungarian(real_identifier, code):
+    notes = SCANDINAVIAN_NOTES[code]
+    for lines in [notes[:6], *note_groups(notes, 6)]:
+        s = sig(0, lines)
+        assert s.windows and detect.function_word_score(s.checker_read, frozenset(HU_WORDS), frozenset(RIVALS)).hits >= 3
+        without = planned(lines, with_shared())                       # no pack for the language: English, and it says so
+        assert packs(without) == ["en"] and "no_pack_for_language" in without.warnings, lines
+        p = planned(lines, with_shared(GMQ_ENTRY))
+        assert packs(p) == ["gmq"] and p.confident and p.warnings == [] and p.pages[0].warnings == [], lines
+
+
+@pytest.mark.parametrize("size", [3, 6])
+def test_shared_words_leave_hungarian_letters_as_they_were(real_identifier, size):
+    for lines in [HU_NOTES[:size], *note_groups(HU_NOTES, size)]:
+        before = planned(lines, INDEX)
+        assert planned(lines, with_shared()) == before, lines
+        assert packs(planned(lines, with_shared(GMQ_ENTRY))) == packs(before), lines
+
+
+def test_on_a_short_page_the_shared_words_decide_but_lang_wins(real_identifier):
+    lines = NB_NOTES[:3]
+    index = with_shared(GMQ_ENTRY)
+    assert sig(0, lines).windows == []                                # under 120 characters
+    plain = planned(lines, index)
+    assert packs(plain) == ["hu"] and plain.confident
+    for code, pack in (("no", "gmq"), ("en", "en")):
+        p = planned(lines, index, lang=[code])
+        assert packs(p) == [pack] and p.pages[0].composition == "hint"
+
+
+def test_a_short_page_with_a_word_of_its_own_keeps_hungarian_against_lang(real_identifier):
+    lines = ["Ezt a levelet nem kaptam meg.", "Nem értem a kérdést.", "Kérem, küldje meg a számlát."]
+    s = sig(0, lines)
+    assert s.windows == []
+    own = frozenset(HU_WORDS) - frozenset(HU_SHARED)
+    assert detect.function_word_score(s.checker_read, own, frozenset()).hits == 1              # "ezt"
+    assert packs(planned(lines, with_shared(GMQ_ENTRY), lang=["no"])) == ["hu"]
+
+
+def test_one_word_of_its_own_among_many_shared_ones_is_enough(stub_ident):
+    """Only a page with nothing but shared words goes to the identifier, whatever that would say."""
+    stub_ident({"*": [("no", 0.99)]})
+    shared_only = ["nem meg volt mint " * 10]
+    index = with_shared(GMQ_ENTRY)
+    assert sig(0, shared_only).windows and packs(planned(shared_only, index)) == ["gmq"]
+    p = planned([*shared_only, "hogy"], index)
+    assert packs(p) == ["hu"] and p.pages[0].languages[0].by == "function_words"
+
+
+def test_shared_words_are_compared_as_the_page_score_compares_them():
+    """Capitals and a decomposed accent in ``shared`` still name the pack's own word."""
+    fw = {"words": ["még", "hogy"], "shared": [unicodedata.normalize("NFD", "MÉG")]}
+    e = entry("hu", detect_block={"osd_scripts": ["Latin"], "function_words": fw})
+    assert langplan._only_shared(build.engine_read("rapidocr", ["Még még"]), e)
+    assert not langplan._only_shared(build.engine_read("rapidocr", ["Még hogy"]), e)
+    plain = entry("hu", detect_block={"osd_scripts": ["Latin"], "function_words": {"words": ["még"]}})
+    assert not langplan._only_shared(build.engine_read("rapidocr", ["még"]), plain)          # nothing marked
 
 
 # --------------------------------------------------------------------------- document_rule, unit cases

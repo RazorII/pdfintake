@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -416,6 +417,43 @@ def test_function_word_defaults_are_langplans() -> None:
     assert hu.detect.fw_ratio == langplan.FW_RATIO_DEFAULT and hu.detect.fw_min_hits == langplan.FW_MIN_HITS_DEFAULT
 
 
+def test_a_shared_word_must_be_one_of_the_packs_words(en: manifest.Manifest) -> None:
+    d = raw("hu")
+    words = d["detect"]["function_words"]["words"]
+    assert parse(to_bytes(d), base=en).detect.shared == frozenset()          # optional
+    d["detect"]["function_words"]["shared"] = [words[0], "zzz"]
+    assert has(problems(d, en), "$.detect.function_words.shared[1]", "'zzz'", "isn't in words")
+    assert not has(problems(d, en), "$.detect.function_words.shared[0]")
+    with pytest.raises(PackError) as e:
+        parse(to_bytes(d), base=en)
+    assert e.value.code == "invalid_manifest"
+    # the same word in another form or in capitals, as the page score compares them
+    d["detect"]["function_words"]["shared"] = [unicodedata.normalize("NFD", "ÉS")]
+    assert "és" in words and problems(d, en) == []
+
+
+def test_the_kit_writes_shared_words_back_and_adds_nothing_without_them() -> None:
+    """``kit choose`` and ``kit verify`` write a manifest from the loaded one (``manifest_json``)."""
+    from pdfintake.kit.bench import manifest_json
+
+    packs = Path(__file__).resolve().parents[1] / "packs"
+    base = parse((packs / "en" / "manifest.json").read_bytes())
+    d = json.loads((packs / "hu" / "manifest.json").read_text(encoding="utf-8"))
+    fw = d["detect"]["function_words"]
+    fw.pop("shared", None)
+    plain = manifest_json(parse(to_bytes(d), base=base))
+    assert plain["detect"]["function_words"] == {"words": sorted(fw["words"]), "rivals": sorted(fw["rivals"]),
+                                                 "min_hits": fw["min_hits"], "ratio": fw["ratio"]}
+    fw["shared"] = ["volt", "nem", "mint", "meg"]
+    marked = parse(to_bytes(d), base=base)
+    assert marked.detect.shared == {"meg", "mint", "nem", "volt"}
+    out = manifest_json(marked)
+    assert out["detect"]["function_words"].pop("shared") == ["meg", "mint", "nem", "volt"]
+    assert to_bytes(out) == to_bytes(plain)                                  # nothing else changed
+    again = parse(to_bytes(manifest_json(marked)), base=base)
+    assert again.detect == marked.detect
+
+
 def test_pack_schema_doc_states_the_exact_third() -> None:
     doc = (Path(__file__).resolve().parents[1] / "docs" / "pack-schema.md").read_text(encoding="utf-8")
     assert "`ratio` 1/3, the exact third" in doc and "0.334" not in doc
@@ -580,6 +618,8 @@ _DEL = object()
 _BENCH_ROW = {"metrics": {"words": [0.9, 0.95, 1.0]}, "worst_page": 0.8, "seconds_per_page": 1.2,
               "selection": {"policy": "maximin-v1", "margin": 0.02}}
 
+FORTY_ONE = [f"w{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(41)]
+
 VALID = [
     lambda d: None,
     _set("title", "Thai (test)"),
@@ -610,6 +650,9 @@ VALID = [
     _set("models.1.file", "a.sox"),
     _set("models.0.file", "so.traineddata"),
     _set("canary.must_find", ["4521", " x "]),
+    _set("detect.function_words", {"words": ["ett", "to"]}),
+    _set("detect.function_words", {"words": ["ett", "to"], "shared": ["to"]}),
+    _set("detect.function_words", {"words": FORTY_ONE, "shared": FORTY_ONE[:40]}),
 ]
 # Model file names: the six code suffixes the schema's noCodeSuffix names (any case), and names that
 # pass noCodeSuffix but fail the base file pattern. Blank must_find entries. (decided 2026-11-05)
@@ -640,6 +683,9 @@ INVALID = [
     _set("readers.default.engines.0.params.lang", None),
     _set("readers.default.fallback", "both"),
     _set("detect.function_words", {"words": ["x"], "min_hits": 0}),
+    _set("detect.function_words", {"words": FORTY_ONE, "shared": FORTY_ONE}),
+    _set("detect.function_words", {"words": ["x"], "shared": [""]}),
+    _set("detect.function_words", {"words": ["x"], "shared": "x"}),
     _set("readers.Default", {"engines": [], "pick": {}, "fallback": "none"}),
     _set("bench.corpus", "public"),
     _set("detect.probe.min_conf", 1.5),

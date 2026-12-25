@@ -354,6 +354,39 @@ def test_hu_function_words_hold_against_every_launch_language() -> None:
         assert langplan._fires(score, fw) == (lang == "hu"), (lang, score)
 
 
+# Made-up notes that hold "meg" (Norwegian for me) or "nem" (Danish for easy), which are Hungarian words too.
+SHARED_WORD_NOTES = {
+    "no": ["Ring meg i morgen.", "Send meg skjemaet når det er ferdig.", "Skriv til meg snart.",
+           "Kan du hjelpe meg med flyttingen?", "Takk for at du ventet på meg.", "Gi meg beskjed hvis noe endrer seg."],
+    "nn": ["Ring meg i morgon.", "Send meg skjemaet når det er ferdig.", "Skriv til meg snart.",
+           "Kan du hjelpe meg med flyttinga?", "Gje meg beskjed om noko endrar seg.", "Ho fortalde meg om reisa."],
+    "da": ["Det er nem at samle.", "Opskriften er nem og billig.", "Vejen dertil er nem at finde.",
+           "Opgaven var ikke nem.", "En nem løsning findes ikke.", "Den nye formular er nem at udfylde."],
+}
+
+
+def test_no_letter_in_a_language_we_know_goes_to_a_pack_by_shared_words_alone() -> None:
+    """The real index's Hungarian entry marks the words that Norwegian and Danish have too, so a letter
+    with no other Hungarian word goes to the language identifier."""
+    from fixtures import build
+    from pdfintake.ocr import detect, langplan
+    from pdfintake.types import ScriptCall
+
+    idx = _real_index()
+    hu = idx.get("hu")
+    assert hu is not None
+    if not hu.detect["function_words"].get("shared"):
+        pytest.skip("the hu pack declares no shared words yet")
+    for code, lines in SHARED_WORD_NOTES.items():
+        eng = build.engine_read("tesseract", lines)
+        page = detect.PageSignals(index=0, osd=None, script=ScriptCall("Latin", 30.0, "osd", 85.0), eng_read=eng,
+                                  checker_read=build.engine_read("rapidocr", lines, role="checker"), probes={},
+                                  windows=detect.language_windows(eng), mixed=detect.MixedScript(False, None, 0, None))
+        p = langplan.plan([page], idx, lang=(), force_lang=(), installed=frozenset(e.id for e in idx.entries),
+                          fetch="auto")
+        assert p.pages[0].pack != "hu", code
+
+
 def _thaw(v: Any) -> Any:
     if isinstance(v, (dict,)) or hasattr(v, "items"):
         return {k: _thaw(x) for k, x in v.items()}
@@ -495,6 +528,18 @@ def test_detect_copy_reduces_probe() -> None:
     assert detect_copy(d) == {"osd_scripts": ["Thai"], "probe": True}
     assert detect_copy({"osd_scripts": []}) == {"osd_scripts": [], "probe": False}
     assert pack_index.wheel_name("pdfintake-lang-th", "1.2.3") == "pdfintake_lang_th-1.2.3-py3-none-any.whl"
+
+
+def test_the_index_carries_shared_function_words(tmp_path: Path) -> None:
+    """``detect_copy`` and the index's own schema take ``shared`` from the manifest's, limits included."""
+    hu = json.loads((TESTS / "fixtures" / "packs" / "hu" / "manifest.json").read_text(encoding="utf-8"))
+    hu["detect"]["function_words"]["shared"] = ["és"]
+    d = fixture()
+    e = next(x for x in d["packs"] if x["id"] == "hu")
+    e["detect"] = detect_copy(hu["detect"])
+    assert load(write(tmp_path, d)).get("hu").detect["function_words"]["shared"] == ("és",)
+    e["detect"]["function_words"]["shared"] = ["és"] * 41
+    assert any("function_words.shared" in p and "at most 40" in p for p in problems_of(tmp_path, d))
 
 
 def test_url_problems_is_for_entry_urls_and_redirect_problems_for_redirects() -> None:

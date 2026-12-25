@@ -44,7 +44,7 @@ $.models[0].source: has a query string
 
 - `osd_scripts`: the Tesseract OSD scripts that point to this pack.
 - `langid`: `{codes, close_group?}`: language identifier codes for this pack, and the close group (languages that always need the user's answer).
-- `function_words`: `{words, rivals?, min_hits?, ratio?}` for a function-word page score (defaults: `min_hits` 3, `ratio` 1/3, the exact third: the pack's words must reach a third of the rival words; a manifest that writes it out gives `0.3333333333333333`).
+- `function_words`: `{words, rivals?, min_hits?, ratio?, shared?}` for a function-word page score (defaults: `min_hits` 3, `ratio` 1/3, the exact third: the pack's words must reach a third of the rival words; a manifest that writes it out gives `0.3333333333333333`). `shared` marks the words of `words` that other languages have too (at most 40): when they are a page's only hits, the language identifier decides the page if it has enough text, and on a shorter page `--lang` wins over the words.
 - `probe`: `{use, min_chars, min_conf, min_line_chars?}`: a cheap engine read that trips on this pack's script. The `use` has role `probe`. `min_line_chars` defaults to 2. A line counts only when the pack's script is at least `detect.PROBE_LINE_MIN_SHARE` (0.5) of the line's letters, so the stray characters a probe reads into Latin text don't add up.
 
 ### Reader sets

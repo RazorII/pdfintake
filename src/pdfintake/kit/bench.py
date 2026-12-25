@@ -288,6 +288,8 @@ def manifest_json(m: "Manifest") -> dict[str, Any]:
     if m.detect.function_words:
         det["function_words"] = {"words": sorted(m.detect.function_words), "rivals": sorted(m.detect.rivals),
                                  "min_hits": m.detect.fw_min_hits, "ratio": m.detect.fw_ratio}
+        if m.detect.shared:
+            det["function_words"]["shared"] = sorted(m.detect.shared)
     if m.detect.probe is not None:
         p = m.detect.probe
         det["probe"] = {"use": {"id": p.use.id, "engine": p.use.engine, "role": p.use.role,

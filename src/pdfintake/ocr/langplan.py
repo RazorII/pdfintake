@@ -21,7 +21,10 @@ of every page. ``resolve_unsure`` then settles the pages it wasn't sure of. The 
    gets the note ``mixed_script_unchecked``. Lines are never swapped between reads.
 4. **Latin language.** The function-word rule (on the RapidOCR Latin checker read) picks a
    pack that has word lists when its words reach ``min_hits`` and ``ratio`` times the rival words
-   (``hits >= ratio * rival_hits - 1e-9``; the exact third ships as 0.3333333333333333).
+   (``hits >= ratio * rival_hits - 1e-9``; the exact third ships as 0.3333333333333333). A pack
+   marks the words of its list that other languages have too as ``shared``. When a page's only
+   hits are shared words, the words don't decide a page with at least one full window of
+   ``LANGID_WINDOW`` characters; on a page with less text they do, but ``--lang`` wins over them.
    Otherwise py3langid decides: probability of at least ``LANGID_MIN_PROB`` on the page and
    ``DOC_AGREE`` of its 120-character windows agreeing. When the top language belongs to a close
    group (``CLOSE_GROUPS``), the group is judged as one: its members' summed probability and the
@@ -86,7 +89,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from ..errors import SetupError, UsageError
-from ..types import LangCall, ScriptCall
+from ..types import EngineRead, LangCall, ScriptCall
 from . import detect
 from .detect import FWScore, LangWindow, PageSignals, function_word_score
 
@@ -101,7 +104,9 @@ OSD_NONLATIN_MIN_CONF = 5.0; LATIN_ENG_MIN_MEANCONF = 60.0; LANGID_MIN_PROB = 0.
 LANGID_WINDOW = 120; DOC_AGREE = 2 / 3; SECOND_LANG_MIN_WINDOWS = 3; SECOND_LANG_MIN_SHARE = 0.2
 CLOSE_GROUPS = (("hr", "bs", "sr"), ("cs", "sk"), ("id", "ms"), ("da", "no", "nb", "nn", "sv"))
 
-# The function-word page rule (the word lists themselves are pack data).
+# The function-word page rule (the word lists themselves are pack data). It decides a page before the
+# language identifier does, except where a page's only hits are words the pack marks as shared with
+# other languages: there the identifier decides, once it has a full window.
 FW_MIN_HITS_DEFAULT = 3            # a pack's function_words.min_hits when it gives none
 FW_RATIO_DEFAULT = 1 / 3           # ... and its ratio: hits >= ratio * rival hits - _EPS
 # The rule is an exact third (``3 * hits >= rival_hits``). Manifests carry it as 0.3333333333333333
@@ -323,6 +328,7 @@ class _FW:
     rivals: frozenset[str]
     min_hits: int
     ratio: float
+    shared: frozenset[str] = frozenset()      # the words of ``words`` that other languages have too
 
 
 def _detect_block(entry: "IndexEntry") -> Mapping[str, Any]:
@@ -353,6 +359,9 @@ def _function_words(entry: "IndexEntry") -> _FW | None:
     rivals = fw.get("rivals") or ()
     if not isinstance(rivals, (list, tuple, set, frozenset)):
         rivals = ()
+    shared = fw.get("shared") or ()
+    if not isinstance(shared, (list, tuple, set, frozenset)):
+        shared = ()
     min_hits = fw.get("min_hits", FW_MIN_HITS_DEFAULT)
     ratio = fw.get("ratio", FW_RATIO_DEFAULT)
     if isinstance(min_hits, bool) or not isinstance(min_hits, int) or min_hits < 1:
@@ -360,7 +369,16 @@ def _function_words(entry: "IndexEntry") -> _FW | None:
     if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or not (0.0 <= ratio <= 1.0):
         ratio = FW_RATIO_DEFAULT
     return _FW(frozenset(str(w).lower() for w in words), frozenset(str(w).lower() for w in rivals),
-               int(min_hits), float(ratio))
+               int(min_hits), float(ratio), frozenset(str(w).lower() for w in shared))
+
+
+def _only_shared(read: EngineRead, entry: "IndexEntry") -> bool:
+    """True when the pack marks shared words and none of its other function words is on the page."""
+    fw = _function_words(entry)
+    if fw is None or not fw.shared:
+        return False
+    own = frozenset(map(detect._fold, fw.words)) - frozenset(map(detect._fold, fw.shared))
+    return function_word_score(read, own, frozenset()).hits == 0
 
 
 def _probe_min_chars(entry: "IndexEntry", pr: detect.ProbeResult | None = None) -> int | None:
@@ -670,9 +688,12 @@ def _latin_languages(sigs: Sequence[PageSignals], latin: Sequence[int], routed: 
         sig = sigs[pos]
         windows = [w for w in sig.windows if _CODE_RE.fullmatch(w.code)]
         fired = [(fw[e.id][k], e) for e, fwl in fw_packs if _fires(fw[e.id][k], fwl)]
+        # Words other languages have too don't outweigh the identifier once it has a full window.
+        fired = [(s, e) for s, e in fired if not (windows and _only_shared(reads[k], e))]
         if fired:
             fired.sort(key=lambda t: (-t[0].hits, t[1].id))
             s, e = fired[0]
+            st.hint_ok[pos] = _only_shared(reads[k], e)      # too little text: --lang wins over shared words
             code = _lang_of(e)
             prob = s.hits / (s.hits + s.rival_hits) if s.hits + s.rival_hits else 0.0
             decided[pos] = (e, LangCall(code, prob, "function_words", _agree(windows, code)),

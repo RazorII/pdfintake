@@ -44,6 +44,7 @@ from typing import Any, Literal
 from .. import __version__
 from ..errors import PackError, SetupError
 from ..ocr import langplan as _langplan
+from ..ocr.detect import _fold
 from ..params import ValidationContext
 from ..types import Role
 
@@ -177,6 +178,7 @@ class Detect:
     fw_min_hits: int
     fw_ratio: float
     probe: Probe | None
+    shared: frozenset[str] = frozenset()      # the function words other languages have too
 
 
 @dataclass(frozen=True)
@@ -873,6 +875,12 @@ class _Semantic:
         if detect is None:
             return
         self._names_known("$.detect.osd_scripts", detect.get("osd_scripts"), "script")
+        fw = _obj(detect.get("function_words")) or {}
+        # Compared as the page score compares them (detect.function_word_score).
+        words = {_fold(w) for w in _strs(fw.get("words"))}
+        for i, w in enumerate(_arr(fw.get("shared"))):
+            if isinstance(w, str) and _fold(w) not in words:
+                self.add(f"$.detect.function_words.shared[{i}]", f"{w!r} is marked as shared but isn't in words")
         probe = _obj(detect.get("probe"))
         use = _obj(probe.get("use")) if probe else None
         if use is not None:
@@ -971,6 +979,7 @@ class _Semantic:
             probe=None if probe is None else Probe(
                 use(probe["use"], "$.detect.probe.use"), int(probe["min_chars"]), float(probe["min_conf"]),
                 int(probe.get("min_line_chars", PROBE_MIN_LINE_CHARS_DEFAULT))),
+            shared=frozenset(fw.get("shared", ())),
         )
 
         def steps(group: str) -> tuple[StepUse, ...]:

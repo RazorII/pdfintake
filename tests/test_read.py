@@ -109,7 +109,8 @@ def run_text(path: Path, **options: Any) -> tuple[record.Record, TextExport, set
 
 def _keeps_old_words(rec: record.Record, page: int, wrote: set[int], own: str) -> bool:
     """The second exception, worked out from ``run``'s own record: an old layer was taken out of this
-    page, and the new read is empty, or shorter by ``run``'s test in a language or pack nobody could name."""
+    page, and the new read is empty, or shorter by ``run``'s test in a language or pack nobody could name.
+    A language the page took from the document's other pages isn't named, unless ``--lang`` names it."""
     from pdfintake.pdf import classify
 
     said = {w.code for w in rec.warnings if w.page == page}
@@ -117,7 +118,11 @@ def _keeps_old_words(rec: record.Record, page: int, wrote: set[int], own: str) -
         return False
     if page not in wrote:
         return True
-    named = any(e["languages"] for e in rec.pages if e["page"] == page)
+    (entry,) = [e for e in rec.pages if e["page"] == page]
+    first = entry["languages"][0] if entry["languages"] else None
+    taken = first is not None and (first["by"] == "document"
+                                   or (first["by"] == "pack_script" and entry["script"]["by"] == "vote"))
+    named = first is not None and (not taken or first["tag"] in rec.options["lang"])
     return ("layer_shrank" in said and (not named or bool(said & NO_PACK))
             and classify.garble_ratio(own) < classify.GARBLE_LIMIT)
 
@@ -374,6 +379,48 @@ def test_an_old_layer_beats_a_shorter_read_in_a_language_nobody_could_name(env: 
     got = assert_read_equals_run(src, env, old_words={1})
     assert not NO_PACK & set(got.lines[0].flags)       # no pack was missing: the language is all that is
     assert got.lines[0].text == layertext.read(src).lines[0].text and "zq" not in got.lines[0].text
+
+
+def test_an_old_layer_beats_a_shorter_read_in_a_language_the_page_only_inherited(
+        env: Env, tmp_path: Path, untouched, monkeypatch: pytest.MonkeyPatch):
+    # Page 1 is plainly English; on the faded page 2 a reader finds two scraps that say nothing.
+    monkeypatch.setattr(Env, "text", lambda self, lang, page: list(EN_LINES) if page == 0 else ["zq 12"])
+    src = build.write_pdf(tmp_path / "Two.pdf", [scan_page(), old_layer_page()])
+    untouched(src)
+    for options in ({}, {"lang": ("hu",), "fetch": "never"}):   # the document's English is firm: --lang hu leaves it
+        got = assert_read_equals_run(src, env, old_words={2}, **options)
+        assert got.lines[1].text == layertext.read(src).lines[1].text and "zq" not in got.lines[1].text
+        assert got.lines[0].lang == ["en"] and not NO_PACK & set(got.lines[1].flags)
+    rec = run_text(src)[0]
+    assert [e["languages"][0]["by"] for e in rec.pages] == ["langid", "document"]
+    for options in ({"lang": ("en",)}, {"lang": (" EN ",)}, {"force_lang": ("en",)}):      # the caller named it
+        got = assert_read_equals_run(src, env, **options) if options != {"lang": (" EN ",)} else read_one(src, **options)
+        assert (got.lines[1].text, got.lines[1].lang) == ("zq 12", ["en"]), options
+        assert "layer_shrank" in got.lines[1].flags
+
+
+def test_a_shorter_read_in_a_language_told_on_the_page_wins_beside_another_page(
+        env: Env, tmp_path: Path, untouched):
+    src = build.write_pdf(tmp_path / "Two.pdf", [scan_page(), old_layer_page()])
+    untouched(src)
+    got = assert_read_equals_run(src, env)
+    assert run_text(src)[0].pages[1]["languages"][0]["by"] != "document"
+    assert "4521" in got.lines[1].text and "layer_shrank" in got.lines[1].flags
+
+
+def test_a_script_only_the_documents_vote_gave_isnt_a_named_language():
+    from types import SimpleNamespace as NS
+
+    def page(n: int, by: str, script: str, pack: str = "th") -> dict[str, Any]:
+        return {"page": n, "pack": pack, "languages": [{"tag": pack, "by": by}], "script": {"by": script}}
+
+    index = NS(for_language=lambda code: [NS(id="th")] if code == "tha" else [])
+    pages = [page(1, "pack_script", "osd"), page(2, "pack_script", "vote"), page(3, "langid", "vote", "en"),
+             page(4, "document", "osd", "en"), page(5, "forced", "vote"), page(6, "hint", "vote"),
+             {"page": 7, "pack": "en", "languages": [], "script": {"by": "none"}}]
+    for lang, want in (((), {1, 3}), (("tha",), {3}), (("th",), {3}), (("en",), {1}), (("none",), {1, 3})):
+        d: Any = NS(rec=NS(pages=pages), opts=NS(lang=lang), batch=NS(index=lambda: index))
+        assert ocrtext._inherited(d) == want, lang
 
 
 def test_a_shorter_read_in_a_named_language_wins_and_says_so(env: Env, tmp_path: Path, untouched):

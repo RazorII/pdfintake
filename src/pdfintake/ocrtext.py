@@ -15,7 +15,9 @@ record, the commit and the offers are ``run``'s alone.
 2. An old invisible layer was taken out and the new read is worse: the old words stay on that page
    when the new read found nothing, or has under 80% of their characters (``flow.LAYER_SHRANK_RATIO``,
    the test behind ``run``'s ``layer_shrank``) while the page's language wasn't named or its pack
-   wasn't there (``_keeps_old_words``). A garbled old layer never beats a read that wrote something.
+   wasn't there (``_keeps_old_words``). A language the page only took from the document's other pages
+   isn't named: only detection on the page itself, ``--lang`` or ``--force-lang`` names one
+   (``_inherited``). A garbled old layer never beats a read that wrote something.
 3. A PDF ``run`` won't rewrite but ``text`` reads (``record.READ_REASONS``: an XFA form, unreadable
    XMP, disagreeing signature detectors, an old layer that can't be taken out, a failed check of the
    new text): the words ``text`` gives, with the reason's code in the header's ``warnings``. When a
@@ -530,10 +532,11 @@ def _new_words(d: flow._Doc, b: flow._Built, new: TextExport, call: Mapping[int,
     looked, lost = _looked(d), _lost(b)
     shrunk = [i for i in b.stripped if "layer_shrank" in _flags(call, i)]
     old = {p.page - 1: p for p in _own_words(d).lines} if shrunk else {}
+    inherited = _inherited(d) if shrunk else set()
     out: list[PageText] = []
     for p in new.lines:
         i = p.page - 1
-        if i in shrunk and i in old and _keeps_old_words(b, i, old[i].text, call.get(i, {})):
+        if i in shrunk and i in old and _keeps_old_words(b, i, old[i].text, call.get(i, {}), i in inherited):
             out.append(_own_page(old[i], call, looked=looked, lost=lost))
             continue
         flags = set(p.flags)
@@ -548,18 +551,29 @@ def _new_words(d: flow._Doc, b: flow._Built, new: TextExport, call: Mapping[int,
     return out
 
 
-def _keeps_old_words(b: flow._Built, i: int, old: str, said: Mapping[str, Any]) -> bool:
+def _inherited(d: flow._Doc) -> set[int]:
+    """The pages (0-based) whose language or script only the document's other pages gave (``langplan``'s
+    document rule and its script vote). A language ``--lang`` names too is the caller's own."""
+    index = d.batch.index()
+    asked = [code.strip().lower() for code in d.opts.lang]
+    named = {*asked, *(e.id for code in asked for e in index.for_language(code)[:1])}
+    return {int(e["page"]) - 1 for e in d.rec.pages if e["languages"] and e["pack"] not in named and
+            (e["languages"][0]["by"] == "document"
+             or (e["languages"][0]["by"] == "pack_script" and e["script"]["by"] == "vote"))}
+
+
+def _keeps_old_words(b: flow._Built, i: int, old: str, said: Mapping[str, Any], inherited: bool) -> bool:
     """Exception 2, for a page whose old layer was taken out and whose new text is shorter by
     ``run``'s test (its ``layer_shrank``): the old words stay when nothing was written in their place,
-    or when the page was read without knowing its language or without its pack, unless the old layer
-    is garbled."""
+    or when the page was read without knowing its language (one it only ``inherited`` isn't known) or
+    without its pack, unless the old layer is garbled."""
     from .pdf import classify
 
     if not old:
         return False
     if i not in b.expected:
         return True
-    unsure = not said.get("lang") or bool(_NO_PACK & set(said.get("flags", ())))
+    unsure = not said.get("lang") or inherited or bool(_NO_PACK & set(said.get("flags", ())))
     return unsure and classify.garble_ratio(old) < classify.GARBLE_LIMIT
 
 

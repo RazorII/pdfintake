@@ -605,6 +605,13 @@ def _inputs_of(args: argparse.Namespace) -> list[Path]:
     return inputs
 
 
+def _lists_of(args: argparse.Namespace) -> list[Path]:
+    """The call's ``--paths-from`` lists, from the root: no output may replace one."""
+    from . import fsutil
+
+    return [fsutil.user_path(p) for p in args.paths_from]
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     try:
         from . import flow
@@ -628,7 +635,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             passwords_file=Path(args.passwords_file) if args.passwords_file is not None else None,
             thorough=args.thorough,
         )
-        records = flow.run(inputs, opts)
+        records = flow.run(inputs, opts, lists=_lists_of(args))
         return _report_records(args, records)           # inside the try: a bad record is still one JSON object
     except PdfIntakeError as exc:
         return _fail(args, exc, records=True)
@@ -999,7 +1006,8 @@ def _cmd_text_many(args: argparse.Namespace) -> int:
         from . import ocrtext
         from .pdf import layertext
 
-        return ocrtext.layers(paths, pages=layertext.parse_pages(args.pages), record_id=args.record, folder=to_file)
+        return ocrtext.layers(paths, pages=layertext.parse_pages(args.pages), record_id=args.record, folder=to_file,
+                              lists=_lists_of(args))
 
     return _text_of_inputs(args, start)
 
@@ -1020,7 +1028,7 @@ def _cmd_read(args: argparse.Namespace) -> int:
             workers=args.workers,
             passwords_file=Path(args.passwords_file) if args.passwords_file is not None else None,
         )
-        return ocrtext.reads(paths, options, folder=to_file)
+        return ocrtext.reads(paths, options, folder=to_file, lists=_lists_of(args))
 
     return _text_of_inputs(args, start)
 
@@ -1074,9 +1082,9 @@ def _text_of_inputs(args: argparse.Namespace, start: Callable[[list[Path], bool]
                 if given:
                     raise UsageError("one_input_only",
                                      f"{flag} works with one input only, and {len(paths)} were given.")
-        real = ocrtext._real(paths)
+        real, lists = ocrtext._real(paths), _lists_of(args)
         if dest is not None:
-            fsutil.guard_output(real, dest, overwrite=bool(args.overwrite))
+            fsutil.guard_output(real, dest, overwrite=bool(args.overwrite), lists=lists)
         with start(paths, dest is not None) as call:
             if dest is None:
                 _unix_line_ends()
@@ -1102,7 +1110,7 @@ def _text_of_inputs(args: argparse.Namespace, start: Callable[[list[Path], bool]
                     done = ocrtext.export_all(paths, call.read, fh.writelines)
             call.check_stop()
             ref = flow.commit(Path(fh.name), dest, done.seal, None, "ordinary", adds_layer=False, inputs=real,
-                              overwrite=bool(args.overwrite), journal=call.lock)
+                              overwrite=bool(args.overwrite), journal=call.lock, lists=lists)
     except _OutputGone as exc:
         if not exc.closed:
             _err("standard output can't be written, so the text isn't complete.")

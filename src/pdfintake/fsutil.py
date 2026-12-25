@@ -729,13 +729,14 @@ def _inside(child: str, parent: str) -> bool:
     return child.startswith(prefix)
 
 
-def guard_output(inputs: Sequence[Path], dest: Path, *, overwrite: bool) -> None:
+def guard_output(inputs: Sequence[Path], dest: Path, *, overwrite: bool, lists: Sequence[Path] = ()) -> None:
     """UsageError unless ``dest`` may be written.
 
     Refused, whatever ``overwrite`` says: ``dest`` is one of the inputs (the same file through a
     symlink or hard link, or a path that differs only in case or Unicode normal form, so Scan.pdf
     and scan.pdf collide on APFS and NTFS); an input sits at a name the write goes through (dest's
     partial name, or the aside name of a compare-and-swap), which the writer would clear first;
+    either holds for one of ``lists``, the files the input paths came from (``guard_lists``);
     ``dest`` lies inside the cache; ``dest`` is a folder;
     its folder is missing or not writable; its name is longer than a file name can be (255 UTF-16
     units on APFS and NTFS, 255 bytes elsewhere). Refused without ``overwrite``: ``dest`` exists.
@@ -760,6 +761,7 @@ def guard_output(inputs: Sequence[Path], dest: Path, *, overwrite: bool) -> None
             raise UsageError("output_is_input",
                              f"Writing {dest} goes through the name {side.name}, which is the input {hit}; "
                              "pdfintake never changes its input.", path=str(dest), input=str(hit))
+    guard_lists(lists, dest)
     if _inside(dest_key, _fold(platforms.cache_root())):
         raise UsageError("output_in_cache",
                          f"The output {dest} is inside pdfintake's cache, which is pruned; choose another folder.",
@@ -774,6 +776,21 @@ def guard_output(inputs: Sequence[Path], dest: Path, *, overwrite: bool) -> None
     if os.path.lexists(dest) and not overwrite:
         raise UsageError("output_exists",
                          f"The output {dest} already exists; pass --overwrite to replace it.", path=str(dest))
+
+
+def guard_lists(lists: Sequence[Path], dest: Path) -> None:
+    """UsageError when writing ``dest`` would replace or remove one of ``lists``, the files a call read its
+    input paths from: by ``guard_output``'s rule for an input, whatever ``overwrite`` says."""
+    for listed in lists:
+        if _is_one_of(dest, [listed]):
+            raise UsageError("output_is_input",
+                             f"The output {dest} would replace the list of paths {listed}; choose another output.",
+                             path=str(dest), input=str(listed))
+        for side in (_partial_path(dest), _aside_path(dest)):
+            if _is_one_of(side, [listed]):
+                raise UsageError("output_is_input",
+                                 f"Writing {dest} goes through the name {side.name}, which is the list of paths "
+                                 f"{listed}; choose another output.", path=str(dest), input=str(listed))
 
 
 def output_path(inputs: Sequence[Path], *, out: Path | None, outdir: Path | None, suffix: str,

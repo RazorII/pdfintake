@@ -305,7 +305,7 @@ def test_cli_passes_the_flag_to_the_run(monkeypatch: pytest.MonkeyPatch, capsys:
     from pdfintake import flow
 
     seen: list[Any] = []
-    monkeypatch.setattr(flow, "run", lambda inputs, opts: seen.append(opts.thorough) or [])
+    monkeypatch.setattr(flow, "run", lambda inputs, opts, **k: seen.append(opts.thorough) or [])
     for flag, want in (("--thorough", True), ("--no-thorough", False), (None, None)):
         run_cli(capsys, *(a for a in ("run", "x.pdf", flag, "--json") if a))
     assert seen == [True, False, None]

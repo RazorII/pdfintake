@@ -99,11 +99,12 @@ def _codes(given: Sequence[str]) -> list[str]:
 
 
 @contextlib.contextmanager
-def reading(options: ReadOptions, inputs: Sequence[Path]) -> Iterator[flow._Batch]:
+def reading(options: ReadOptions, inputs: Sequence[Path], lists: Sequence[Path] = ()) -> Iterator[flow._Batch]:
     """Everything one call of ``read`` holds while it works through its inputs: no other program can
     start, SIGTERM and SIGHUP unwind (so the work folder goes), and the passwords, the index and the
     packs are loaded once. ``inputs`` are all of the call's inputs: the sweep of killed calls' work
-    folders removes the partial files those noted, and must never take an input for one. UsageError
+    folders removes the partial files those noted, and must never take an input for one, nor one of
+    ``lists``, the files the input paths came from. UsageError
     for an option outside its values, a language no pack reads included, before any input is opened."""
     from .ocr import engines
 
@@ -112,7 +113,7 @@ def reading(options: ReadOptions, inputs: Sequence[Path]) -> Iterator[flow._Batc
     paths = [fsutil.user_path(p) for p in inputs]
     engines.warm_up()
     with integrity.no_subprocess(), flow._stop_signals_unwind():
-        flow._prune_cache(_real(paths))
+        flow._prune_cache(_real([*paths, *lists]))
         batch = flow._Batch(opts, paths)
         _check_languages(opts, batch)
         yield batch
@@ -344,9 +345,9 @@ def _json_line(value: Mapping[str, Any]) -> str:
 
 
 @contextlib.contextmanager
-def reads(paths: Sequence[Path], options: ReadOptions, *, folder: bool) -> Iterator[Call]:
+def reads(paths: Sequence[Path], options: ReadOptions, *, folder: bool, lists: Sequence[Path] = ()) -> Iterator[Call]:
     """A call of ``read``: ``reading``, with a folder of the call's own when ``folder`` says it builds a file."""
-    with reading(options, paths) as batch, _stops_kept() as check_stop, _call_folder(folder, folder) as (work, lock):
+    with reading(options, paths, lists) as batch, _stops_kept() as check_stop, _call_folder(folder, folder) as (work, lock):
         def read(path: Path, n: int) -> TextExport:
             try:
                 return read_document(path, options, batch, input_no=n)
@@ -358,12 +359,12 @@ def reads(paths: Sequence[Path], options: ReadOptions, *, folder: bool) -> Itera
 
 @contextlib.contextmanager
 def layers(paths: Sequence[Path], *, pages: tuple[int, int] | None = None, record_id: str | None = None,
-           folder: bool) -> Iterator[Call]:
+           folder: bool, lists: Sequence[Path] = ()) -> Iterator[Call]:
     """A call of ``text`` with several inputs or a list: ``layertext.read`` on each, under the guards
     ``reading`` holds. The font check works in the call's folder; a cache that can't hold one only
     matters when ``folder`` says the call builds a file."""
     with integrity.no_subprocess(), flow._stop_signals_unwind(), _stops_kept() as check_stop:
-        flow._prune_cache(_real(paths))
+        flow._prune_cache(_real([*paths, *lists]))
         with _call_folder(True, folder) as (work, lock):
             def read(path: Path, n: int) -> TextExport:
                 try:

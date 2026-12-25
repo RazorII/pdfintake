@@ -18,6 +18,7 @@ import signal
 import subprocess
 import sys
 import threading
+import unicodedata
 import weakref
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
@@ -28,14 +29,14 @@ from PIL import Image, ImageDraw, ImageFont, features
 
 from conftest import pinned_asset
 from fixtures import build
-from pdfintake import cli, errors, flow, integrity, ocrtext, record
+from pdfintake import cli, errors, flow, fsutil, integrity, ocrtext, record
 from pdfintake.errors import (EXIT_FAILED, EXIT_OK, EXIT_REFUSED, EXIT_SETUP, EXIT_STALE, EXIT_USAGE, PdfIntakeError,
                               SetupError)
 from pdfintake.ocr import engines
 from pdfintake.pdf import layertext, verify
 
-from test_flow import (EN_LINES, PASSWORD, REPO, Env, _locked_pdf, env, image_pdf, page_image, private_file,  # noqa: F401
-                       text_pdf, untouched)
+from test_flow import (EN_LINES, PASSWORD, REPO, Env, _locked_pdf, env, image_pdf, loose_pdf, page_image,  # noqa: F401
+                       private_file, smooth_photo, text_pdf, untouched)
 
 SCHEMA = REPO / "docs" / "schemas" / "pdfintake-text.v1.schema.json"
 WORD = "Zanzibarblau"                                  # in no message of pdfintake's
@@ -446,6 +447,91 @@ def test_o_is_never_one_of_the_inputs(env: Env, tmp_path: Path, untouched, opene
     assert opened == [] and integrity.sha256_file(files[6]) == before
 
 
+# How ``-o`` can name the list, or a name the write to it goes through.
+WAYS_TO_A_LIST: dict[str, Callable[[Path, Path], Path]] = {
+    "itself": lambda listed, folder: listed,
+    "another case": lambda listed, folder: listed.with_name(listed.name.upper()),
+    "another normal form": lambda listed, folder: listed.with_name(unicodedata.normalize("NFD", listed.name)),
+    "a hard link": lambda listed, folder: _linked(os.link, listed, folder / "Linked.pdf"),
+    "a symlink": lambda listed, folder: _linked(os.symlink, listed, folder / "Pointer.pdf"),
+}
+
+
+def _linked(link: Callable[[Path, Path], None], to: Path, at: Path) -> Path:
+    try:
+        link(to, at)
+    except OSError:
+        pytest.skip("this account can't make such a link")
+    return at
+
+
+@pytest.mark.parametrize("command", ("run", *COMMANDS))
+@pytest.mark.parametrize("way", [*WAYS_TO_A_LIST, "the partial name", "the aside name"])
+def test_o_is_never_the_list_of_paths(env: Env, tmp_path: Path, untouched, opened: list[str], command: str, way: str,
+                                      monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    from pdfintake.intake import sniff
+
+    letter, scan, folder = text_pdf(tmp_path / "Letter.pdf"), image_pdf(tmp_path / "Scan.pdf"), tmp_path / "lists"
+    folder.mkdir()
+    dest = folder / "Out.pdf"
+    names = {"the partial name": fsutil._partial_path(dest), "the aside name": fsutil._aside_path(dest)}
+    listed = list_file(folder, scan).rename(names.get(way, folder / "List\u00e9.pdf"))
+    other = list_file(tmp_path, letter)
+    out = dest if way in names else WAYS_TO_A_LIST[way](listed, folder)
+    untouched(letter, scan, listed, other)
+    before = sorted(folder.iterdir())
+    looked: list[Path] = []
+    real = sniff.sniff
+    monkeypatch.setattr(sniff, "sniff", lambda p: (looked.append(Path(p)), real(p))[1])
+    given = [scan] if command == "run" else [letter, scan]
+    for lists in ((listed,), (other, listed)) if command != "run" else ((listed,),):
+        flags = [a for lst in lists for a in ("--paths-from", lst)]
+        for overwrite in ((), ("--overwrite",)):
+            code, printed, _ = call(capsys, command, *given, *flags, "-o", out, *overwrite, "--json")
+            got = json.loads(printed)
+            assert code == EXIT_USAGE and got["error"]["code"] == "output_is_input", (lists, overwrite)
+            assert "list of paths" in got["error"]["message"] and str(listed) in got["error"]["message"]
+    assert opened == [] and looked == [] and env.records() == [] and sorted(folder.iterdir()) == before
+
+
+def test_no_name_run_chooses_is_the_list_of_paths(env: Env, tmp_path: Path, untouched,
+                                                  capsys: pytest.CaptureFixture[str]):
+    # The name is known once pdfintake has seen what the file needs, so the refusal is in that input's record.
+    scan, loose = image_pdf(tmp_path / "Scan.pdf"), loose_pdf(tmp_path / "Loose.pdf")
+    photo = image_pdf(tmp_path / "Photo.pdf", image=smooth_photo())
+    untouched(scan, loose, photo)
+    for src, name in ((scan, "Scan (searchable).pdf"), (loose, "Loose (compact).pdf")):
+        for listed in (tmp_path / name, fsutil._partial_path(tmp_path / name)):
+            list_file(tmp_path, src).rename(listed)
+            for where in ((), ("--outdir", tmp_path)):
+                code, out, _ = call(capsys, "run", "--paths-from", listed, *where, "--overwrite", "--json")
+                (rec,) = json.loads(out)["records"]
+                assert (code, rec["output"]) == (EXIT_USAGE, None), listed
+                said = rec["steps"][-1]["detail"]
+                assert said["code"] == "output_is_input" and "list of paths" in said["message"]
+                assert listed.read_text(encoding="utf-8") == f"{src}\n"
+                assert env.reader.reads == []            # refused before any page is read
+            listed.unlink()
+    listed = list_file(tmp_path, photo).rename(fsutil._partial_path(tmp_path / "Photo (searchable) (smaller).pdf"))
+    code, out, _ = call(capsys, "run", "--paths-from", listed, "--smaller", "--json")
+    (rec,) = json.loads(out)["records"]
+    assert code == EXIT_OK and rec["smaller"] is None and listed.is_file()
+    assert rec["steps"][-1]["detail"]["code"] == "output_is_input"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the work-folder lock is POSIX only")
+@pytest.mark.parametrize("command", ("run", *COMMANDS))
+def test_the_sweep_of_killed_calls_keeps_the_list(env: Env, tmp_path: Path, untouched, command: str,
+                                                  capsys: pytest.CaptureFixture[str]):
+    letter, dest = text_pdf(tmp_path / "Letter.pdf"), tmp_path / "Out.pdf"
+    listed = list_file(tmp_path, letter).rename(fsutil._partial_path(dest))
+    untouched(letter, listed)
+    dead = env.cache / "work" / "dead-1"
+    dead.mkdir(parents=True)
+    (dead / flow.LOCK_NAME).write_bytes(os.fsencode(str(dest)) + b"\0")
+    assert call(capsys, command, "--paths-from", listed)[0] == EXIT_OK and not dead.exists()
+
+
 @pytest.mark.parametrize("command", COMMANDS)
 def test_o_never_replaces_a_file_without_overwrite(env: Env, tmp_path: Path, untouched, opened: list[str], command: str,
                                                    capsys: pytest.CaptureFixture[str]):
@@ -806,7 +892,7 @@ def test_read_hands_every_option_on(env: Env, tmp_path: Path, monkeypatch: pytes
                                     capsys: pytest.CaptureFixture[str]):
     seen: list[ocrtext.ReadOptions] = []
 
-    def reads(paths: Any, options: ocrtext.ReadOptions, *, folder: bool) -> Any:
+    def reads(paths: Any, options: ocrtext.ReadOptions, *, folder: bool, lists: Any = ()) -> Any:
         seen.append(options)
         raise SetupError("made_up", "made up")
 

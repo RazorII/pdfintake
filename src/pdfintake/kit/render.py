@@ -402,7 +402,9 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
     ``MIN_FONTS_PER_SCRIPT`` fonts, or ``kit_fonts_too_few`` (kit exit 1) before anything is drawn.
 
     With texts in several languages, page ``i`` of each kind is in language ``i`` mod their number, and
-    the font changes once every language had a page with it.
+    the font changes once every language had a page with it. Only fonts that can draw every one of the
+    languages take part; without one it is ``kit_fonts_too_few`` as well, because a page leaves out the
+    words its font can't draw.
     """
     if scripts:
         problems = font_coverage_problems(fonts, scripts)
@@ -424,9 +426,16 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
         raise PackError("kit_corpus_empty", f"the corpus has no words to render{where} (kit corpus pins the texts)")
     n = len(langs)
     word_scripts = [_script_of_text(" ".join(ws[:2000])) for ws in word_lists]
-    sample = [w for ws in word_lists for w in ws[:200]]
-    # The fonts that can draw the pack's own text; the others serve the second script of mixed pages.
-    covering = [f for f in loaded if sum(_covers(f, w) for w in sample) * 2 >= len(sample)] or loaded
+    samples = [ws[:200] for ws in word_lists]
+    # The fonts that can draw the pack's own text, in each of its languages; the others serve the second
+    # script of mixed pages.
+    covering = [f for f in loaded if all(sum(_covers(f, w) for w in ws) * 2 >= len(ws) for ws in samples)]
+    if not covering and n > 1:
+        raise PdfIntakeError("kit_fonts_too_few", "corpus.json pins no font that can draw its texts in every one of "
+                             f"their languages ({', '.join(langs)}). Take out the texts that aren't in the pack's own "
+                             "languages, or pin a font with the letters of all of them "
+                             "(`pdfintake kit corpus --font URL`)", languages=langs)
+    covering = covering or loaded
     pages: list[BenchPage] = []
     for kind in ("prose", "form", "microprint", "mixed_script"):
         for i in range(int(corpus.pages.get(kind, 0))):

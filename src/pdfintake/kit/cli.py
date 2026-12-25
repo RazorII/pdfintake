@@ -404,11 +404,12 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
     packs, _work, pack_id = _ctx(args)
     pdir = B.pack_dir(packs, pack_id)
     m, _raw, _path = B.load_manifest(packs, pack_id)
-    named = [x["tag"] for x in m.languages]
+    # Every language of the corpus gets bench pages of its own, so a secondary one has no texts here.
+    named = [x["tag"] for x in m.languages if x.get("role") == "primary"]
     if args.lang and args.lang not in named:
-        raise UsageError("kit_usage", f"the {pack_id} pack's manifest doesn't name the language {args.lang!r}; "
+        raise UsageError("kit_usage", f"the {pack_id} pack's manifest doesn't name {args.lang!r} as a primary language; "
                                       f"--lang takes one of {', '.join(named)}")
-    tag = args.lang or next((x["tag"] for x in m.languages if x.get("role") == "primary"), pack_id)
+    tag = args.lang or next(iter(named), pack_id)
     cfile = pdir / C.CORPUS_FILE
     c = C.load(cfile) if cfile.is_file() else C.empty()
     texts = list(c.texts)

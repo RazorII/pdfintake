@@ -451,7 +451,8 @@ FOUR = ["nb", "nn", "da", "sv"]
 ONE_LANGUAGE_TRUTH = "54c0e5ab9e856892c98da91caa3f1d164a9a890b185a035f2984961150c02026"
 
 
-def test_each_page_holds_one_language_of_several(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def fonts_drawn(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Fills with (image name, the fonts its page is drawn with) as ``render_pages`` runs."""
     drawn: list[tuple[str, str]] = []
     real_png = R._render_pdf
 
@@ -464,6 +465,11 @@ def test_each_page_holds_one_language_of_several(tmp_path: Path, monkeypatch: py
         return real_png(pdf, dpi, dest)
 
     monkeypatch.setattr(R, "_render_pdf", spy)
+    return drawn
+
+
+def test_each_page_holds_one_language_of_several(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    drawn = fonts_drawn(monkeypatch)
     c, texts = corpus_in(FOUR, {"prose": 8, "form": 4, "microprint": 4, "mixed_script": 2})
     pages = R.render_pages(c, two_fonts(tmp_path, thai=True), tmp_path / "pages", texts=texts)
     assert len({p.id for p in pages}) == len(pages)
@@ -484,8 +490,37 @@ def test_each_page_holds_one_language_of_several(tmp_path: Path, monkeypatch: py
     assert {lang: len(f) for lang, f in fonts.items()} == dict.fromkeys(FOUR, 2)
 
 
-def test_one_languages_pages_say_nothing_new(tmp_path: Path):
-    """A corpus in one language keeps its texts' own order and writes the ``pages.json`` it always wrote."""
+@pytest.mark.parametrize("order", [["nb", "sv"], ["sv", "nb"]])
+def test_a_font_draws_the_pages_only_if_it_has_the_letters_of_every_language(tmp_path: Path, order: list[str],
+                                                                             monkeypatch: pytest.MonkeyPatch):
+    """A page leaves out the words its font can't draw, so a font that lacks one language's letters would
+    give that language empty or foreign pages."""
+    drawn = fonts_drawn(monkeypatch)
+    c, texts = corpus_in(order, {"prose": 6, "form": 2, "microprint": 2, "mixed_script": 0})
+    swedish = next(t.sha256 for t in c.texts if t.lang == "sv")
+    texts[swedish] = " ".join(f"svörd{i}" for i in range(400))
+    plain = build.write_box_font(tmp_path / "ExamplePlain-Regular.ttf", [chr(x) for x in range(0x20, 0x7F)],
+                                 family="Example Plain")
+    pages = R.render_pages(c, [plain, *two_fonts(tmp_path)], tmp_path / "pages", texts=texts)
+    assert len(pages) == len(drawn) == 30
+    assert not [name for name, font in drawn if "Plain" in font]
+    assert all({w[:2] for w in p.truth.split() if w[2:5] in ("ord", "örd")} == set(p.languages) for p in pages)
+
+
+def test_texts_no_font_can_draw_together_are_refused(tmp_path: Path):
+    """An English text among a Thai pack's: neither font has the letters of both languages."""
+    c, texts = corpus_in(["th", "en"])
+    texts[c.texts[0].sha256] = "กขค งจฉ ชซฌ " * 100
+    with pytest.raises(PdfIntakeError, match=r"every one of their languages \(th, en\)") as info:
+        R.render_pages(c, two_fonts(tmp_path, thai=True), tmp_path / "pages", texts=texts)
+    assert info.value.code == "kit_fonts_too_few" and info.value.exit_code == 1
+    assert not (tmp_path / "pages" / R.PAGES_FILE).exists()
+
+
+def test_one_languages_pages_say_nothing_new(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A corpus in one language keeps its texts' own order, its fonts' turns, and writes the ``pages.json`` it
+    always wrote."""
+    drawn = fonts_drawn(monkeypatch)
     c, texts = corpus_in(["sv", "sv", "sv"], {"prose": 3, "form": 1, "microprint": 0, "mixed_script": 0})
     joined = " ".join(texts[t.sha256] for t in c.texts).split()
     pages = R.render_pages(c, two_fonts(tmp_path), tmp_path / "pages", texts=texts)
@@ -493,6 +528,10 @@ def test_one_languages_pages_say_nothing_new(tmp_path: Path):
     rows = json.loads((tmp_path / "pages" / R.PAGES_FILE).read_text(encoding="utf-8"))["pages"]
     assert {tuple(r) for r in rows} == {("id", "cond", "kind", "png", "dpi", "truth")}
     assert hashlib.sha256("\n".join(p.truth for p in pages).encode()).hexdigest() == ONE_LANGUAGE_TRUTH
+    # The fonts take turns page by page, and every kind starts with the first one.
+    assert len(drawn) == len(pages)
+    turns = {name.rsplit("-", 1)[0]: "Serif" if "Serif" in font else "Sans" for name, font in drawn}
+    assert turns == {"prose-0": "Sans", "prose-1": "Serif", "prose-2": "Sans", "form-0": "Sans"}
     assert joined.index("svdel0") < joined.index("svdel1") < joined.index("svdel2")
 
 

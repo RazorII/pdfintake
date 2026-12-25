@@ -430,6 +430,27 @@ def test_kit_corpus_takes_one_language_at_a_time_and_keeps_the_manifests_order(
     assert "'no'" in said and "nb, nn, da, sv" in said
 
 
+def test_kit_corpus_takes_no_text_in_a_secondary_language(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                          capsys: pytest.CaptureFixture[str]):
+    """``kit init`` names English as secondary in every draft for another script. Every language of a corpus
+    gets bench pages, so an English text would turn a Thai pack's pages English."""
+    packs = _packs(tmp_path)
+    web = FakeWeb({_model_url("tha"): b"made-up tessdata model bytes"})
+    monkeypatch.setattr(C, "_http_get", web)
+    assert cli.main(["kit", "init", "th", "--script", "Thai", "--packs", str(packs)]) == 0
+    raw = json.loads((packs / "th" / "manifest.draft.json").read_text(encoding="utf-8"))
+    assert [(x["tag"], x["role"]) for x in raw["languages"]] == [("th", "primary"), ("en", "secondary")]
+    corpus = ["kit", "corpus", "th", "--packs", str(packs), "--wikipedia", "Q1"]
+    asked = len(web.calls)
+    capsys.readouterr()
+    assert cli.main([*corpus, "--lang", "en"]) == 2
+    said = json.loads(capsys.readouterr().out)["error"]["message"]
+    assert "'en'" in said and said.endswith("--lang takes one of th")
+    assert len(web.calls) == asked and C.load(packs / "th" / "corpus.json").texts == ()
+    assert cli.main(corpus) == 0
+    assert [t.lang for t in C.load(packs / "th" / "corpus.json").texts] == ["th"]
+
+
 def test_vision_is_asked_for_english_for_a_pack_of_several_languages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                      capsys: pytest.CaptureFixture[str]):
     from pdfintake.kit import bench as B

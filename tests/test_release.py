@@ -13,7 +13,8 @@ The rest checks the release machinery itself, never against GitHub:
   GitHub releases, no PyPI and no stored token; wheel-provenance on a published release only,
   rebuilding the wheel on macOS with ``tools/build_wheel.py`` as ``scripts/release.sh`` does and
   checking it against the attached one with a read-only token, then attesting that digest in a job
-  that does nothing else, first-party actions only);
+  that does nothing else, first-party actions only; test.yml's ``ci-ok``, the check
+  ``scripts/release.sh`` asks for, passing only when every other job of the file did);
 * ``scripts/release.sh`` runs against a fake ``git``, ``gh`` and release scanner in a temporary
   repo. It refuses to run at all without a usable ``RELEASE_SCAN``, or when ``PYTHON`` would test
   another copy of pdfintake, and refuses to tag on every
@@ -305,7 +306,7 @@ def test_no_workflow_uses_pull_request_target_or_stored_secrets():
 def test_pack_bench_is_pull_request_only_and_read_only():
     wf = _wf("pack-bench.yml")
     assert list(wf["on"]) == ["pull_request"]
-    assert set(wf["on"]["pull_request"]["paths"]) == {"packs/**", "src/pdfintake/ocr/**"}
+    assert set(wf["on"]["pull_request"]["paths"]) == {"packs/**", "src/pdfintake/ocr/**", "src/pdfintake/kit/**"}
     assert wf["permissions"] == {"contents": "read"}
     for job in wf["jobs"].values():
         assert "permissions" not in job and "environment" not in job
@@ -399,7 +400,7 @@ def test_resolve_runs_weekly():
 
 def test_the_test_matrix_has_every_job_of_the_design():
     wf = _wf("test.yml")
-    assert set(wf["jobs"]) == {"suite", "sandbox", "network", "offline", "wheel"}
+    assert set(wf["jobs"]) == {"suite", "sandbox", "network", "offline", "wheel", "ci-ok"}
     names = {r["job"] for r in wf["jobs"]["suite"]["strategy"]["matrix"]["include"]}
     assert names == {"mac-floor", "mac-new", "win-311", "win-314", "linux-sandbox-base", "linux-new", "linux-arm"}
     for job_name in ("suite", "sandbox", "network", "offline"):
@@ -460,6 +461,46 @@ def test_the_wheel_job_rebuilds_as_the_release_does():
     assert [str(st["uses"]).split("@", 1)[0] for st in job["steps"] if "uses" in st] == [
         "actions/checkout", "actions/setup-python"]
     assert not any("env" in st for st in job["steps"]) and not any(re.search(r"\bgh ", r) for r in runs)
+
+
+def test_ci_ok_needs_every_other_job_and_always_runs():
+    """scripts/release.sh trusts this one check, so a job it doesn't need could fail unseen."""
+    wf = _wf("test.yml")
+    job = wf["jobs"]["ci-ok"]
+    others = {k: j for k, j in wf["jobs"].items() if k != "ci-ok"}
+    assert sorted(job["needs"]) == sorted(others)
+    assert job["name"] == "ci-ok" and job["if"] == "always()"
+    assert "ci-ok" not in {j.get("name") for j in others.values()}
+    # Nothing else: no permissions of its own, no matrix (it would change the check's name), no
+    # continue-on-error, and one step, with no action and the results handed over through env.
+    assert set(job) == {"name", "if", "needs", "runs-on", "steps"}
+    (step,) = job["steps"]
+    assert set(step) == {"name", "shell", "env", "run"} and step["shell"] == "bash"
+    assert step["env"] == {"RESULTS": "${{ join(needs.*.result, ' ') }}"}
+    # No other job is skipped by design, and the one optional row of the suite is the only thing that
+    # may fail while its job still counts as a success.
+    assert [k for k, j in others.items() if "if" in j] == []
+    assert [k for k, j in others.items() if "continue-on-error" in j] == ["suite"]
+    assert [r["job"] for r in others["suite"]["strategy"]["matrix"]["include"] if r["optional"]] == ["linux-arm"]
+    assert not any("continue-on-error" in st for j in others.values() for st in j["steps"])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the job runs on Linux, and bash on Windows may be WSL's")
+@pytest.mark.parametrize("results, passes", [
+    (["success"] * 5, True), (["success"], True),
+    (["success", "failure", "success"], False), (["success", "success", "failure"], False),
+    (["success", "cancelled", "success"], False), (["skipped", "success", "success"], False), ([], False),
+], ids=["all-green", "one-job", "a-failure", "the-last-one-failed", "a-cancelled-job", "a-skipped-job", "no-results"])
+def test_ci_ok_passes_only_when_every_result_is_success(results: list[str], passes: bool):
+    (step,) = _wf("test.yml")["jobs"]["ci-ok"]["steps"]
+    # The options GitHub starts a `shell: bash` step with.
+    proc = subprocess.run([_bash(), "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
+                          env={**os.environ, "RESULTS": " ".join(results)}, capture_output=True, encoding="utf-8")
+    assert (proc.returncode == 0) is passes, proc.stdout + proc.stderr
+    assert f"results: {' '.join(results)}\n" == proc.stdout
+    if not passes:
+        assert proc.returncode == 1
+        assert ("only success counts" if results else "no job's result to check") in proc.stderr
 
 
 def test_codeowners_require_razorii_on_packs():

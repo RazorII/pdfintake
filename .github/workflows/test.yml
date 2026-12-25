@@ -1,14 +1,15 @@
 name: test
 
-# The test matrix (DESIGN §7.3). Every job but `wheel` builds the English data wheel from its pinned
+# The test matrix (DESIGN §7.3). Every job but `wheel` and `ci-ok` builds the English data wheel from its pinned
 # upstream files, its canary drawn by kit/render.py (scripts/dev-install.sh), and runs `pdfintake
 # doctor --json`, then its tests: `suite` the whole suite, `sandbox` only its smoke test, `network`
 # only the tests that fetch packs, `offline` only the end-to-end run tests, the second time with no
 # network. Actions are pinned to commit SHAs (tests/test_workflows.py).
-# Every job but `wheel` restores the data wheels keyed on the pack manifests; only the suite also
+# Every job but `wheel` and `ci-ok` restores the data wheels keyed on the pack manifests; only the suite also
 # restores the pack store, because the network job must fetch the packs and the offline job warms its
 # own store first. `wheel` builds the release wheel the way wheel-provenance.yml rebuilds it and
 # prints its SHA-256, so a build that differs from the release Mac's shows before a release does.
+# `ci-ok` tests nothing itself: it passes when every other job did.
 # tests/test_platform_table.py keeps the runners here equal to pdfintake.platforms.PLATFORMS.
 
 on:
@@ -259,3 +260,33 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/rebuilt"
           shasum -a 256 *.whl
+
+  ci-ok:
+    # One check for the whole file: scripts/release.sh asks GitHub for the check run of this name on the
+    # commit it is about to tag. It needs every other job (tests/test_release.py), and always() makes it
+    # run and fail where a job failed or was cancelled; without it GitHub would skip it.
+    # No job here is skipped by design on any event, so a skipped one isn't a success either.
+    # What it can't see: `suite` sets continue-on-error for its one optional row, linux-arm. GitHub
+    # counts `suite` as a success when only that row fails, so linux-arm never turns this check red.
+    name: ci-ok
+    if: always()
+    needs: [suite, sandbox, network, offline, wheel]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every other job succeeded
+        shell: bash
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          read -r -a results <<< "$RESULTS"
+          if [ "${#results[@]}" -eq 0 ]; then
+            echo "no job's result to check" >&2
+            exit 1
+          fi
+          for result in "${results[@]}"; do
+            if [ "$result" != success ]; then
+              echo "a job ended as $result; only success counts" >&2
+              exit 1
+            fi
+          done

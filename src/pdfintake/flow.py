@@ -1240,7 +1240,7 @@ def _finish(d: _Doc, b: _Built) -> None:
         if d.encrypted:
             _note(d, "copy_unlocked")
     if b.lp is not None:
-        _language_offers(d, b.lp)
+        _language_offers(d, b.lp, d.batch.index())
 
     if not b.copy:
         d.step = "smaller"
@@ -2112,6 +2112,11 @@ def _pack_lang(index: Index, pack_id: str | None) -> str | None:
     return entry.langid_codes[0] if entry.langid_codes else entry.id
 
 
+def _pack_title(index: Index, pack_id: str | None) -> str | None:
+    entry = index.get(pack_id) if pack_id else None
+    return entry.title if entry is not None else None
+
+
 def _language_message(d: _Doc, code: str, page: int, pp: PagePlan | None, lp: LanguagePlan,
                       index: Index) -> record.Message:
     """A §12.3 language warning in core's words, naming the language; the plain wording when it can't."""
@@ -2127,8 +2132,9 @@ def _language_message(d: _Doc, code: str, page: int, pp: PagePlan | None, lp: La
             return record.language_warning(code, language=tags[0], page=page, others=tags[1:], read_as=read_as)
         if code == "no_pack_for_language":
             return record.language_warning(code, language=pp.detected, page=page)
-        wanted = offer.options[0].tag if offer is not None and offer.options else None
-        return record.language_warning(code, language=wanted, page=page)
+        wanted = offer.options[0] if offer is not None and offer.options else None
+        return record.language_warning(code, language=wanted.tag if wanted is not None else None, page=page,
+                                       pack_title=_pack_title(index, wanted.pack) if wanted is not None else None)
     except ValueError:
         return record.warning(code, page)
 
@@ -2204,12 +2210,14 @@ def _language_record(d: _Doc, lp: LanguagePlan, index: Index, fetched: Sequence[
                                     "broken": sorted(broken)}}
 
 
-def _language_offers(d: _Doc, lp: LanguagePlan) -> None:
+def _language_offers(d: _Doc, lp: LanguagePlan, index: Index) -> None:
     for o in lp.offers:
+        titles = {c.tag: title for c in o.options if (title := _pack_title(index, c.pack)) is not None}
         try:
             offer = record.language_offer(used=o.read_as,
                                           others=[(c.tag, c.download_bytes) for c in o.options],
-                                          pages=[i + 1 for i in o.pages], reason=o.reason, detected=o.detected)
+                                          pages=[i + 1 for i in o.pages], reason=o.reason, detected=o.detected,
+                                          pack_titles=titles)
         except ValueError:
             continue
         d.rec.offers.append(offer)

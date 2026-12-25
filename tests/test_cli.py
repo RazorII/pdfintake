@@ -438,6 +438,28 @@ def test_doctor_exit_follows_blocking(capsys: pytest.CaptureFixture[str], monkey
     assert call_json(capsys, "doctor", "--canary", "--json")[0] == EXIT_OK
 
 
+def test_doctor_names_a_pack_for_several_languages_by_its_title(monkeypatch: pytest.MonkeyPatch):
+    """A pack whose id is a language's code is named by it, as it always was; "gmq" says nothing to a reader."""
+    from types import SimpleNamespace
+
+    from pdfintake import doctor
+    from pdfintake.langpacks import index, store
+
+    def pack(pid: str, title: str) -> SimpleNamespace:
+        return SimpleNamespace(manifest=SimpleNamespace(id=pid, version="1.0.0", title=title))
+
+    have = {"en": pack("en", "English"), "hu": pack("hu", "Hungarian"), "gmq": pack("gmq", "Scandinavian")}
+    monkeypatch.setattr(index, "load", lambda: None)
+    monkeypatch.setattr(store, "base", lambda: have["en"])
+    monkeypatch.setattr(store, "verify", lambda: [])
+    monkeypatch.setattr(store, "installed", lambda: have)
+    monkeypatch.setattr(doctor, "_canaries", lambda *a: ([], dict.fromkeys(have, "failed its self-check")))
+    problems = doctor.report(canary=True)["problems"]
+    assert [p for p in problems if "self-check" in p] == [
+        "The English base pack failed its self-check", "The hu language pack failed its self-check",
+        "The Scandinavian language pack failed its self-check"]
+
+
 def test_packs_list_show_and_unknown(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch):
     from pdfintake.langpacks import index as I
     from pdfintake.langpacks import store

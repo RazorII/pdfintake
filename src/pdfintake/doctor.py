@@ -35,6 +35,7 @@ from typing import Any
 
 from . import __version__, integrity, passwords, platforms
 from .errors import EXIT_OK, EXIT_SETUP, PdfIntakeError
+from .record import LANGUAGE_NAMES
 
 NETWORK_URL = "https://github.com/RazorII/pdfintake"
 _PASSWORDS_PROBLEM = ("Runs won't use the saved passwords file as it is, so every password-protected file will fail "
@@ -302,7 +303,9 @@ def _report(*, canary: bool, check_network: bool) -> dict[str, Any]:
                 blocking = True
                 problems.append(f"The English base pack {happened}")
             else:
-                problems.append(f"The {pid} language pack {happened}")
+                # An id that is a language's code is known by it; "gmq" isn't, so its pack goes by its title.
+                name = pid if pid in LANGUAGE_NAMES else installed[pid].manifest.title
+                problems.append(f"The {name} language pack {happened}")
     rep["network"] = _network() if check_network else None
     if rep["network"] is not None and not rep["network"]["ok"]:
         problems.append(rep["network"].get("message") or "the pack host couldn't be reached")

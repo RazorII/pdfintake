@@ -394,7 +394,7 @@ def note(code: str, page: int | None = None, message: str | None = None) -> Mess
 def language_warning(code: Literal["language_uncertain", "no_pack_for_language", "pack_not_installed",
                                    "pack_broken"], *,
                      language: str | None, page: int | None = None, others: Sequence[str] = (),
-                     read_as: str | None = None) -> Message:
+                     read_as: str | None = None, pack_title: str | None = None) -> Message:
     """One of the §12.3 language warnings, naming the language in core's words.
 
     ``language`` is, by code:
@@ -413,6 +413,9 @@ def language_warning(code: Literal["language_uncertain", "no_pack_for_language",
       ``broken``); ``warning("pack_broken")`` is the general wording, which covers a failed download
       as well as a failed check (decided 2026-11-06).
 
+    ``pack_title`` is the pack's title in the index, for the two codes that speak of a pack: a pack can
+    read several languages, so its title isn't always the language's name. Without it, the name stands in.
+
     ``others`` and ``read_as`` are used only for ``language_uncertain``. ValueError for a bad code,
     language or script name: a value that is neither never reaches core's wording.
     """
@@ -426,6 +429,7 @@ def language_warning(code: Literal["language_uncertain", "no_pack_for_language",
     if language is None:
         raise ValueError(f"{code!r} names the language")
     name = language_name(language)
+    pack = pack_title or name
     if code == "language_uncertain":
         names = [language_name(c) for c in others if c != language]
         if read_as is None or read_as == language:
@@ -438,12 +442,12 @@ def language_warning(code: Literal["language_uncertain", "no_pack_for_language",
                        f"It was read as {language_name(read_as)}, and it can read it again as another language "
                        f"if you ask.")
     elif code == "pack_not_installed":
-        message = (f"The {name} language pack isn't installed and this run didn't download anything, so this page "
+        message = (f"The {pack} language pack isn't installed and this run didn't download anything, so this page "
                    f"was read with English; letters English doesn't use may be lost.")
     elif code == "pack_broken":
-        message = (f"The {name} language pack couldn't be used this run (its download or its check failed), so this "
+        message = (f"The {pack} language pack couldn't be used this run (its download or its check failed), so this "
                    f"page was read with the base English pack; letters English doesn't use may be lost. It can read "
-                   f"it again with the {name} pack if you ask.")
+                   f"it again with the {pack} pack if you ask.")
     else:
         raise ValueError(f"{code!r} isn't a language warning")
     return warning(code, page, message)
@@ -589,7 +593,8 @@ LANGUAGE_OFFER_REASONS: tuple[str, ...] = ("uncertain", "no_pack", "not_installe
 
 
 def language_offer(*, used: str, others: Sequence[tuple[str, int | None]], pages: Sequence[int] = (),
-                   reason: str = "uncertain", detected: str | None = None) -> Offer:
+                   reason: str = "uncertain", detected: str | None = None,
+                   pack_titles: Mapping[str, str] | None = None) -> Offer:
     """The ``language`` offer: pages could be read again with another language pack (§12.3).
 
     Built from a ``langplan.LanguageOffer``: ``reason`` is its ``reason``, ``used`` its
@@ -606,7 +611,9 @@ def language_offer(*, used: str, others: Sequence[tuple[str, int | None]], pages
 
     ``others`` are the packs to read them again with, strongest first, as (language code, download
     bytes, or None or 0 when the pack is installed); ``used`` among them is skipped. Empty
-    ``pages`` means the whole document. ValueError for an unknown reason, ``detected`` with a
+    ``pages`` means the whole document. ``pack_titles`` maps a language code of ``others`` to its pack's
+    title in the index, for the words about the pack; a code it doesn't hold uses the language's name.
+    ValueError for an unknown reason, ``detected`` with a
     reason other than ``no_pack``, a bad or repeated code, or when there is no other language
     (then there is nothing to offer).
     """
@@ -630,12 +637,13 @@ def language_offer(*, used: str, others: Sequence[tuple[str, int | None]], pages
             raise ValueError(f"repeated language code {code!r}")
         seen.add(code)
         name = language_name(code)
+        pack = (pack_titles or {}).get(code) or name
         if size:
             label = f"{name} (download {_size(size)})"
-            desc = f"Reads {where.lower()} again with the {name} language pack, downloading it once ({_size(size)})."
+            desc = f"Reads {where.lower()} again with the {pack} language pack, downloading it once ({_size(size)})."
         else:
             label = name
-            desc = f"Reads {where.lower()} again with the {name} language pack, already installed."
+            desc = f"Reads {where.lower()} again with the {pack} language pack, already installed."
         options.append(Option(code, label, desc))
         names.append(name)
     if not options:

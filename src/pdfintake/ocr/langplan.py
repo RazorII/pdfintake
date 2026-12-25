@@ -68,7 +68,10 @@ overrides it. ``--lang`` sets the pages detection was unsure about: undecided pa
 the base pack for lack of text, and pages only shared function words decided (short ones, and those
 that took the document's language from them); other confident pages keep their pack, even one that
 can't be fetched under ``--fetch never``. ``none`` gives those pages no layer. With several codes the
-first names the reader pack and the rest are listed as the page's languages.
+first names the reader pack and the rest are listed as the page's languages. A code that only a pack's
+close group lists (``nb``) means that pack, and stays the language that is recorded. A pack for several
+languages may be named by its id; each page then records the language detection found on it, when that
+is one of the pack's, else the pack's first.
 
 A later ``pdfintake apply <record-id> --lang <tag>`` (a person acting on an offer, never a question
 the run asked) re-plans with two additive keywords of ``plan``: ``approved`` holds the pack that
@@ -417,8 +420,14 @@ def _entries(index: "Index") -> tuple["IndexEntry", ...]:
     return tuple(index.entries)
 
 
+def _own_languages(entry: "IndexEntry") -> frozenset[str]:
+    """Every language code the pack reads: its langid codes and its close group."""
+    return frozenset(str(c) for c in getattr(entry, "langid_codes", ()) or ()) | frozenset(_close_group_of(entry))
+
+
 def _pack_for_language(index: "Index", code: str) -> "IndexEntry | None":
-    """The pack that reads ``code``: the entry listing it first among its langid codes wins."""
+    """The pack that reads ``code``: the entry listing it first among its langid codes wins. When none
+    lists it, the one pack whose close group holds it (``nb``, which the identifier never says)."""
     best: tuple[int, int] | None = None
     found = None
     for pos, e in enumerate(_entries(index)):
@@ -427,6 +436,9 @@ def _pack_for_language(index: "Index", code: str) -> "IndexEntry | None":
             key = (codes.index(code), pos)
             if best is None or key < best:
                 best, found = key, e
+    if found is None:
+        near = [e for e in _entries(index) if code in _close_group_of(e)]
+        found = near[0] if len(near) == 1 else None
     return found
 
 
@@ -455,8 +467,7 @@ def _covering_pack(index: "Index", group: Sequence[str]) -> "IndexEntry | None":
     """One published pack whose langid codes and close group together cover every member of ``group``."""
     need = set(group)
     for e in _entries(index):
-        have = set(getattr(e, "langid_codes", ()) or ()) | set(_close_group_of(e))
-        if need <= have:
+        if need <= _own_languages(e):
             return e
     return None
 
@@ -674,6 +685,14 @@ def _detect_pages(sigs: Sequence[PageSignals], index: "Index", base: "IndexEntry
     return st
 
 
+def _document_language(entry: "IndexEntry", decided: Mapping[int, tuple[Any, LangCall, str]]) -> str:
+    """The language a page inherits with ``entry``'s pack: the one the document's own sure pages with that
+    pack have most often (on a tie, the earlier page's), else the pack's first code."""
+    own = _own_languages(entry)
+    tags = [call.tag for _pos, (e, call, _why) in sorted(decided.items()) if e.id == entry.id and call.tag in own]
+    return Counter(tags).most_common(1)[0][0] if tags else _lang_of(entry)
+
+
 def _latin_languages(sigs: Sequence[PageSignals], latin: Sequence[int], routed: Sequence[int],
                      names: Sequence[str | None], calls: Sequence[ScriptCall], index: "Index", base: "IndexEntry",
                      st: _State, extra_w: Sequence[list[str]], extra_n: Sequence[list[str]]) -> None:
@@ -791,7 +810,7 @@ def _latin_languages(sigs: Sequence[PageSignals], latin: Sequence[int], routed: 
         elif sig.index in inherit:
             pid = inherit[sig.index]
             entry = index.get(pid)
-            code = _lang_of(entry) if entry is not None else pid
+            code = _document_language(entry, decided) if entry is not None else pid
             share = _doc_share(doc_sigs, fw_all[pid], chosen, pid)
             st.pages[pos] = PagePlan(sig.index, pid, "document", [LangCall(code, share, "document", len(windows))],
                                      True, f"took the document's language ({code})", script=sc,
@@ -846,12 +865,33 @@ def _parse_codes(codes: Sequence[str] | None, index: "Index", flag: str) -> Any:
     return pairs
 
 
-def _forced_page(sig: PageSignals, forced: Any) -> PagePlan:
+def _named_by_id(code: str, entry: "IndexEntry") -> bool:
+    """True when ``code`` is the pack's id and none of the languages it lists (``gmq``)."""
+    own = _own_languages(entry)
+    return bool(own) and code == entry.id and code not in own
+
+
+def _own_language(code: str, entry: "IndexEntry", found: PagePlan) -> str:
+    """The language to record for ``code``. A pack named by its id: the language detection found on the
+    page (``found``) when it is one of the pack's, else the pack's first code."""
+    if not _named_by_id(code, entry):
+        return code
+    tag = found.languages[0].tag if found.languages else None
+    return tag if tag in _own_languages(entry) else _lang_of(entry)
+
+
+def _calls(pairs: Sequence[tuple[str, Any]], by: Literal["hint", "forced"], found: PagePlan | None) -> list[LangCall]:
+    tags = [c if found is None else _own_language(c, e, found) for c, e in pairs]
+    return [LangCall(t, 1.0, by, 0) for t in dict.fromkeys(tags)]
+
+
+def _forced_page(sig: PageSignals, forced: Any, found: PagePlan | None = None) -> PagePlan:
+    """``found`` is detection's own plan for the page, given when a code of ``forced`` is a pack's id."""
     if forced == "none":
         return PagePlan(sig.index, None, "none", [], True, "no text layer (--force-lang none)", script=sig.script)
     assert isinstance(forced, list)
     code, e = forced[0]
-    langs = [LangCall(c, 1.0, "forced", 0) for c, _ in forced]
+    langs = _calls(forced, "forced", found)
     why = f"language {code} set with --force-lang"
     s = sig.script.name
     if s is not None and s != "Latin" and s not in tuple(getattr(e, "scripts", ()) or ()):
@@ -866,7 +906,7 @@ def _hinted_page(pp: PagePlan, hint: Any) -> PagePlan:
                         warnings=keep_w, notes=list(pp.notes))
     assert isinstance(hint, list)
     code, e = hint[0]
-    langs = [LangCall(c, 1.0, "hint", 0) for c, _ in hint]
+    langs = _calls(hint, "hint", pp)
     why = f"language {code} set with --lang"
     s = pp.script.name if pp.script is not None else None
     if s is not None and s != "Latin" and s not in tuple(getattr(e, "scripts", ()) or ()):
@@ -965,7 +1005,10 @@ def plan(signals: Sequence[PageSignals], index: "Index", *, lang: Sequence[str],
                    if fetch == "never" else [])
 
     if forced is not None:
-        st = _State([_forced_page(s, forced) for s in sigs], [False] * len(sigs),
+        # Detection has a say only in the language that is recorded, and only for a pack named by its id.
+        by_id = forced != "none" and any(_named_by_id(c, e) for c, e in forced)
+        found: list[PagePlan | None] = _detect_pages(sigs, index, base).pages if by_id else [None] * len(sigs)
+        st = _State([_forced_page(s, forced, f) for s, f in zip(sigs, found)], [False] * len(sigs),
                     [[] for _ in sigs], [None] * len(sigs), [None] * len(sigs), [False] * len(sigs))
     else:
         st = _detect_pages(sigs, index, base)
@@ -1140,7 +1183,10 @@ def _fallback_page(pp: PagePlan, index: "Index", base: "IndexEntry",
     if any(c.pack == entry.id for c in usable):
         options = usable
     else:
-        want = Candidate(_lang_of(entry), entry.id, evidence, _download_bytes(entry, frozenset()))
+        tag = pp.languages[0].tag if pp.languages else None
+        if tag not in entry.langid_codes:               # the answer is a code the index knows, never "nb"
+            tag = _lang_of(entry)
+        want = Candidate(tag, entry.id, evidence, _download_bytes(entry, frozenset()))
         options = [want] + [c for c in usable if c.pack != entry.id]
     new = replace(pp, pack=base.id, composition=composition, reason=f"{pp.reason}; {_fallback_why(warning, entry.id)}",
                   warnings=_add(pp.warnings, warning), notes=list(pp.notes), via=pp.via or pp.composition)

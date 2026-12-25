@@ -14,10 +14,12 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import pytest
 
+import language_texts
 from fixtures import build
 from pdfintake.errors import SetupError, UsageError
 from pdfintake.ocr import detect, langplan
@@ -1391,3 +1393,101 @@ def test_the_thresholds_are_the_designs_starting_values():
     assert (langplan.LANGID_WINDOW, langplan.DOC_AGREE) == (120, 2 / 3)
     assert (langplan.SECOND_LANG_MIN_WINDOWS, langplan.SECOND_LANG_MIN_SHARE) == (3, 0.2)
     assert ("hr", "bs", "sr") in langplan.CLOSE_GROUPS
+
+
+# --------------------------------------------------------------------------- one pack for several languages
+
+def real_index(*more: FakeEntry) -> FakeIndex:
+    from pdfintake.langpacks import index as real
+
+    return FakeIndex(1, (*real.load().entries, *more))  # type: ignore[arg-type]
+
+
+def test_a_code_only_a_close_group_lists_takes_its_pack(stub_ident):
+    stub_ident({"*": [("es", 0.99)]})
+    index = with_shared(GMQ_ENTRY)
+    everything = ALL | {"gmq"}
+    forced = run([sig(0, FR)], index=index, installed=everything, force_lang=["nb"])
+    assert packs(forced) == ["gmq"] and forced.pages[0].languages == [LangCall("nb", 1.0, "forced", 0)]
+    hinted = run([sig(0, SPARSE, windows=[])], index=index, installed=everything, lang=["nb"])
+    assert packs(hinted) == ["gmq"] and hinted.pages[0].languages == [LangCall("nb", 1.0, "hint", 0)]
+    for how in ("lang", "force_lang"):
+        with pytest.raises(UsageError) as info:
+            run([sig(0, EN)], index=index, **{how: ["xx"]})
+        assert info.value.code == "unknown_language"
+        with pytest.raises(UsageError):                               # two packs list it: neither is taken
+            run([sig(0, EN)], index=with_shared(GMQ_ENTRY, replace(GMQ_ENTRY, id="gmr", langid_codes=("fo",))),
+                **{how: ["nb"]})
+
+
+@pytest.mark.parametrize("code", ["sv", "da"])
+def test_a_page_inherits_the_language_the_document_is_in(stub_ident, code):
+    """The pack's first code is Norwegian: a short page of a Swedish letter must not be called that."""
+    stub_ident({code: [(code, 0.99)], "*": [("de", 0.3)]})
+    index = with_shared(GMQ_ENTRY)
+    p = run([sig(0, stub_lines(code)), sig(1, SPARSE, windows=[])], index=index, installed=ALL | {"gmq"})
+    assert packs(p) == ["gmq", "gmq"] and p.pages[1].composition == "document"
+    assert [pp.languages[0].tag for pp in p.pages] == [code, code] and code in p.pages[1].reason
+
+
+def test_every_shipped_pack_hands_on_its_own_language(stub_ident):
+    index = real_index()
+    installed = frozenset(e.id for e in index.entries)
+    for e in index.entries:
+        if e.base or e.scripts[0] != "Latin":
+            continue
+        stub_ident({e.id: [(e.id, 0.99)], "*": [("xx", 0.3)]})
+        p = run([sig(0, stub_lines(e.id)), sig(1, SPARSE, windows=[])], index=index, installed=installed)
+        assert [(pp.pack, pp.languages[0].tag) for pp in p.pages] == [(e.id, e.langid_codes[0])] * 2, e.id
+
+
+def test_a_pack_named_by_its_id_records_the_language_found(stub_ident):
+    stub_ident({"sv": [("sv", 0.99)], "es": [("es", 0.99)], "unsure": [("da", 0.5), ("no", 0.4)], "*": [("xx", 0.3)]})
+    index = with_shared(GMQ_ENTRY)
+    signals = [sig(0, stub_lines("sv")), sig(1, stub_lines("es")), sig(2, SPARSE, windows=[])]
+    forced = run(signals, index=index, installed=ALL | {"gmq"}, force_lang=["gmq"])
+    assert packs(forced) == ["gmq"] * 3 and {pp.composition for pp in forced.pages} == {"forced"}
+    assert [pp.languages for pp in forced.pages] == [[LangCall(t, 1.0, "forced", 0)] for t in ("sv", "no", "no")]
+    assert forced.warnings == [] and forced.offers == []
+    hinted = run([sig(0, SPARSE, windows=[])], index=index, installed=ALL | {"gmq"}, lang=["gmq"])
+    assert hinted.pages[0].languages == [LangCall("no", 1.0, "hint", 0)]
+    # A pack that is named by its own language's code records that code, as before.
+    assert run(signals, force_lang=["de"]).pages[0].languages == [LangCall("de", 1.0, "forced", 0)]
+
+
+@pytest.mark.parametrize("code", sorted(language_texts.SCANDINAVIAN))
+def test_a_scandinavian_letter_goes_to_the_scandinavian_pack(real_identifier, code):
+    for text in language_texts.SCANDINAVIAN[code]:
+        s = sig(0, [text])
+        assert len(text) > 120 and s.windows
+        p = planned([text], real_index(GMQ_ENTRY))
+        assert packs(p) == ["gmq"] and p.pages[0].languages[0].tag == {"nb": "no"}.get(code, code)
+
+
+@pytest.mark.parametrize("code", sorted(language_texts.OTHERS))
+def test_no_other_language_goes_to_the_scandinavian_pack(real_identifier, code):
+    texts = language_texts.OTHERS[code]
+    assert len(texts) >= 3 and all(len(t) > 120 for t in texts)
+    index = real_index(GMQ_ENTRY)
+    took = [packs(planned([t], index)) for t in texts]
+    assert all("gmq" not in x for x in took), code
+    if index.get(code) is not None:
+        assert took == [[code]] * len(texts)
+
+
+def test_the_words_about_a_pack_use_its_title(stub_ident):
+    """A page's language stays its own; the pack that would read it is called by the title in the index."""
+    from pdfintake import flow
+
+    stub_ident({"sv": [("sv", 0.99)], "de": [("de", 0.99)]})
+    index = with_shared(replace(GMQ_ENTRY, title="Scandinavian"), entry("xx"))
+    index = replace(index, entries=tuple(replace(e, title="German") if e.id == "de" else e for e in index.entries))
+    for code, title, name in (("sv", "Scandinavian", "Swedish"), ("de", "German", "German")):
+        p = langplan.resolve_unsure(run([sig(0, stub_lines(code))], index=index, installed={"en"}, fetch="never"), index)
+        said = flow._language_message(None, "pack_not_installed", 1, p.pages[0], p, index).message
+        assert said.startswith(f"The {title} language pack isn't installed")
+        doc = SimpleNamespace(rec=SimpleNamespace(offers=[]))
+        flow._language_offers(doc, p, index)
+        [option] = doc.rec.offers[0].options
+        assert f"again with the {title} language pack" in option.description and option.id == code
+        assert name in option.label

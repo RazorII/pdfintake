@@ -1335,3 +1335,19 @@ def test_decision_record_doc_says_how_meta_diff_names_the_parts():
     doc = (Path(__file__).resolve().parent.parent / "docs" / "decision-record.md").read_text(encoding="utf-8")
     assert "`Info` appears whole only when it is unchanged" in doc
     assert "kept, changed or dropped whole" not in doc
+
+
+def test_a_pack_title_replaces_only_the_words_about_the_pack():
+    for code in ("pack_not_installed", "pack_broken"):
+        plain = record.language_warning(code, language="sv", page=1).message
+        assert "The Swedish language pack" in plain
+        assert record.language_warning(code, language="sv", page=1, pack_title="Swedish").message == plain
+        titled = record.language_warning(code, language="sv", page=1, pack_title="Scandinavian").message
+        assert "The Scandinavian language pack" in titled and "Swedish" not in titled
+    others = [("sv", 9_000_000), ("hu", 0)]
+    offer = record.language_offer(used="en", others=others, reason="not_installed", pack_titles={"sv": "Scandinavian"})
+    assert "the Scandinavian language pack, downloading" in offer.options[0].description
+    assert "Swedish" in offer.options[0].label and "the Hungarian language pack, already" in offer.options[1].description
+    plain_offer = record.language_offer(used="en", others=others, reason="not_installed")
+    assert record.language_offer(used="en", others=others, reason="not_installed",
+                                 pack_titles={"sv": "Swedish", "hu": "Hungarian"}) == plain_offer

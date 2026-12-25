@@ -1433,6 +1433,21 @@ def test_a_page_inherits_the_language_the_document_is_in(stub_ident, code):
     assert [pp.languages[0].tag for pp in p.pages] == [code, code] and code in p.pages[1].reason
 
 
+@pytest.mark.parametrize("codes, inherited", [
+    (("no", "sv", "sv"), "sv"),                       # the language most sure pages have, not the first page's
+    (("sv", "sv", "no"), "sv"),
+    (("sv", "da"), "sv"), (("da", "sv"), "da"),       # as many of each: the earlier page's
+    (("de", "da", "sv", "sv", "da", "sv"), "sv"),     # another pack's page has no say
+])
+def test_a_page_inherits_the_language_most_sure_pages_have(stub_ident, codes, inherited):
+    stub_ident({**{c: [(c, 0.99)] for c in ("no", "da", "sv", "de")}, "*": [("xx", 0.3)]})
+    signals = [sig(i, stub_lines(c)) for i, c in enumerate(codes)]
+    p = run([*signals, sig(len(codes), SPARSE, windows=[])], index=with_shared(GMQ_ENTRY), installed=ALL | {"gmq"})
+    assert [pp.languages[0].tag for pp in p.pages[:-1]] == list(codes)
+    last = p.pages[-1]
+    assert (last.pack, last.composition, last.languages[0].tag) == ("gmq", "document", inherited)
+
+
 def test_every_shipped_pack_hands_on_its_own_language(stub_ident):
     index = real_index()
     installed = frozenset(e.id for e in index.entries)
@@ -1445,7 +1460,9 @@ def test_every_shipped_pack_hands_on_its_own_language(stub_ident):
 
 
 def test_a_pack_named_by_its_id_records_the_language_found(stub_ident):
-    stub_ident({"sv": [("sv", 0.99)], "es": [("es", 0.99)], "unsure": [("da", 0.5), ("no", 0.4)], "*": [("xx", 0.3)]})
+    stub_ident({"sv": [("sv", 0.99)], "es": [("es", 0.99)], "unsure": [("da", 0.4), ("no", 0.3)],
+                "mostly": [("de", 0.5), ("da", 0.3), ("no", 0.2)], "foreign": [("de", 0.5), ("fr", 0.4)],
+                "*": [("xx", 0.3)]})
     index = with_shared(GMQ_ENTRY)
     signals = [sig(0, stub_lines("sv")), sig(1, stub_lines("es")), sig(2, SPARSE, windows=[])]
     forced = run(signals, index=index, installed=ALL | {"gmq"}, force_lang=["gmq"])
@@ -1454,6 +1471,14 @@ def test_a_pack_named_by_its_id_records_the_language_found(stub_ident):
     assert forced.warnings == [] and forced.offers == []
     hinted = run([sig(0, SPARSE, windows=[])], index=index, installed=ALL | {"gmq"}, lang=["gmq"])
     assert hinted.pages[0].languages == [LangCall("no", 1.0, "hint", 0)]
+    # A page detection wasn't sure of: the strongest of its candidates that the pack has.
+    open_pages = [sig(i, stub_lines(kind)) for i, kind in enumerate(("unsure", "mostly", "foreign"))]
+    for how, by in (("lang", "hint"), ("force_lang", "forced")):
+        p = run(open_pages, index=index, installed=ALL | {"gmq"}, **{how: ["gmq"]})
+        assert packs(p) == ["gmq"] * 3
+        assert [pp.languages for pp in p.pages] == [[LangCall(t, 1.0, by, 0)] for t in ("da", "da", "no")]
+        p = run(open_pages, index=index, installed=ALL | {"gmq"}, **{how: ["nb"]})       # a language stays as given
+        assert [pp.languages for pp in p.pages] == [[LangCall("nb", 1.0, by, 0)]] * 3
     # A pack that is named by its own language's code records that code, as before.
     assert run(signals, force_lang=["de"]).pages[0].languages == [LangCall("de", 1.0, "forced", 0)]
 

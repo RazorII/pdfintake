@@ -71,7 +71,8 @@ can't be fetched under ``--fetch never``. ``none`` gives those pages no layer. W
 first names the reader pack and the rest are listed as the page's languages. A code that only a pack's
 close group lists (``nb``) means that pack, and stays the language that is recorded. A pack for several
 languages may be named by its id; each page then records the language detection found on it, when that
-is one of the pack's, else the pack's first.
+is one of the pack's (on a page detection wasn't sure of, the strongest candidate that is), else the
+pack's first.
 
 A later ``pdfintake apply <record-id> --lang <tag>`` (a person acting on an offer, never a question
 the run asked) re-plans with two additive keywords of ``plan``: ``approved`` holds the pack that
@@ -871,22 +872,27 @@ def _named_by_id(code: str, entry: "IndexEntry") -> bool:
     return bool(own) and code == entry.id and code not in own
 
 
-def _own_language(code: str, entry: "IndexEntry", found: PagePlan) -> str:
-    """The language to record for ``code``. A pack named by its id: the language detection found on the
-    page (``found``) when it is one of the pack's, else the pack's first code."""
+def _found_languages(pp: PagePlan | None, evs: Sequence[_Ev]) -> list[str]:
+    """What detection found on a page: the language it settled on, then its candidates, strongest first."""
+    settled = pp.languages[:1] if pp is not None else []
+    return [call.tag for call in settled] + [ev.tag for _strength, ev in _pooled(evs)]
+
+
+def _own_language(code: str, entry: "IndexEntry", found: Sequence[str]) -> str:
+    """The language to record for ``code``. A pack named by its id: the first language detection found on
+    the page (``found``) that is one of the pack's, else the pack's first code."""
     if not _named_by_id(code, entry):
         return code
-    tag = found.languages[0].tag if found.languages else None
-    return tag if tag in _own_languages(entry) else _lang_of(entry)
+    own = _own_languages(entry)
+    return next((tag for tag in found if tag in own), _lang_of(entry))
 
 
-def _calls(pairs: Sequence[tuple[str, Any]], by: Literal["hint", "forced"], found: PagePlan | None) -> list[LangCall]:
-    tags = [c if found is None else _own_language(c, e, found) for c, e in pairs]
-    return [LangCall(t, 1.0, by, 0) for t in dict.fromkeys(tags)]
+def _calls(pairs: Sequence[tuple[str, Any]], by: Literal["hint", "forced"], found: Sequence[str]) -> list[LangCall]:
+    return [LangCall(t, 1.0, by, 0) for t in dict.fromkeys(_own_language(c, e, found) for c, e in pairs)]
 
 
-def _forced_page(sig: PageSignals, forced: Any, found: PagePlan | None = None) -> PagePlan:
-    """``found`` is detection's own plan for the page, given when a code of ``forced`` is a pack's id."""
+def _forced_page(sig: PageSignals, forced: Any, found: Sequence[str] = ()) -> PagePlan:
+    """``found``: the languages detection found on the page, given when a code of ``forced`` is a pack's id."""
     if forced == "none":
         return PagePlan(sig.index, None, "none", [], True, "no text layer (--force-lang none)", script=sig.script)
     assert isinstance(forced, list)
@@ -899,14 +905,14 @@ def _forced_page(sig: PageSignals, forced: Any, found: PagePlan | None = None) -
     return PagePlan(sig.index, e.id, "forced", langs, True, why, script=sig.script)
 
 
-def _hinted_page(pp: PagePlan, hint: Any) -> PagePlan:
+def _hinted_page(pp: PagePlan, hint: Any, found: Sequence[str]) -> PagePlan:
     keep_w = [w for w in pp.warnings if w != "mixed_language_page"]
     if hint == "none":
         return PagePlan(pp.index, None, "none", [], True, "no text layer (--lang none)", script=pp.script,
                         warnings=keep_w, notes=list(pp.notes))
     assert isinstance(hint, list)
     code, e = hint[0]
-    langs = _calls(hint, "hint", pp)
+    langs = _calls(hint, "hint", found)
     why = f"language {code} set with --lang"
     s = pp.script.name if pp.script is not None else None
     if s is not None and s != "Latin" and s not in tuple(getattr(e, "scripts", ()) or ()):
@@ -1007,7 +1013,10 @@ def plan(signals: Sequence[PageSignals], index: "Index", *, lang: Sequence[str],
     if forced is not None:
         # Detection has a say only in the language that is recorded, and only for a pack named by its id.
         by_id = forced != "none" and any(_named_by_id(c, e) for c, e in forced)
-        found: list[PagePlan | None] = _detect_pages(sigs, index, base).pages if by_id else [None] * len(sigs)
+        found: list[list[str]] = [[] for _ in sigs]
+        if by_id:
+            own = _detect_pages(sigs, index, base)
+            found = [_found_languages(pp, evs) for pp, evs in zip(own.pages, own.ev)]
         st = _State([_forced_page(s, forced, f) for s, f in zip(sigs, found)], [False] * len(sigs),
                     [[] for _ in sigs], [None] * len(sigs), [None] * len(sigs), [False] * len(sigs))
     else:
@@ -1024,7 +1033,7 @@ def plan(signals: Sequence[PageSignals], index: "Index", *, lang: Sequence[str],
             # words decided, and pages whose pack a person declined; any other confident page keeps
             # its pack.
             if st.hint_ok[pos] or (st.shared[pos] and over_shared) or (pp.pack in declined and blocked(pp.pack)):
-                pages[pos] = _hinted_page(pp, hint)
+                pages[pos] = _hinted_page(pp, hint, _found_languages(pp, st.ev[pos]))
 
     for pos, pp in enumerate(pages):
         if pp.composition != "undecided":

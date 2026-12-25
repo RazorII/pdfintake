@@ -796,6 +796,30 @@ def test_everything_after_two_dashes_is_an_input(env: Env, tmp_path: Path, untou
         assert code == EXIT_USAGE and rows_of(out)[-1]["done"] == {"inputs": 3, "read": 2, "failed": 1}
 
 
+def test_run_takes_every_name_after_two_dashes_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                   capsys: pytest.CaptureFixture[str]):
+    seen: list[tuple[list[str], flow.RunOptions]] = []
+    monkeypatch.setattr(flow, "run", lambda inputs, opts, **k: seen.append(([str(p) for p in inputs], opts)) or [])
+    real = argparse.ArgumentParser.parse_intermixed_args
+
+    def as_in_3_11(self: argparse.ArgumentParser, args: Any = None, namespace: Any = None) -> Any:
+        if "--" in args:                               # it refuses the dashed names after one
+            self.error("unrecognized arguments: -a.pdf")
+        return real(self, args, namespace)
+
+    for parse in (real, as_in_3_11):
+        monkeypatch.setattr(argparse.ArgumentParser, "parse_intermixed_args", parse)
+        for given, want in ((["--", "-a.pdf"], ["-a.pdf"]), (["--", "-a.pdf", "-b.pdf"], ["-a.pdf", "-b.pdf"]),
+                            (["--smaller", "--", "-a.pdf"], ["-a.pdf"]),
+                            (["c.pdf", "--smaller", "--", "-a.pdf"], ["c.pdf", "-a.pdf"]),
+                            (["--", "-a.pdf", "--smaller"], ["-a.pdf", "--smaller"]), (["--", "-1.pdf"], ["-1.pdf"])):
+            seen.clear()
+            code, _, err = call(capsys, "run", *given)
+            assert (code, err) == (EXIT_OK, ""), given
+            assert [names for names, _ in seen] == [want]
+            assert seen[0][1].smaller is ("--smaller" in given[:given.index("--")])
+
+
 def test_a_language_no_pack_reads_is_refused_before_anything_is_opened(env: Env, tmp_path: Path, untouched,
                                                                        opened: list[str],
                                                                        capsys: pytest.CaptureFixture[str]):

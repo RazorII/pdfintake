@@ -404,9 +404,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             # Inputs may come before and after options (`run a.pdf --smaller b.pdf`), which plain
             # parse_args refuses for a "*" positional; the command's own parser can parse intermixed.
             given, named = args_list[1:], []
-            if args_list[0] != "run" and "--" in given:
+            if "--" in given:
                 # Everything after "--" is an input. Python 3.11's parse_intermixed_args refuses a name
-                # with a leading dash there, which `text -- -a.pdf` has always taken.
+                # with a leading dash there, which every later one takes.
                 at = given.index("--")
                 given, named = given[:at], given[at + 1:]
             args = parser.get_default(f"_{args_list[0]}_parser").parse_intermixed_args(given)

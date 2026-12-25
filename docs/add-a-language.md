@@ -113,7 +113,7 @@ pdfintake kit bench xx
   - `total`: the distinct sets proposed;
   - `refused_by_loader`: sets the manifest loader would refuse, never benched. It's normally 0. A pack-level repair whose `source` names a use (`diacritic_word` with `source: rapidocr`) is the one expected exception: the loader refuses every set without a use of that id, so those sets are counted here and not benched. Any other non-zero number is a kit bug worth reporting on the issue tracker;
   - `merged` and `merged_sets`: sets that are the same set once the loader fills in the defaults, whatever their use ids (the draft's own `tesseract` set and the generated `tesseract2` one, a set that only leaves out a default such as `timeout_s`, or one that lists a use's models in another order). Use ids count only where they change what a run does: `corroborated_trigrams` ranks the readers its `tie_order` leaves out by id, so two such sets whose ids sort differently stay apart. Each is benched once, under the lower index; `merged_sets` maps that index to the indices the others had before merging, and the set's entry in the JSON, `bench.json`, `kit choose` and the PR body name them (`merged`);
-  - `cut` and `cut_by_rule`: sets dropped because each pick rule keeps at most 40 (`max_per_rule`), so no rule crowds out another;
+  - `cut` and `cut_by_rule`: sets dropped because each pick rule keeps at most 56 (`max_per_rule`), so no rule crowds out another;
   - `kept`: the sets that are benched, the same number as `count` (`total` less the refused, merged and cut ones).
 
   A candidates list made by an older kit (one without `merged_sets`) makes `kit bench` exit 2 with `kit_candidates_stale`: run `kit candidates` again.

@@ -66,7 +66,9 @@ DRAFT_FILE = "manifest.draft.json"
 MANIFEST_FILE = "manifest.json"
 BENCH_FILE = "bench.json"
 PRIVATE_FILE = "bench.private.json"
-MAX_SETS_PER_RULE = 40       # per pick rule, so no rule's sets crowd out another's (decided 2026-11-05)
+# Per pick rule, so no rule's sets crowd out another's. 56 is what a pack with three Tesseract models
+# proposes for its largest rule, so none of its sets is cut (40 cut 28 of them).
+MAX_SETS_PER_RULE = 56
 TIE = 0.005
 _ID_RE = re.compile(r"[a-z]{2,3}(-[a-z0-9]{2,8})?")
 BASE_ID = "en"

@@ -230,7 +230,8 @@ def test_pack_bench_prints_the_report_into_the_log_too(tmp_path: Path, monkeypat
     (tmp_path / "packs" / "de" / "manifest.json").write_text(json.dumps({"bench": {"platforms": {
         "linux-x86_64": {"selection": {"override_reason": "an example reason"}}}}}), encoding="utf-8")
     (tmp_path / "verify.json").write_text(json.dumps({
-        "ok": False, "problems": ["rebench: words small: claimed 0.9, measured 0.8"], "warnings": ["an example warning"],
+        "ok": False, "problems": ["rebench: words small: claimed 0.9, measured 0.8"],
+        "warnings": ["an example warning"],
         "rebench": {"platform": "linux-x86_64", "allowed": {"worse": 0.01, "better": 0.01}}}), encoding="utf-8")
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
@@ -250,7 +251,8 @@ def test_pack_bench_keeps_the_report_as_a_file():
     (at,) = [i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("actions/upload-artifact@")]
     (verify,) = [i for i, s in enumerate(steps) if "kit verify" in str(s.get("run", ""))]
     step = steps[at]
-    assert at > verify and "> verify.json" in steps[verify]["run"] and steps[verify]["run"].rstrip().endswith('exit "$rc"')
+    run = steps[verify]["run"]
+    assert at > verify and "> verify.json" in run and run.rstrip().endswith('exit "$rc"')
     assert step.get("if") == "always()", "a red bench is the one whose report is wanted"
     assert step["with"]["path"] == "verify.json" and step["with"]["retention-days"] == 30
     assert "${{ matrix.pack }}" in step["with"]["name"] and "${{ matrix.os }}" in step["with"]["name"]

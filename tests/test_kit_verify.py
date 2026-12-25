@@ -196,7 +196,7 @@ def _rebench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Cap
              change: float = 0.0, on: str = "words", floor_miss: float | None = None, key: str = MAC,
              claimed: str | None = CLAIMED_VISION, here: str | None = OTHER_VISION,
              pages: dict[str, tuple[float, float]] | None = None, corpus: str | None = None,
-             bench_file: bool = True) -> tuple[int, dict[str, Any]]:
+             kit: str = B.KIT_VERSION, bench_file: bool = True) -> tuple[int, dict[str, Any]]:
     """``kit verify <pack> --rebench`` with the real manifest and corpus of ``packs/<pack>``, a made-up
     claim, and readers that measure the claim with ``change`` added to one small-print figure.
     ``pages`` maps a page to its figure in bench.json and its figure now."""
@@ -220,7 +220,7 @@ def _rebench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Cap
     (pdir / "bench.json").unlink()
     if bench_file:
         ref = corpus or C.corpus_ref(C.load(pdir / C.CORPUS_FILE))
-        (pdir / "bench.json").write_text(json.dumps({"kit": B.KIT_VERSION, "corpus": ref, "platforms": {key: {
+        (pdir / "bench.json").write_text(json.dumps({"kit": kit, "corpus": ref, "platforms": {key: {
             "platform": key, "engine_versions": {},
             "sets": [_entry(rs, primary, claim, {k: v[0] for k, v in pages.items()})]}}}), encoding="utf-8")
     now = {k: list(v) for k, v in claim.items()}
@@ -233,7 +233,8 @@ def _rebench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Cap
         versions = {"tesseract": "5.5.3"}
         if here is not None:
             versions["vision"] = here
-        return B.BenchResult(platform_key, versions, [_entry(sets[0], primary, now, {k: v[1] for k, v in pages.items()})])
+        entry = _entry(sets[0], primary, now, {k: v[1] for k, v in pages.items()})
+        return B.BenchResult(platform_key, versions, [entry])
 
     ensure = B.ensure_files
     monkeypatch.setattr(B, "ensure_files", lambda raw, files, *, download: [] if download else
@@ -318,7 +319,8 @@ def test_the_allowance_never_softens_a_floor(tmp_path: Path, monkeypatch: pytest
 
 
 @pytest.mark.parametrize(("claimed", "here", "where"), [
-    (None, OTHER_VISION, "in the pack's claims"), (CLAIMED_VISION, None, "here"), (CLAIMED_VISION, "unavailable", "here"),
+    (None, OTHER_VISION, "in the pack's claims"), (CLAIMED_VISION, None, "here"),
+    (CLAIMED_VISION, "unavailable", "here"),
     ("unavailable", None, "here and in the pack's claims")])
 def test_an_unknown_vision_version_gets_the_normal_tolerance_and_a_word(claimed: str | None, here: str | None,
                                                                         where: str, tmp_path: Path,
@@ -357,7 +359,7 @@ def test_a_thai_page_is_compared_by_its_trigrams(tmp_path: Path, monkeypatch: py
         {"page": "microprint-0-small", "metric": "trigrams", "bench": 0.506, "measured": 0.283}]
 
 
-@pytest.mark.parametrize("case", [{"bench_file": False}, {"corpus": "public-v1@" + "ab" * 32}])
+@pytest.mark.parametrize("case", [{"bench_file": False}, {"corpus": "public-v1@" + "ab" * 32}, {"kit": "1.0"}])
 def test_pages_with_nothing_to_compare_say_so_in_one_line(case: dict[str, Any], tmp_path: Path,
                                                           monkeypatch: pytest.MonkeyPatch,
                                                           capsys: pytest.CaptureFixture[str]):

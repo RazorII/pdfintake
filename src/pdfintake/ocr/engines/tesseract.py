@@ -6,6 +6,13 @@ thread and language string (``session_per_thread``). A read is ``SetImage`` of t
 ``SetSourceResolution`` with the render's dpi (the PNG's own pHYs is never relied on), then
 ``Recognize(timeout=ms)``. Running out of time is the ``timeout`` status, never an exception.
 
+The second try. On a photographed page with uneven light, Tesseract's own way of telling ink from
+paper (one threshold per page, Otsu) can lose every word. So when a read finds nothing and the caller
+allows it (``PageImage.second_try``, set for whole pages only), the same image is read once more, in
+the time that is left, with ``thresholding_method`` 2 (Sauvola, a threshold per neighbourhood). Its
+words are the result, marked ``meta["second_try"]``; without any, the first result stands. A page the
+first try reads never gets here, so its text doesn't change.
+
 Line text. Tesseract's TEXTLINE text puts a space between Thai glyph clusters whatever
 ``preserve_interword_spaces`` says, while its page-level text keeps Thai unspaced and keeps the
 real gaps. So each line's text comes from the page-level ``GetUTF8Text()``, paired in order with
@@ -81,6 +88,8 @@ ENGINE_NAME = "tesseract"
 PLATFORM_KEYS = frozenset({"darwin-arm64", "win-amd64", "linux-x86_64", "linux-aarch64"})
 PSM_CHOICES = (3, 4, 6)          # auto, single column, single block
 DEFAULT_TIMEOUT_S = 300.0
+_THRESHOLDING = "thresholding_method"
+_SAUVOLA = "2"                   # Tesseract's own default is 0 (Otsu)
 
 # One language component is a traineddata stem (eng, tha, chi_sim, aze_cyrl, Thai); up to four joined by +.
 _LANG_PART = r"[A-Za-z][A-Za-z0-9]{1,15}(?:_[A-Za-z0-9]{1,8}){0,2}"
@@ -500,6 +509,39 @@ def _iter_lines(api: Any, width: int, height: int) -> tuple[list[IterLine], list
     return lines, blocks, all_confs
 
 
+def _second_try(api: Any, page: PageImage, dpi: int, deadline: float
+                ) -> tuple[list[Line], list[IterLine], list[int], list[float]] | None:
+    """One more read of ``page`` with Sauvola thresholding, or None when it finds nothing either.
+
+    ``deadline`` is on ``time.perf_counter``'s clock. Whatever goes wrong here is None too, never an
+    exception: the first read worked, and its result stands. The setting is always put back, because
+    the session reads the next page with the same API.
+    """
+    try:
+        before = api.GetVariableAsString(_THRESHOLDING)
+        if before is None or not api.SetVariable(_THRESHOLDING, _SAUVOLA):
+            return None
+    except Exception:  # noqa: BLE001 - see the docstring
+        return None
+    try:
+        with page.open() as img:
+            api.SetImage(_tess_image(img))
+        api.SetSourceResolution(dpi)
+        api.ClearAdaptiveClassifier()
+        remaining = deadline - time.perf_counter()
+        if remaining <= 0 or not api.Recognize(timeout=max(1, int(remaining * 1000))):
+            return None
+        page_text = api.GetUTF8Text() or ""
+        iter_lines, blocks, confs = _iter_lines(api, page.width, page.height)
+        lines = pair_lines(page_text, iter_lines)
+        return (lines, iter_lines, blocks, confs) if lines else None
+    except Exception:  # noqa: BLE001 - see the docstring
+        return None
+    finally:
+        _clear(api)
+        api.SetVariable(_THRESHOLDING, before)
+
+
 def _tess_version() -> str | None:
     if PyTessBaseAPI is None:
         return None
@@ -603,7 +645,12 @@ class _TessSession:
                 _clear(api)
                 raise EngineFailure("engine_failed", f"Tesseract failed on page {page.index}: {exc}",
                                     engine=ENGINE_NAME, use_id=self.use_id) from None
-        lines = pair_lines(page_text, iter_lines)
+            lines = pair_lines(page_text, iter_lines)
+            if not lines and page.second_try:
+                again = _second_try(api, page, dpi, start + limit)
+                if again is not None:
+                    lines, iter_lines, blocks, confs = again
+                    meta["second_try"] = True
         kept = [b for il, b in zip(iter_lines, blocks) if any(w.strip() for w in il.words)]
         meta["line_blocks"] = kept
         meta["words"] = len(confs)

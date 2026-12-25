@@ -496,7 +496,7 @@ def page_entry(ocr: PageOCR, *, page_class: str | None = None, dpi: float | None
 
     ``page`` counts from 1 (``PageOCR.index`` counts from 0). The pick loses its lines, fills
     become counts by kind, and each read keeps only its id, engine, spec, role, status, time,
-    error and the pick's score for it.
+    error and the pick's score for it, and ``second_try`` when only a second try found its words.
     """
     scores = ocr.pick.scores or {}
     readers = []
@@ -507,6 +507,8 @@ def page_entry(ocr: PageOCR, *, page_class: str | None = None, dpi: float | None
             "error": None if read.error is None else str(read.error)[:200],
             "score": scores.get(read.use_id),
         })
+        if isinstance(read.meta, Mapping) and read.meta.get("second_try") is True:
+            readers[-1]["second_try"] = True
     s = ocr.script
     return {
         "page": ocr.index + 1,

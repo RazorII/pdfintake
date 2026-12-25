@@ -642,6 +642,15 @@ def test_no_document_text_survives_to_json(cache: Path):
     assert "lines" not in page["pick"] and page["warnings"] == ["agreement_low"]
 
 
+def test_a_readers_second_try_is_in_the_record(cache: Path):
+    ocr = _canary_page()
+    ocr.reads[0].meta["second_try"] = True
+    data = record.to_json(make(pages=[ocr]))
+    assert record.validate(data) == []
+    first, *others = data["pages"][0]["readers"]
+    assert first["second_try"] is True and not any("second_try" in r for r in others)
+
+
 def test_a_saved_record_holds_no_canary(cache: Path):
     rec = make(pages=[_canary_page()])
     path = record.save(rec)

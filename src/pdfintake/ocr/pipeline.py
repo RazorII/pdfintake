@@ -599,13 +599,17 @@ def _not_read(u: _Use, status: str, error: str, state: str | None) -> EngineRead
 
 def _read(sessions: _Sessions, u: _Use, page: PageImage, watch: FailureWatch | None = None) -> EngineRead:
     """``u``'s read of ``page``: never raises EngineFailure (it becomes a ``failed`` read). With a
-    ``watch``, a failure that isn't the use's availability (which the cache key covers) is noted."""
+    ``watch``, a failure that isn't the use's availability (which the cache key covers) is noted.
+
+    Every whole-page read for text goes through here, in both passes and in the kit's bench, so this is
+    where a reader that finds nothing is allowed a second try. The probes, the orientation voter and the
+    canaries call their sessions themselves and never ask for one."""
     if not u.avail.ok:
         status = "unavailable" if u.avail.state in NOT_READ_STATES else "failed"
         return _not_read(u, status, u.avail.detail or u.avail.state, u.avail.state)
     try:
         session = sessions.get(u)
-        read = session.read(page, timeout_s=_timeout(u.use))
+        read = session.read(dataclasses.replace(page, second_try=True), timeout_s=_timeout(u.use))
     except EngineFailure as exc:
         if watch is not None:
             watch.note()

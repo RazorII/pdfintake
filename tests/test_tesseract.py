@@ -31,7 +31,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -712,8 +712,23 @@ class _FakeAPI:
 
     def __init__(self, path: str = "", lang: str = "eng", psm: int = 3, **kwargs: Any) -> None:
         self.path, self.lang, self.psm = path, lang, psm
+        self.thresholding = "0"
         self.calls: list[tuple[Any, ...]] = []
         _FakeAPI.instances.append(self)
+
+    @property
+    def now(self) -> dict[str, Any]:
+        """What this recognition gives: ``script``, or its ``second`` part while Sauvola thresholding is on."""
+        return self.script.get("second", {}) if self.thresholding == "2" else self.script
+
+    def GetVariableAsString(self, name: str) -> str | None:
+        return self.thresholding if name == "thresholding_method" else None
+
+    def SetVariable(self, name: str, value: str) -> bool:
+        assert name == "thresholding_method"
+        self.calls.append(("SetVariable", value))
+        self.thresholding = value
+        return True
 
     def SetImage(self, img: Any) -> None:
         self.calls.append(("SetImage", img.mode, img.size))
@@ -726,16 +741,18 @@ class _FakeAPI:
 
     def Recognize(self, timeout: int = 0) -> bool:
         self.calls.append(("Recognize", timeout))
-        delay = self.script.get("delay_s", 0.0)
+        delay = self.now.get("delay_s", 0.0)
         if delay:
             time.sleep(delay)
-        return self.script.get("ok", True)
+        if "raises" in self.now:
+            raise self.now["raises"]
+        return self.now.get("ok", True)
 
     def GetUTF8Text(self) -> str:
-        return self.script.get("text", "")
+        return self.now.get("text", "")
 
     def GetIterator(self) -> _FakeIterator:
-        return _FakeIterator(list(self.script.get("words", [])))
+        return _FakeIterator(list(self.now.get("words", [])))
 
     def DetectOrientationScript(self) -> dict[str, Any] | None:
         self.calls.append(("DetectOrientationScript",))
@@ -809,6 +826,66 @@ def test_nothing_recognised_is_empty(fake_api: Any):
     _FakeAPI.script = {"text": "\n\n", "words": []}
     read = _read_fake(fake_api)
     assert read.status == "empty" and read.lines == [] and read.meta["mean_conf"] is None and read.role == "checker"
+
+
+_FOUND = {"text": "found\n", "words": [_Word("found", 80, (5, 5, 90, 30), True, True, (5, 5, 90, 30))]}
+
+
+def _read_twice(fake_api: Any, *, timeout_s: float = 50.0, allowed: bool = True) -> tuple[EngineRead, _FakeAPI]:
+    """One read of the page with (or without) leave for a second try, and the API it ran on."""
+    session = T.ENGINE.open("t", "reader", _params(lang="eng"), fake_api.models)
+    try:
+        read = session.read(replace(fake_api.page, second_try=allowed), timeout_s=timeout_s)
+    finally:
+        session.close()
+    return read, _FakeAPI.instances[-1]
+
+
+def _recognitions(api: _FakeAPI) -> int:
+    return sum(c[0] == "Recognize" for c in api.calls)
+
+
+def test_a_second_try_reads_what_the_first_missed(fake_api: Any):
+    _FakeAPI.script = {"text": "", "words": [], "second": _FOUND}
+    read, api = _read_twice(fake_api)
+    assert read.status == "ok" and [ln.text for ln in read.lines] == ["found"] and read.error is None
+    assert read.meta["second_try"] is True and read.meta["mean_conf"] == 0.8 and read.meta["words"] == 1
+    assert read.meta["line_blocks"] == [0]
+    assert _recognitions(api) == 2 and api.thresholding == "0"
+    budgets = [c[1] for c in api.calls if c[0] == "Recognize"]
+    assert budgets[1] <= budgets[0] <= 50000                   # one time limit for both
+
+
+def test_only_a_page_its_caller_allows_gets_a_second_try(fake_api: Any):
+    _FakeAPI.script = {"text": "", "words": [], "second": _FOUND}
+    assert not fake_api.page.second_try                        # off unless a caller says so
+    read, api = _read_twice(fake_api, allowed=False)
+    assert read.status == "empty" and "second_try" not in read.meta and _recognitions(api) == 1
+
+
+def test_a_page_the_first_try_reads_gets_no_second(fake_api: Any):
+    _FakeAPI.script = {"text": "first\n", "words": [_Word("first", 70, (5, 5, 90, 30), True, True, (5, 5, 90, 30))],
+                       "second": _FOUND}
+    read, api = _read_twice(fake_api)
+    plain, _ = _read_twice(fake_api, allowed=False)
+    assert _comparable(read) == _comparable(plain) and [ln.text for ln in read.lines] == ["first"]
+    assert _recognitions(api) == 1 and not [c for c in api.calls if c[0] == "SetVariable"]
+
+
+@pytest.mark.parametrize("second", [{"text": "", "words": []}, {"ok": False}, {"raises": RuntimeError("made up")}],
+                         ids=["nothing", "timeout", "error"])
+def test_a_second_try_that_fails_leaves_the_first_result(fake_api: Any, second: dict[str, Any]):
+    _FakeAPI.script = {"text": "", "words": [], "second": second}
+    read, api = _read_twice(fake_api)
+    assert read.status == "empty" and read.lines == [] and read.error is None
+    assert "second_try" not in read.meta and read.meta["words"] == 0
+    assert _recognitions(api) == 2 and api.thresholding == "0"   # the next page is read as always
+
+
+def test_no_time_left_means_no_second_try(fake_api: Any):
+    _FakeAPI.script = {"text": "", "words": [], "delay_s": 0.05, "second": _FOUND}
+    read, api = _read_twice(fake_api, timeout_s=0.04)
+    assert read.status == "empty" and _recognitions(api) == 1
 
 
 def test_the_smaller_timeout_wins(fake_api: Any):
@@ -1012,6 +1089,49 @@ def test_blank_page_is_empty(eng: dict[str, Path], tmp_path: Path):
     page = build.page_image(tmp_path, image=build.blank(900, 600), dpi=300, name="blank.png")
     read = _read(eng, page, lang="eng")
     assert read.status == "empty" and read.lines == [] and read.error is None
+
+
+def shadow_page(folder: Path) -> PageImage:
+    """Made-up text on a sheet in deep shadow, with one brightly lit corner: a single threshold for the
+    whole page puts paper and ink on the same side, so Tesseract's first try finds nothing."""
+    from PIL import Image, ImageChops, ImageDraw, ImageFont
+
+    width, height = 1300, 900
+    ink = Image.new("L", (width, height), 255)
+    draw = ImageDraw.Draw(ink)
+    font = ImageFont.load_default(size=42)
+    for i, text in enumerate(EN_LINES):
+        draw.text((90, 150 + i * 120), text, font=font, fill=110)
+    # radial_gradient is 0 in its centre and 255 from the edge on: the light sits on the corner
+    lamp = Image.radial_gradient("L").resize((600, 600)).point(lambda v: 255 - round(v * 195 / 255))
+    light = Image.new("L", (width, height), 60)
+    light.paste(lamp.crop((0, 0, 300, 300)), (width - 300, height - 300))
+    return build.page_image(folder, image=ImageChops.multiply(ink, light), dpi=300, name="shadow.png")
+
+
+def test_a_shadowed_page_is_read_by_the_second_try(eng: dict[str, Path], tmp_path: Path):
+    dark, plain = shadow_page(tmp_path), replace(latin_page(tmp_path), second_try=True)
+    fresh = _read(eng, plain, lang="eng")
+    session = T.ENGINE.open("tesseract", "reader", _params(lang="eng"), eng)
+    try:
+        first = session.read(dark, timeout_s=120)
+        second = session.read(replace(dark, second_try=True), timeout_s=120)
+        after = session.read(plain, timeout_s=120)
+        still = session.read(dark, timeout_s=120)
+    finally:
+        session.close()
+    assert first.status == "empty" and "second_try" not in first.meta
+    assert second.status == "ok" and second.meta["second_try"] is True
+    assert word_recall(EN_LINES, second.text()) >= 0.9
+    _assert_lines_in_image(second, dark)
+    assert _comparable(after) == _comparable(fresh) and "second_try" not in after.meta
+    assert still.status == "empty"                              # the setting didn't stay on
+
+
+def test_a_page_without_text_stays_empty_after_the_second_try(eng: dict[str, Path], tmp_path: Path):
+    page = build.page_image(tmp_path, image=build.blank(900, 600), dpi=300, name="blank.png")
+    read = _read(eng, replace(page, second_try=True), lang="eng")
+    assert read.status == "empty" and read.lines == [] and read.error is None and "second_try" not in read.meta
 
 
 def test_one_millisecond_is_a_timeout(eng: dict[str, Path], tmp_path: Path):

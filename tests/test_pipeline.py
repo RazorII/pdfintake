@@ -85,6 +85,7 @@ class FakeSession:
         lang = str(self.params.get("lang", "en"))
         with eng.lock:
             eng.reads.append((self.use_id, lang, page.index, threading.get_ident(), timeout_s))
+            eng.second_try.add(page.second_try)
         self.threads.add(threading.get_ident())
         if eng.delay:
             time.sleep(eng.delay)
@@ -130,6 +131,7 @@ class FakeOcr:
         self.delay = delay
         self.lock = threading.Lock()
         self.reads: list[tuple[str, str, int, int, float]] = []
+        self.second_try: set[bool] = set()                      # whether its pages allowed a second try
         self.opens: list[tuple[str, int, dict[str, Any], dict[str, Path]]] = []
         self.sessions: list[FakeSession] = []
 
@@ -318,6 +320,17 @@ def test_the_two_passes_read_the_planned_packs_only_after_planning(tmp_path: Pat
     assert reused == {(0, "checker"), (1, "rapidocr"), (2, "reader"), (2, "checker")}
     assert [r.role for r in ocr[1].reads] == ["reader", "checker"]
     assert [(r.use_id, r.engine) for r in ocr[1].reads] == [("tesseract", "fk_tess"), ("rapidocr", "fk_chk")]
+
+
+def test_the_reads_of_a_page_allow_a_second_try_and_its_probes_dont(tmp_path: Path, fakes: dict[str, FakeOcr]):
+    en, th = base_pack(tmp_path / "packs"), thai_pack(tmp_path / "packs")
+    sig = pipeline.gather(image_pdf(tmp_path / "w.pdf", 1), [page_class(0)], en, {"en": en, "th": th}, KEY,
+                          tmp_path / "work", workers=1, osd={0: None})
+    assert fakes["fk_tess"].second_try == fakes["fk_chk"].second_try == {True}
+    assert fakes["fk_probe"].second_try == {False}              # it asks for a script, and mostly finds none
+    pipeline.read_pages(sig.pages, [plan_for(0, "th", script="Thai")], {"th": th}, en, KEY, signals=sig, workers=1)
+    assert fakes["fk_thai"].second_try == {True}
+    assert not any(p.second_try for p in sig.pages)
 
 
 def test_pass_1_reads_with_the_base_packs_default_set_whatever_the_platform_reads_english_with(

@@ -46,6 +46,9 @@ class PageImage:
     height: int
     dpi: float
     cropbox: tuple[float, float, float, float]            # pt, page user space of the work PDF
+    # The caller's leave to read the image once more, another way, when the first try finds nothing.
+    # Only for a whole page that is read for its text: a part of a page may rightly be empty.
+    second_try: bool = False
 
     def open(self) -> "PIL.Image.Image":
         """Read the PNG (only the PNG plugin may open it). Never touches pdfium."""

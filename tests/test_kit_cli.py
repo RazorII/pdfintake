@@ -435,3 +435,25 @@ def test_report_takes_the_benched_platforms_from_bench_json(tmp_path: Path):
     (pdir / B.BENCH_FILE).unlink()                     # no bench.json: the manifest's claims decide, as before
     body = REP.pr_body(pdir)
     assert "Benched but no numbers claimed" not in body and f"`{KEY}`" in body.split("Not benched yet", 1)[-1].split("\n", 1)[0]
+
+
+def test_init_from_manifest_pins_every_model_the_languages_need(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                               capsys: pytest.CaptureFixture[str]):
+    packs = _packs(tmp_path)
+    pdir = packs / "gmq"
+    urls = {n: cli.TESSDATA_URL.format(commit=cli.TESSDATA_BEST_COMMIT, name=n) for n in ("nor", "dan", "swe")}
+    monkeypatch.setattr(C, "_http_get", FakeWeb({u: f"made-up {n}".encode() for n, u in urls.items()}))
+    assert _run(capsys, "kit", "init", "gmq", "--script", "Latin", "--languages", "nb,nn,da,sv", "--title",
+                "Scandinavian", "--packs", str(packs))[0] == 0
+    first = json.loads((pdir / B.DRAFT_FILE).read_text(encoding="utf-8"))
+    raw = {**first, "models": [m for m in first["models"] if m["file"] == "dan.traineddata"]}      # as kit choose keeps one
+    raw["readers"] = {"default": RAPID_ONLY}
+    (pdir / "manifest.json").write_text(json.dumps(raw), encoding="utf-8")
+    (pdir / B.DRAFT_FILE).unlink()
+    code, out, _err = _run(capsys, "kit", "init", "gmq", "--from-manifest", "--packs", str(packs))
+    assert code == 0 and [m["file"] for m in out["models"]] == ["nor.traineddata", "swe.traineddata"], out
+    draft = json.loads((pdir / B.DRAFT_FILE).read_text(encoding="utf-8"))
+    assert draft["models"] == first["models"]                  # and in the order the joined models are built in
+    code, out, _err = _run(capsys, "kit", "init", "gmq", "--from-manifest", "--force", "--languages", "da,sv",
+                           "--packs", str(packs))
+    assert code == 2 and "leave out --script, --title, --languages and --font" in out["error"]["message"]

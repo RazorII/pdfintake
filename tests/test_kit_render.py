@@ -419,3 +419,100 @@ def test_render_canary_never_saves_the_png_through_pillow(tmp_path: Path, monkey
     png = R.render_canary("Sunlight 4521", fonts, tmp_path / "canary-xx.png")
     first = png.read_bytes()
     assert first.startswith(b"\x89PNG") and R.render_canary("Sunlight 4521", fonts, tmp_path / "again.png").read_bytes() == first
+
+
+# --------------------------------------------------------------------------- texts in several languages
+
+def made_up(lang: str, count: int = 400) -> str:
+    """``count`` words that only ``lang`` has: ``nbord1 nbord2 ...``."""
+    return " ".join(f"{lang}ord{i}" for i in range(count))
+
+
+def corpus_in(order: list[str], pages: dict[str, int] | None = None) -> tuple[C.Corpus, dict[str, str]]:
+    """A corpus with one made-up text per entry of ``order`` (languages), and the texts by their hash."""
+    texts, by_sha = [], {}
+    for i, lang in enumerate(order):
+        body = made_up(lang) if order.count(lang) == 1 else f"{made_up(lang)} {lang}del{i}"
+        sha = hashlib.sha256(body.encode()).hexdigest()
+        texts.append(C.CorpusText("url", lang, f"Example {i}", 0, f"https://www.gutenberg.org/cache/epub/0/{i}.txt", sha,
+                                  "CC0-1.0"))
+        by_sha[sha] = body
+    return C.Corpus("test-v1", tuple(texts), (), pages or dict(C.DEFAULT_PAGES)), by_sha
+
+
+def two_fonts(tmp: Path, *, thai: bool = False) -> list[Path]:
+    second = tmp / "ExampleSerif-Regular.ttf"
+    second.write_bytes(latin_font2())
+    return [*font_files(tmp, thai=thai), second]
+
+
+FOUR = ["nb", "nn", "da", "sv"]
+# The truths of a one-language corpus' pages, hashed before a corpus could have several languages.
+ONE_LANGUAGE_TRUTH = "54c0e5ab9e856892c98da91caa3f1d164a9a890b185a035f2984961150c02026"
+
+
+def test_each_page_holds_one_language_of_several(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    drawn: list[tuple[str, str]] = []
+    real_png = R._render_pdf
+
+    def spy(pdf: Path, dpi: float, dest: Path) -> Any:
+        import pikepdf
+
+        with pikepdf.open(pdf) as doc:
+            names = {str(f["/BaseFont"]) for page in doc.pages for f in page.Resources.Font.values()}
+        drawn.append((dest.name, " ".join(sorted(names))))
+        return real_png(pdf, dpi, dest)
+
+    monkeypatch.setattr(R, "_render_pdf", spy)
+    c, texts = corpus_in(FOUR, {"prose": 8, "form": 4, "microprint": 4, "mixed_script": 2})
+    pages = R.render_pages(c, two_fonts(tmp_path, thai=True), tmp_path / "pages", texts=texts)
+    assert len({p.id for p in pages}) == len(pages)
+    turns: dict[str, list[str]] = {}
+    for p in pages:
+        assert len(p.languages) == 1, p.id
+        words = {w[:2] for w in p.truth.split() if w[2:5] == "ord"}
+        assert words == set(p.languages), p.id                      # the truth holds words of the page's language only
+        if p.cond == "clean":
+            turns.setdefault(p.kind, []).append(p.languages[0])
+    assert turns["prose"] == FOUR * 2
+    assert turns["form"] == turns["microprint"] == FOUR and turns["mixed_script"] == ["nb", "nn"]
+    # Prose has two pages a language: one with each font.
+    fonts: dict[str, set[str]] = {}
+    for (_name, font), p in zip(drawn, pages):
+        if p.kind == "prose":
+            fonts.setdefault(p.languages[0], set()).add(font)
+    assert {lang: len(f) for lang, f in fonts.items()} == dict.fromkeys(FOUR, 2)
+
+
+def test_one_languages_pages_say_nothing_new(tmp_path: Path):
+    """A corpus in one language keeps its texts' own order and writes the ``pages.json`` it always wrote."""
+    c, texts = corpus_in(["sv", "sv", "sv"], {"prose": 3, "form": 1, "microprint": 0, "mixed_script": 0})
+    joined = " ".join(texts[t.sha256] for t in c.texts).split()
+    pages = R.render_pages(c, two_fonts(tmp_path), tmp_path / "pages", texts=texts)
+    assert {p.languages for p in pages} == {()}
+    rows = json.loads((tmp_path / "pages" / R.PAGES_FILE).read_text(encoding="utf-8"))["pages"]
+    assert {tuple(r) for r in rows} == {("id", "cond", "kind", "png", "dpi", "truth")}
+    assert hashlib.sha256("\n".join(p.truth for p in pages).encode()).hexdigest() == ONE_LANGUAGE_TRUTH
+    assert joined.index("svdel0") < joined.index("svdel1") < joined.index("svdel2")
+
+
+def test_pages_json_keeps_each_pages_language(tmp_path: Path):
+    c, texts = corpus_in(["nb", "sv"], {"prose": 2, "form": 0, "microprint": 0, "mixed_script": 0})
+    pages = R.render_pages(c, two_fonts(tmp_path), tmp_path / "pages", texts=texts)
+    again = R.load_pages(tmp_path / "pages")
+    assert [p.languages for p in again] == [p.languages for p in pages] == [("nb",)] * 3 + [("sv",)] * 3
+    # A file from before pages named a language still loads.
+    path = tmp_path / "pages" / R.PAGES_FILE
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    for row in raw["pages"]:
+        del row["languages"]
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    assert {p.languages for p in R.load_pages(tmp_path / "pages")} == {()}
+
+
+def test_a_language_without_words_is_named(tmp_path: Path):
+    c, texts = corpus_in(["nb", "sv"])
+    texts[c.texts[1].sha256] = "\n"
+    with pytest.raises(PackError, match="no words to render in sv") as info:
+        R.render_pages(c, two_fonts(tmp_path), tmp_path / "pages", texts=texts)
+    assert info.value.code == "kit_corpus_empty"

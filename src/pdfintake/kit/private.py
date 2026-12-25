@@ -190,7 +190,7 @@ def private_bench(folder: Path, draft: "Manifest | InstalledPack", base: "Instal
         if not pages:
             raise UsageError("kit_private_empty", f"{folder} holds no born-digital PDF pages to bench")
         base_used = variant if m.base else base
-        ocr = pipeline.read_pages(images, _plans(len(images), m), {m.id: variant}, base_used, platform_key,
+        ocr = pipeline.read_pages(images, _plans(pages, m), {m.id: variant}, base_used, platform_key,
                                   signals=None, workers=min(4, os.cpu_count() or 1))
         scores = [score_page(p, o, True, m.must_survive, script) for p, o in zip(pages, ocr)]
     finally:

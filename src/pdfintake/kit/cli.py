@@ -61,8 +61,9 @@ LANGUAGES: dict[str, tuple[str, str]] = {
     "id": ("ind", "Indonesian"), "ms": ("msa", "Malay"), "vi": ("vie", "Vietnamese"), "hu": ("hun", "Hungarian"),
     "el": ("ell", "Greek"), "ru": ("rus", "Russian"), "uk": ("ukr", "Ukrainian"), "bg": ("bul", "Bulgarian"),
     "th": ("tha", "Thai"), "he": ("heb", "Hebrew"), "ar": ("ara", "Arabic"), "hi": ("hin", "Hindi"),
-    "ko": ("kor", "Korean"),
+    "ko": ("kor", "Korean"), "nb": ("nor", "Norwegian"), "nn": ("nor", "Norwegian Nynorsk"),
 }
+MAX_LANGUAGES = 4                       # the manifest schema's limit
 _MUST_RE = re.compile(r"^([a-z][a-z0-9-]{0,30})=([^:]{1,64})(?::(word|trigram|char))?(?::([0-9.]+))?$")
 
 
@@ -168,6 +169,67 @@ def _tessdata_model(iso3: str, commit: str) -> dict[str, Any]:
             "licence": "Apache-2.0", "notice": "NOTICE-tessdata"}
 
 
+def _split(value: str | None) -> list[str]:
+    return [x.strip() for x in (value or "").split(",") if x.strip()]
+
+
+def _model_names(value: str | None) -> list[str]:
+    """``--iso639-3`` as a list: one Tesseract model name, or several separated by commas."""
+    names = _split(value)
+    if not all(re.fullmatch(r"[a-z]{3}(_[a-z]+)?", x) for x in names) or len(set(names)) != len(names):
+        raise UsageError("kit_usage", "--iso639-3 is Tesseract's model name, such as spa or chi_sim; a pack for several "
+                                      "languages names each model once, separated by commas (nor,dan,swe)")
+    return names
+
+
+def _init_languages(args: argparse.Namespace, pack_id: str) -> tuple[list[tuple[str, str]], list[str], str]:
+    """What ``kit init`` starts a pack with: its primary languages, each with the Tesseract model that reads
+    it, the models in the order they are joined, and the title."""
+    tags = _split(args.languages) or [pack_id.split("-")[0]]
+    if not all(re.fullmatch(r"[a-z]{2,3}", t) for t in tags) or len({*tags}) != len(tags) or len(tags) > MAX_LANGUAGES:
+        raise UsageError("kit_usage", f"--languages takes up to {MAX_LANGUAGES} language codes of two or three letters, "
+                                      "each once, separated by commas (nb,nn,da,sv)")
+    names = _model_names(args.iso639_3)
+    if len(tags) == 1:
+        if len(names) > 1:
+            raise UsageError("kit_usage", "--iso639-3 names several models; name the pack's languages with --languages")
+        known, title = LANGUAGES.get(tags[0], (None, None))
+        iso3, title = names[0] if names else known, args.title or title
+        if not iso3 or not title:
+            raise UsageError("kit_usage", f"the kit doesn't know {tags[0]!r}; pass --iso639-3 and --title")
+        return [(tags[0], iso3)], [iso3], title
+    if not args.title:
+        raise UsageError("kit_usage", "a pack for several languages needs --title")
+    pairs = []
+    for i, t in enumerate(tags):
+        # A language the kit doesn't know takes the model at its own place, when there is one for each.
+        iso3 = LANGUAGES.get(t, (names[i] if len(names) == len(tags) else None,))[0]
+        if iso3 is None:
+            raise UsageError("kit_usage", f"the kit doesn't know {t!r}; name one model per language in --iso639-3, "
+                                          "in the order of --languages")
+        if names and iso3 not in names:
+            raise UsageError("kit_usage", f"{t} is read by Tesseract's {iso3}, which --iso639-3 doesn't name")
+        pairs.append((t, iso3))
+    return pairs, names or list(dict.fromkeys(m for _t, m in pairs)), args.title
+
+
+def _langid(tags: Sequence[str]) -> dict[str, Any]:
+    """The draft's ``detect.langid``. The language identifier never says some languages of a close group
+    (``nb``): such a one goes into ``close_group``, and the code it is found under (``no``) into ``codes``."""
+    from ..ocr.langplan import CLOSE_GROUPS
+    from .corpus import WIKIPEDIA_CODES
+
+    if len(tags) == 1:
+        return {"codes": list(tags)}
+    unheard = [t for t in tags if t in WIKIPEDIA_CODES and any(t in g for g in CLOSE_GROUPS)]
+    codes = list(dict.fromkeys(WIKIPEDIA_CODES[t] if t in unheard else t for t in tags))
+    return {"codes": codes, **({"close_group": unheard} if unheard else {})}
+
+
+def _pinned(models: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: m[k] for k in ("file", "bytes", "sha256", "source")} for m in models]
+
+
 def _init_next(pdir: Path, pack_id: str, raw: dict[str, Any], *, ofl_copied: bool) -> list[str]:
     """``kit init``'s to-do list: whatever the pack still lacks before it can be benched."""
     from . import corpus as C
@@ -197,8 +259,8 @@ def _init_from_manifest(args: argparse.Namespace, packs: Path, pdir: Path, pack_
     """``kit init <id> --from-manifest``: ``manifest.draft.json`` again from ``manifest.json``, for a
     pack whose draft is gone (kit trial es, re-run R2). The readers, languages, detection, fills,
     fonts and must-survive groups are the manifest's (``--must-survive`` replaces the groups); the
-    canary and the bench claims are left out, as in a new draft; and the language's Tesseract model
-    is pinned again when ``kit choose`` dropped it, so the next bench proposes it again."""
+    canary and the bench claims are left out, as in a new draft; and every Tesseract model of the pack's
+    primary languages is pinned again when ``kit choose`` dropped it, so the next bench proposes it again."""
     from ..langpacks import manifest as M
     from . import bench as B
 
@@ -214,24 +276,32 @@ def _init_from_manifest(args: argparse.Namespace, packs: Path, pdir: Path, pack_
     draft["bench"] = {"kit": B.KIT_VERSION, "corpus": "none", "platforms": {}}
     if args.must_survive:
         draft["must_survive"] = _parse_must(args.must_survive)
-    tag = pack_id.split("-")[0]
-    primary = next((x for x in raw.get("languages") or () if x.get("role") == "primary"), {})
-    iso3 = args.iso639_3 or LANGUAGES.get(tag, (None, None))[0] or primary.get("iso639_3")
-    repinned = None
+    primaries = [x for x in raw.get("languages") or () if x.get("role") == "primary"]
+    several = len(primaries) > 1
+    names = _model_names(args.iso639_3)
+    if len(names) > 1 and not several:
+        raise UsageError("kit_usage", f"--iso639-3 names several models, and {mfile} has one primary language")
+    if not names:
+        # A pack for one language goes by its id, one for several by the languages it names.
+        tags = [x.get("tag") for x in primaries] if several else [pack_id.split("-")[0]]
+        found = [LANGUAGES.get(t, (None, None))[0] or x.get("iso639_3") for t, x in zip(tags, primaries or [{}])]
+        names = list(dict.fromkeys(x for x in found if x))
     models = list(draft.get("models") or [])
-    if iso3 and not any(m.get("file") == f"{iso3}.traineddata" for m in models):
-        if not re.fullmatch(r"[a-z]{3}(_[a-z]+)?", iso3):
-            raise UsageError("kit_usage", "--iso639-3 is Tesseract's model name, such as spa or chi_sim")
-        model = _tessdata_model(iso3, args.tessdata_commit)
-        models.append(model)
-        repinned = {k: model[k] for k in ("file", "bytes", "sha256", "source")}
+    pinned = [_tessdata_model(n, args.tessdata_commit) for n in names
+              if not any(m.get("file") == f"{n}.traineddata" for m in models)]
+    models += pinned
+    if several:                          # the joined models are built in this order: the languages', as in a new draft
+        order = {f"{n}.traineddata": i for i, n in enumerate(names)}
+        models.sort(key=lambda m: order.get(str(m.get("file")), len(order)))
     draft["models"] = models
+    again = _pinned(pinned)
     problems = M.check(draft, base=B.base_manifest(packs, pack_id))
     if problems:
         raise KitFailed("kit_invalid_draft", f"the draft wouldn't load: {'; '.join(problems)}", problems=problems)
     B.write_json(pdir / B.DRAFT_FILE, draft)
     notice = _sync_notice(packs, pdir, draft)
-    return {"draft": str(pdir / B.DRAFT_FILE), "from_manifest": str(mfile), "model": repinned,
+    return {"draft": str(pdir / B.DRAFT_FILE), "from_manifest": str(mfile),
+            **({"models": again} if several else {"model": again[0] if again else None}),
             "notice": notice, "next": _init_next(pdir, pack_id, draft, ofl_copied=False)}
 
 
@@ -246,24 +316,17 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
     if (pdir / B.DRAFT_FILE).exists() and not args.force:
         raise UsageError("kit_exists", f"{pdir / B.DRAFT_FILE} already exists; pass --force to start it again")
     if args.from_manifest:
-        if args.script or args.font or args.title:
-            raise UsageError("kit_usage", "--from-manifest takes the script, title and fonts from manifest.json; "
-                                          "leave out --script, --title and --font")
+        if args.script or args.font or args.title or args.languages:
+            raise UsageError("kit_usage", "--from-manifest takes the script, title, languages and fonts from "
+                                          "manifest.json; leave out --script, --title, --languages and --font")
         return _init_from_manifest(args, packs, pdir, pack_id)
     script = args.script
     if not script:
         raise UsageError("kit_usage", "kit init needs --script (or --from-manifest to rebuild the draft)")
     if script not in scripts.SCRIPTS:
         raise UsageError("kit_usage", f"{script!r} isn't a script this core knows ({', '.join(scripts.SCRIPTS)})")
-    tag = pack_id.split("-")[0]
-    iso3, title = LANGUAGES.get(tag, (None, None))
-    iso3 = args.iso639_3 or iso3
-    title = args.title or title
-    if not iso3 or not title:
-        raise UsageError("kit_usage", f"the kit doesn't know {tag!r}; pass --iso639-3 and --title")
-    if not re.fullmatch(r"[a-z]{3}(_[a-z]+)?", iso3):
-        raise UsageError("kit_usage", "--iso639-3 is Tesseract's model name, such as spa or chi_sim")
-    model = _tessdata_model(iso3, args.tessdata_commit)
+    primaries, names, title = _init_languages(args, pack_id)
+    models = [_tessdata_model(n, args.tessdata_commit) for n in names]
     fonts = []
     for i, furl in enumerate(args.font or ()):
         f = C.pin_font(furl)
@@ -272,12 +335,12 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
         fonts.append({"key": key, "file": name, "covers": [script], "bytes": f["bytes"], "sha256": f["sha256"],
                       "source": furl, "licence": "OFL-1.1"})
     latin = script == "Latin"
-    languages = [{"tag": tag, "iso639_3": iso3[:3], "role": "primary"}]
+    languages = [{"tag": t, "iso639_3": iso3[:3], "role": "primary"} for t, iso3 in primaries]
     if not latin:
         languages.append({"tag": "en", "iso639_3": "eng", "role": "secondary"})
     tess = {"id": "tesseract", "engine": "tesseract", "role": "reader",
-            "params": {"lang": iso3 if latin else f"{iso3}+eng", "psm": 3},
-            "models": [iso3] if latin else [iso3, "en:eng"]}
+            "params": {"lang": "+".join(names if latin else [*names, "eng"]), "psm": 3},
+            "models": names if latin else [*names, "en:eng"]}
     if latin:
         checker = {"id": "rapidocr", "engine": "rapidocr", "role": "checker", "params": {"rec": "en:rapid-rec-latin"},
                    "models": ["en:rapid-det", "en:rapid-cls", "en:rapid-rec-latin"]}
@@ -289,10 +352,10 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
                    "fallback": "none"}
     raw = {"schema": 1, "id": pack_id, "version": "1.0.0", "requires_core": f">={__version__}", "title": title,
            "languages": languages, "scripts": [script] if latin else [script, "Latin"],
-           "detect": {"osd_scripts": [script], "langid": {"codes": [tag]}},
+           "detect": {"osd_scripts": [script], "langid": _langid([t for t, _iso3 in primaries])},
            "readers": {"default": default}, "normalize": ["nfc"], "repairs": [],
            "fills": [{"name": "numbers", "version": 2}, {"name": "ids", "version": 1}],
-           "models": [model], "fonts": fonts, "must_survive": _parse_must(args.must_survive),
+           "models": models, "fonts": fonts, "must_survive": _parse_must(args.must_survive),
            "bench": {"kit": B.KIT_VERSION, "corpus": "none", "platforms": {}}}
     problems = M.check(raw, base=B.base_manifest(packs, pack_id))
     if problems:
@@ -307,11 +370,13 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
     try:
         from ..ocr import engines
 
-        found = [list(c["languages"]) for c in engines.get("vision").candidate_params(tag, script, [])]
+        ask = B.vision_tag(languages, script, pack_id)
+        found = [list(c["languages"]) for c in engines.get("vision").candidate_params(ask, script, [])]
         vision = [list(x) for x in dict.fromkeys(tuple(x) for x in found)]   # one per list, not per parameter set
     except Exception:
         vision = []
-    return {"draft": str(pdir / B.DRAFT_FILE), "model": {k: model[k] for k in ("file", "bytes", "sha256", "source")},
+    return {"draft": str(pdir / B.DRAFT_FILE),
+            **({"models": _pinned(models)} if len(primaries) > 1 else {"model": _pinned(models)[0]}),
             "notice": notice, "vision_languages": vision,
             "next": _init_next(pdir, pack_id, raw, ofl_copied=ofl_copied)}
 
@@ -339,6 +404,10 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
     packs, _work, pack_id = _ctx(args)
     pdir = B.pack_dir(packs, pack_id)
     m, _raw, _path = B.load_manifest(packs, pack_id)
+    named = [x["tag"] for x in m.languages]
+    if args.lang and args.lang not in named:
+        raise UsageError("kit_usage", f"the {pack_id} pack's manifest doesn't name the language {args.lang!r}; "
+                                      f"--lang takes one of {', '.join(named)}")
     tag = args.lang or next((x["tag"] for x in m.languages if x.get("role") == "primary"), pack_id)
     cfile = pdir / C.CORPUS_FILE
     c = C.load(cfile) if cfile.is_file() else C.empty()
@@ -362,6 +431,9 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
         if all(f["url"] != furl for f in fonts):
             fonts.append(C.pin_font(furl))
             added.append(furl)
+    if len({t.lang for t in texts}) > 1:
+        # The bench pages take the languages in the order the corpus first names them: the manifest's.
+        texts.sort(key=lambda t: named.index(t.lang) if t.lang in named else len(named))
     new = C.Corpus(args.corpus_id or c.corpus_id, tuple(texts), tuple(fonts), _pages(args.pages, dict(c.pages)))
     C.save(new, cfile)
     return {"corpus": str(cfile), "added": added, "texts": len(texts), "fonts": len(fonts),
@@ -918,8 +990,12 @@ def register(subparsers: "argparse._SubParsersAction") -> None:
     p = sub.add_parser("init", help="start packs/<id>/manifest.draft.json and corpus.json")
     _common(p)
     p.add_argument("--script", help="the language's script, such as Latin or Thai (required unless --from-manifest)")
-    p.add_argument("--iso639-3", dest="iso639_3", help="Tesseract's model name when the kit doesn't know the language")
-    p.add_argument("--title", help="the language's English name when the kit doesn't know it")
+    p.add_argument("--languages", metavar="CODE,...",
+                   help=f"the languages of a pack for several, at most {MAX_LANGUAGES} (default the pack id's)")
+    p.add_argument("--iso639-3", dest="iso639_3", metavar="MODEL[,...]",
+                   help="Tesseract's model name when the kit doesn't know the language, or every model of a pack for "
+                        "several languages")
+    p.add_argument("--title", help="the pack's English name, when it has several languages or the kit doesn't know it")
     p.add_argument("--tessdata-commit", default=TESSDATA_BEST_COMMIT, help="the tessdata_best commit to pin")
     p.add_argument("--must-survive", action="append", default=[], metavar="NAME=CHARS[:UNIT[:FLOOR]]")
     p.add_argument("--font", action="append", default=[], metavar="URL", help="a layer font (non-Latin scripts)")

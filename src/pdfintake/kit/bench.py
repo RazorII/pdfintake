@@ -6,7 +6,8 @@ function ``run`` calls for pass 2, with the draft manifest's reader set swapped 
 user gets: the same normalisers, pick rule, repairs and fills, the same model checks.
 
 **Candidates.** ``candidates`` asks every registered engine that runs on the platform for its
-``candidate_params`` for the pack's primary language, then combines them:
+``candidate_params`` for the pack's primary language (Vision, for a pack of several languages in Latin
+script, is asked for English: ``vision_tag``), then combines them:
 
 * each reader alone (pick ``single``);
 * each reader with a checker of another engine (``single``, and ``primary_with_floor`` where the
@@ -360,6 +361,16 @@ def _models_for(engine: Any, params: Mapping[str, Any], refs: Sequence[tuple[str
     return named
 
 
+def vision_tag(languages: Sequence[Mapping[str, str]], script: str, default: str) -> str:
+    """The language Vision's settings are asked for: the pack's primary one, or ``en`` when a Latin-script
+    pack has several. Vision reads every Latin language alike, but which languages it lists changes with
+    the macOS version, and no single one stands for such a pack."""
+    tags = [x["tag"] for x in languages if x.get("role") == "primary"]
+    if len(tags) > 1 and script == "Latin":
+        return "en"
+    return tags[0] if tags else default
+
+
 def _options(draft: "Manifest", platform_key: str, base: "Manifest | None") -> list[tuple[str, dict[str, Any], list[str]]]:
     from ..ocr import engines
 
@@ -375,8 +386,9 @@ def _options(draft: "Manifest", platform_key: str, base: "Manifest | None") -> l
             continue
         if platform_key not in getattr(eng, "platforms", ()):
             continue
+        ask = vision_tag(draft.languages, script, draft.id) if name == "vision" else tag
         try:
-            plist = eng.candidate_params(tag, script, [a for _, a in refs])
+            plist = eng.candidate_params(ask, script, [a for _, a in refs])
         except Exception:
             continue
         # Only a parameter that names a model asset takes the base pack's "en:" prefix. A Tesseract
@@ -633,14 +645,17 @@ def _page_images(pages: Sequence["BenchPage"]) -> list[Any]:
     return out
 
 
-def _plans(n: int, draft: "Manifest") -> list[Any]:
+def _plans(pages: Sequence["BenchPage"], draft: "Manifest") -> list[Any]:
+    """Each page's plan: read with ``draft``, in the page's own language, or the pack's first primary one
+    when the page names none."""
     from ..ocr.langplan import PagePlan
     from ..types import LangCall, ScriptCall
 
     tag = next((x["tag"] for x in draft.languages if x.get("role") == "primary"), draft.id)
-    return [PagePlan(index=i, pack=draft.id, composition="forced", languages=[LangCall(tag, 1.0, "forced", 0)],
+    return [PagePlan(index=i, pack=draft.id, composition="forced",
+                     languages=[LangCall(t, 1.0, "forced", 0) for t in p.languages or (tag,)],
                      confident=True, reason="kit bench", script=ScriptCall(draft.scripts[0], 1.0, "hint", None))
-            for i in range(n)]
+            for i, p in enumerate(pages)]
 
 
 def _mean(xs: Sequence[float | None]) -> float | None:
@@ -716,7 +731,7 @@ def bench(pages: Sequence["BenchPage"], draft: "Manifest | InstalledPack", base:
     script = m.scripts[0]
     primary = primary_metric(script)
     images = _page_images(pages)
-    plans = _plans(len(images), m)
+    plans = _plans(pages, m)
     must_names = [x.name for x in m.must_survive]
     n_workers = workers or min(4, os.cpu_count() or 1)
     used: set[str] = set()
@@ -813,7 +828,7 @@ def mixed_script_sweep(pages: Sequence["BenchPage"], base: "InstalledPack", *, p
 
         single = ReaderSet((first,), RuleUse("single", 1, {"reader": first.id}), "none")
         variant = InstalledPack(dataclasses.replace(base.manifest, readers={"default": single, key: single}), base.root)
-        ocr = pipeline.read_pages(images, _plans(len(images), base.manifest), {base.manifest.id: variant}, variant, key,
+        ocr = pipeline.read_pages(images, _plans(pages, base.manifest), {base.manifest.id: variant}, variant, key,
                                   signals=None, workers=min(4, os.cpu_count() or 1))
         eng_reads = [o.reads[0] for o in ocr]
     if osd is None:

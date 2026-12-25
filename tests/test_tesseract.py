@@ -1404,3 +1404,21 @@ def test_thai_read_with_models_in_two_folders(tmp_path: Path, monkeypatch: pytes
     assert T.ENGINE.availability(_params(lang="tha+eng"), models, HERE_KEY) == Availability(True, "available", "")
     read = _read(models, thai_page(tmp_path, files["th:noto-sans-thai"]), lang="tha+eng")
     assert read.status == "ok" and len(read.lines) == len(THAI_LINES)
+
+
+def test_a_pack_with_several_models_tries_them_joined_with_each_first():
+    def asset(stem: str) -> Any:
+        return SimpleNamespace(key=stem, file=f"{stem}.traineddata", engine="tesseract", kind="traineddata")
+
+    def langs(script: str, *stems: str) -> list[str]:
+        params = T.ENGINE.candidate_params("nb", script, [asset(s) for s in stems])
+        for p in params:
+            T.ENGINE.PARAMS.validate(p, CTX)
+            assert p["psm"] == 3
+        return [p["lang"] for p in params]
+
+    joined = ["nor+dan+swe", "dan+nor+swe", "swe+nor+dan"]
+    assert langs("Latin", "nor", "dan", "swe") == ["dan", "nor", "swe", *joined]
+    assert langs("Latin", "osd", "eng", "nor", "dan", "swe") == ["dan", "eng", "nor", "swe", *joined]
+    assert langs("Latin", "nor") == ["nor"]
+    assert langs("Latin", "hun", "eng") == ["eng", "hun"]      # the base pack's English isn't the pack's own

@@ -807,7 +807,10 @@ class TesseractEngine:
         return _TessSession(use_id, role, self.PARAMS.validate(params, _NO_CONTEXT), models)
 
     def candidate_params(self, lang_tag: str, script: str, assets: Sequence["Asset"]) -> list[dict[str, Any]]:
-        """For the kit: each Tesseract model of the pack alone, and with ``eng`` for a non-Latin script (as ``tha+eng``)."""
+        """For the kit: each Tesseract model of the pack alone, and with ``eng`` for a non-Latin script (as
+        ``tha+eng``). A pack with several models of its own also gets them all joined, once with each first and
+        the rest in the manifest's order, because Tesseract's result depends on the order. The base pack's
+        ``eng`` is never part of that."""
         stems: list[str] = []
         for a in assets:
             if getattr(a, "engine", None) != ENGINE_NAME or getattr(a, "kind", None) != "traineddata":
@@ -824,6 +827,9 @@ class TesseractEngine:
             out.append({"lang": stem, "psm": 3})
             if script != "Latin" and stem != "eng":
                 out.append({"lang": f"{stem}+eng", "psm": 3})
+        own = [s for s in stems if s != "eng"]
+        if len(own) > 1:
+            out += [{"lang": "+".join([first, *(s for s in own if s != first)]), "psm": 3} for first in own]
         return out
 
     def contract_case(self) -> ContractCase | None:

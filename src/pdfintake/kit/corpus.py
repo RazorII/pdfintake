@@ -12,6 +12,7 @@ The texts are fetched at bench time by revision id and never committed, so the M
 redistribute CC BY-SA text. A Wikipedia text is pinned through Wikidata: the item's article in the
 pack's language, its current revision id, and the SHA-256 of that revision's raw wikitext. A
 revision never changes, so a different hash later is drift (``IntegrityError``), never an update.
+Bokmål (``nb``) has no Wikipedia of its own code: its articles come from ``no``, the Norwegian one.
 
 Allowed licences (``LICENCES``): public domain, CC0, CC BY, CC BY-SA, and government text the law
 excludes from copyright. Anything else is a stop-and-ask point for the contributor (add-a-language.md).
@@ -44,6 +45,9 @@ PAGE_KINDS: tuple[str, ...] = ("prose", "form", "microprint", "mixed_script")
 DEFAULT_PAGES: Mapping[str, int] = {"prose": 4, "form": 2, "microprint": 1, "mixed_script": 1}
 MAX_PAGES_PER_KIND = 50
 LICENCES: tuple[str, ...] = ("public-domain", "CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0", "government-public")
+# Languages whose Wikipedia goes by another code: Bokmål's is the Norwegian one, nowiki on no.wikipedia.org.
+# py3langid says these codes too, and never "nb" (``kit init`` reads the table for that).
+WIKIPEDIA_CODES: Mapping[str, str] = {"nb": "no"}
 WIKIPEDIA_LICENCE = "CC-BY-SA-4.0"
 FONT_LICENCE = "OFL-1.1"
 MAX_TEXT_BYTES = 8 * 1024 * 1024
@@ -141,8 +145,12 @@ def _get_json(url: str) -> Any:
 
 # --------------------------------------------------------------------------- pinning
 
+def _wiki(lang: str) -> str:
+    return WIKIPEDIA_CODES.get(lang, lang)
+
+
 def wikipedia_raw_url(lang: str, revid: int) -> str:
-    return f"https://{lang}.wikipedia.org/w/index.php?oldid={int(revid)}&action=raw"
+    return f"https://{_wiki(lang)}.wikipedia.org/w/index.php?oldid={int(revid)}&action=raw"
 
 
 def pin_wikipedia(lang: str, items: Sequence[str]) -> list[CorpusText]:
@@ -151,27 +159,28 @@ def pin_wikipedia(lang: str, items: Sequence[str]) -> list[CorpusText]:
     item has no article in that language or an answer can't be read."""
     if not _LANG_RE.fullmatch(lang or ""):
         raise UsageError("kit_usage", f"{lang!r} isn't a Wikipedia language code (two or three letters)")
+    wiki = _wiki(lang)
     out: list[CorpusText] = []
     for item in items:
         if not _QID_RE.fullmatch(item or ""):
             raise UsageError("kit_usage", f"{item!r} isn't a Wikidata item id such as Q283")
         q = urllib.parse.urlencode({"action": "wbgetentities", "ids": item, "props": "sitelinks",
-                                    "sitefilter": f"{lang}wiki", "format": "json"})
+                                    "sitefilter": f"{wiki}wiki", "format": "json"})
         data = _get_json(f"https://www.wikidata.org/w/api.php?{q}")
         try:
-            title = data["entities"][item]["sitelinks"][f"{lang}wiki"]["title"]
+            title = data["entities"][item]["sitelinks"][f"{wiki}wiki"]["title"]
         except (KeyError, TypeError):
-            raise PackError("kit_no_article", f"Wikidata item {item} has no article on {lang}.wikipedia.org",
+            raise PackError("kit_no_article", f"Wikidata item {item} has no article on {wiki}.wikipedia.org",
                             item=item, lang=lang) from None
         if not isinstance(title, str) or not title or len(title) > 250:
             raise PackError("kit_no_article", f"Wikidata item {item} gave an unusable title", item=item)
         q = urllib.parse.urlencode({"action": "query", "prop": "revisions", "titles": title, "rvprop": "ids",
                                     "format": "json", "formatversion": "2"})
-        data = _get_json(f"https://{lang}.wikipedia.org/w/api.php?{q}")
+        data = _get_json(f"https://{wiki}.wikipedia.org/w/api.php?{q}")
         try:
             revid = int(data["query"]["pages"][0]["revisions"][0]["revid"])
         except (KeyError, IndexError, TypeError, ValueError):
-            raise PackError("kit_no_article", f"{lang}.wikipedia.org has no revision for item {item}",
+            raise PackError("kit_no_article", f"{wiki}.wikipedia.org has no revision for item {item}",
                             item=item, lang=lang) from None
         url = wikipedia_raw_url(lang, revid)
         raw = _http_get(url, cap=MAX_TEXT_BYTES)

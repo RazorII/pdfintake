@@ -8,6 +8,10 @@
 * ``mixed_script``: the pack's lines alternating with made-up lines in a second script, when a
   corpus font covers one (that's what the mixed-script trigger is measured on).
 
+A page holds one language. When the corpus has texts in several, they take turns on the pages of each
+kind, in the order the corpus first names them (``kit corpus`` keeps that the manifest's), and
+``pages.json`` names each page's.
+
 Each page is built once as a PDF with fpdf2, with HarfBuzz shaping (uharfbuzz, the ``[kit]``
 extra), and rendered with pdfium at three conditions: ``clean`` (300 dpi), ``scan`` (200 dpi, then a
 seeded ``degrade``) and ``small`` (110 dpi). The truth is exactly the lines drawn, so a bench page
@@ -80,6 +84,7 @@ class BenchPage:
     png: Path
     truth: str
     dpi: float
+    languages: tuple[str, ...] = ()      # the page's language, when the corpus has texts in several
 
 
 # --------------------------------------------------------------------------- fonts
@@ -395,6 +400,9 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
     otherwise each text is fetched and checked (``corpus.fetch_text``, cached in ``cache``).
     ``scripts`` (the pack's, as the kit commands pass them) must each be covered by at least
     ``MIN_FONTS_PER_SCRIPT`` fonts, or ``kit_fonts_too_few`` (kit exit 1) before anything is drawn.
+
+    With texts in several languages, page ``i`` of each kind is in language ``i`` mod their number, and
+    the font changes once every language had a page with it.
     """
     if scripts:
         problems = font_coverage_problems(fonts, scripts)
@@ -405,18 +413,27 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
     outdir.mkdir(parents=True, exist_ok=True)
     loaded = _load_fonts(fonts)
     plain = _texts(corpus, texts, cache)
-    words = _words(unicodedata.normalize("NFC", "\n".join(plain)))
-    if not words:
-        raise PackError("kit_corpus_empty", "the corpus has no words to render (kit corpus pins the texts)")
-    script = _script_of_text(" ".join(words[:2000]))
-    sample = words[:200]
+    by_lang: dict[str, list[str]] = {}
+    for t, text in zip(corpus.texts, plain):
+        by_lang.setdefault(t.lang, []).append(text)
+    langs = list(by_lang)
+    word_lists = [_words(unicodedata.normalize("NFC", "\n".join(texts_))) for texts_ in by_lang.values()]
+    if not all(word_lists) or not word_lists:
+        empty = [lang for lang, ws in zip(langs, word_lists) if not ws] if len(langs) > 1 else []
+        where = f" in {', '.join(empty)}" if empty else ""
+        raise PackError("kit_corpus_empty", f"the corpus has no words to render{where} (kit corpus pins the texts)")
+    n = len(langs)
+    word_scripts = [_script_of_text(" ".join(ws[:2000])) for ws in word_lists]
+    sample = [w for ws in word_lists for w in ws[:200]]
     # The fonts that can draw the pack's own text; the others serve the second script of mixed pages.
     covering = [f for f in loaded if sum(_covers(f, w) for w in sample) * 2 >= len(sample)] or loaded
     pages: list[BenchPage] = []
     for kind in ("prose", "form", "microprint", "mixed_script"):
         for i in range(int(corpus.pages.get(kind, 0))):
             rng = random.Random(f"{seed}:{kind}:{i}")
-            font = covering[i % len(covering)]
+            words, script = word_lists[i % n], word_scripts[i % n]
+            font = covering[(i // n) % len(covering)]
+            page_langs = (langs[i % n],) if n > 1 else ()
             sizer = _new_pdf(loaded)
             sizer.add_page()
             if kind == "prose":
@@ -442,14 +459,15 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
                     with Image.open(png) as im:
                         out = degrade(im, int(hashlib.sha256(f"{seed}:{base}".encode()).hexdigest()[:8], 16))
                     out.save(png, format="PNG", dpi=(dpi, dpi), compress_level=6)
-                pages.append(BenchPage(f"{base}-{cond}", cond, kind, png, truth, dpi))  # type: ignore[arg-type]
+                pages.append(BenchPage(f"{base}-{cond}", cond, kind, png, truth, dpi, page_langs))  # type: ignore[arg-type]
     _write_index(outdir, pages, seed)
     return pages
 
 
 def _write_index(outdir: Path, pages: Sequence[BenchPage], seed: int) -> None:
     data = {"seed": seed, "pages": [{"id": p.id, "cond": p.cond, "kind": p.kind, "png": p.png.name,
-                                     "dpi": p.dpi, "truth": p.truth} for p in pages]}
+                                     "dpi": p.dpi, "truth": p.truth,
+                                     **({"languages": list(p.languages)} if p.languages else {})} for p in pages]}
     (Path(outdir) / PAGES_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
@@ -467,7 +485,8 @@ def load_pages(outdir: Path) -> list[BenchPage]:
         png = Path(outdir) / str(p["png"])
         if not png.is_file():
             raise PackError("kit_no_pages", f"{png} is missing; run `pdfintake kit render` again")
-        out.append(BenchPage(str(p["id"]), p["cond"], p["kind"], png, str(p["truth"]), float(p["dpi"])))
+        out.append(BenchPage(str(p["id"]), p["cond"], p["kind"], png, str(p["truth"]), float(p["dpi"]),
+                             tuple(str(x) for x in p.get("languages") or ())))
     return out
 
 

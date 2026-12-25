@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -20,6 +21,10 @@ from pdfintake.langpacks import manifest as M
 from test_kit_render import FONT_URL, WIKITEXT, FakeWeb, latin_font
 
 FIXTURE_PACKS = Path(__file__).resolve().parent / "fixtures" / "packs"
+PACKS = Path(__file__).resolve().parent.parent / "packs"
+# The draft of `kit init es` with a made-up model, its requires_core set to 0.0.0, hashed before a pack could
+# have several languages.
+ES_DRAFT = "d8bfe2802929096a7e437dbbec873b5b932804b3c9ecb7084059299efbc58a05"
 
 
 def test_wikitext_to_plain_keeps_only_words():
@@ -305,3 +310,147 @@ def test_a_corpus_text_never_redirects_off_the_allowlist(monkeypatch: pytest.Mon
     redirect(text, "https://www.gutenberg.org/files/0/example.txt")
     font = "https://github.com/notofonts/latin-greek-cyrillic/releases/download/example-v1/ExampleSans-Regular.ttf"
     redirect(font, "https://objects.example.com/ExampleSans-Regular.ttf")   # fonts are checked by their pin
+
+
+# --------------------------------------------------------------------------- packs for several languages
+
+def _model_url(name: str) -> str:
+    return cli.TESSDATA_URL.format(commit=cli.TESSDATA_BEST_COMMIT, name=name)
+
+
+GMQ = ["kit", "init", "gmq", "--script", "Latin", "--languages", "nb,nn,da,sv", "--title", "Scandinavian"]
+
+
+def test_bokmaal_comes_from_the_norwegian_wikipedia(monkeypatch: pytest.MonkeyPatch):
+    web = FakeWeb(revid=777)
+    monkeypatch.setattr(C, "_http_get", web)
+    (t,) = C.pin_wikipedia("nb", ["Q1"])
+    assert "sitefilter=nowiki" in web.calls[0] and all("nbwiki" not in u and "//nb." not in u for u in web.calls)
+    assert web.calls[1].startswith("https://no.wikipedia.org/w/api.php")
+    assert t.lang == "nb" and t.url == "https://no.wikipedia.org/w/index.php?oldid=777&action=raw"
+    assert C.pin_wikipedia("nn", ["Q1"])[0].url.startswith("https://nn.wikipedia.org/")
+    data = C.to_json(C.Corpus("public-v1", (t,), (), dict(C.DEFAULT_PAGES)))
+    assert C.from_json(data).texts == (t,)
+    data["texts"][0]["url"] = "https://nb.wikipedia.org/w/index.php?oldid=777&action=raw"
+    with pytest.raises(PackError):
+        C.from_json(data)
+
+
+@pytest.mark.parametrize("pack", sorted(p.parent.name for p in PACKS.glob("*/corpus.json")))
+def test_a_shipped_corpus_still_has_the_digest_its_bench_names(pack: str):
+    """The digest is over the whole ``corpus.json``: a field added to every text would make every bench stale."""
+    raw = json.loads((PACKS / pack / "manifest.json").read_text(encoding="utf-8"))
+    assert C.corpus_ref(C.load(PACKS / pack / "corpus.json")) == raw["bench"]["corpus"]
+
+
+def test_kit_init_drafts_a_pack_for_several_languages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                      capsys: pytest.CaptureFixture[str]):
+    packs = _packs(tmp_path)
+    monkeypatch.setattr(C, "_http_get", FakeWeb({_model_url(n): f"made-up {n} model".encode() for n in ("nor", "dan", "swe")}))
+    assert cli.main([*GMQ, "--iso639-3", "nor,dan,swe", "--packs", str(packs)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    files = ["nor.traineddata", "dan.traineddata", "swe.traineddata"]
+    assert [m["file"] for m in out["models"]] == files and "model" not in out
+    draft = json.loads((packs / "gmq" / "manifest.draft.json").read_text(encoding="utf-8"))
+    assert [m["file"] for m in draft["models"]] == files
+    assert draft["title"] == "Scandinavian" and draft["languages"] == [
+        {"tag": t, "iso639_3": i, "role": "primary"} for t, i in (("nb", "nor"), ("nn", "nor"), ("da", "dan"), ("sv", "swe"))]
+    assert draft["detect"]["langid"] == {"codes": ["no", "nn", "da", "sv"], "close_group": ["nb"]}
+    tess = next(u for u in draft["readers"]["default"]["engines"] if u["engine"] == "tesseract")
+    assert tess["params"] == {"lang": "nor+dan+swe", "psm": 3} and tess["models"] == ["nor", "dan", "swe"]
+    assert M.check(draft, base=M.parse((packs / "en" / "manifest.json").read_bytes())) == []
+    # The models follow from the languages when they aren't named.
+    first = (packs / "gmq" / "manifest.draft.json").read_bytes()
+    assert cli.main([*GMQ, "--force", "--packs", str(packs)]) == 0
+    assert (packs / "gmq" / "manifest.draft.json").read_bytes() == first
+
+
+def test_kit_init_writes_no_draft_when_one_of_several_models_is_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                       capsys: pytest.CaptureFixture[str]):
+    packs = _packs(tmp_path)
+    monkeypatch.setattr(C, "_http_get", FakeWeb({_model_url(n): b"made-up model" for n in ("nor", "dan")}))
+    assert cli.main([*GMQ, "--packs", str(packs)]) == 6
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == "kit_no_model"
+    assert not (packs / "gmq").exists()
+
+
+@pytest.mark.parametrize("extra, words", [
+    (["--languages", "nb,nn,nb"], "each once"), (["--languages", "nb,nn,da,sv,is"], "up to 4"),
+    (["--languages", "Danish,sv"], "two or three letters"), (["--iso639-3", "nor,dan"], "sv is read by Tesseract's swe"),
+    (["--iso639-3", "nor,nor,dan,swe"], "each model once"), (["--languages", "da,is"], "doesn't know 'is'"),
+    (["--title", ""], "needs --title"), (["--languages", "", "--iso639-3", "nor,dan"], "with --languages"),
+])
+def test_kit_init_refuses_languages_it_cant_draft(extra: list[str], words: str, tmp_path: Path,
+                                                  monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    packs = _packs(tmp_path)
+    web = FakeWeb()
+    monkeypatch.setattr(C, "_http_get", web)
+    assert cli.main([*GMQ, *extra, "--packs", str(packs)]) == 2
+    assert words in json.loads(capsys.readouterr().out)["error"]["message"]
+    assert web.calls == [] and not (packs / "gmq").exists()
+
+
+def test_a_language_the_kit_doesnt_know_takes_the_model_at_its_place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                    capsys: pytest.CaptureFixture[str]):
+    packs = _packs(tmp_path)
+    monkeypatch.setattr(C, "_http_get", FakeWeb({_model_url(n): b"made-up model" for n in ("dan", "xxx")}))
+    assert cli.main(["kit", "init", "gmq", "--script", "Latin", "--languages", "da,xx", "--iso639-3", "dan,xxx",
+                     "--title", "Example", "--packs", str(packs)]) == 0
+    draft = json.loads((packs / "gmq" / "manifest.draft.json").read_text(encoding="utf-8"))
+    assert [(x["tag"], x["iso639_3"]) for x in draft["languages"]] == [("da", "dan"), ("xx", "xxx")]
+    assert draft["detect"]["langid"] == {"codes": ["da", "xx"]}
+
+
+def test_a_draft_for_one_language_is_written_as_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                       capsys: pytest.CaptureFixture[str]):
+    packs = _packs(tmp_path)
+    monkeypatch.setattr(C, "_http_get", FakeWeb({_model_url("spa"): b"made-up tessdata model bytes"}))
+    assert cli.main(["kit", "init", "es", "--script", "Latin", "--packs", str(packs)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["model"]["file"] == "spa.traineddata" and "models" not in out
+    raw = (packs / "es" / "manifest.draft.json").read_text(encoding="utf-8")
+    raw, floors = re.subn(r'"requires_core": ">=[0-9.]+"', '"requires_core": ">=0.0.0"', raw)     # this core's version
+    assert floors == 1 and hashlib.sha256(raw.encode("utf-8")).hexdigest() == ES_DRAFT
+
+
+def test_kit_corpus_takes_one_language_at_a_time_and_keeps_the_manifests_order(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    packs = _packs(tmp_path)
+    monkeypatch.setattr(C, "_http_get", FakeWeb({_model_url(n): b"made-up model" for n in ("nor", "dan", "swe")}))
+    assert cli.main([*GMQ, "--packs", str(packs)]) == 0
+    corpus = ["kit", "corpus", "gmq", "--packs", str(packs)]
+    for lang, items in (("sv", "Q2,Q1"), ("nb", "Q1,Q2"), ("da", "Q3")):
+        assert cli.main([*corpus, "--lang", lang, "--wikipedia", items]) == 0
+    texts = C.load(packs / "gmq" / "corpus.json").texts
+    assert [t.lang for t in texts] == ["nb", "nb", "da", "sv", "sv"]
+    assert [t.title for t in texts if t.lang == "sv"] == ["Example Q2", "Example Q1"]      # as they were added
+    capsys.readouterr()
+    assert cli.main([*corpus, "--lang", "no", "--wikipedia", "Q1"]) == 2
+    said = json.loads(capsys.readouterr().out)["error"]["message"]
+    assert "'no'" in said and "nb, nn, da, sv" in said
+
+
+def test_vision_is_asked_for_english_for_a_pack_of_several_languages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                     capsys: pytest.CaptureFixture[str]):
+    from pdfintake.kit import bench as B
+    from pdfintake.ocr import engines
+
+    asked: list[str] = []
+
+    class Vision:
+        name, platforms = "vision", ("darwin-arm64",)
+
+        def candidate_params(self, tag, script, assets):
+            asked.append(tag)
+            return []
+
+    real_get = engines.get
+    monkeypatch.setattr(engines, "get", lambda name, *a, **k: Vision() if name == "vision" else real_get(name, *a, **k))
+    packs = _packs(tmp_path)
+    monkeypatch.setattr(C, "_http_get", FakeWeb({_model_url(n): b"made-up" for n in ("nor", "dan", "swe", "spa")}))
+    for argv, pack, tag in ((GMQ, "gmq", "en"), (["kit", "init", "es", "--script", "Latin"], "es", "es")):
+        assert cli.main([*argv, "--packs", str(packs)]) == 0
+        m, _raw, _path = B.load_manifest(packs, pack)
+        B._options(m, "darwin-arm64", None)
+        assert asked == [tag, tag], pack                       # kit init's own list, and the bench's candidates
+        asked.clear()

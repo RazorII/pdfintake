@@ -484,3 +484,14 @@ def test_a_malformed_kit_file_is_one_json_error(command: str, tmp_path: Path, mo
     code = cli.main(argv)
     out = json.loads(capsys.readouterr().out)                            # one JSON object, no traceback
     assert code == 1 and out["ok"] is False and out["error"]["code"] == want, out
+
+
+def test_a_page_is_read_in_its_own_language(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    packs, _work, _web = fake_pack(tmp_path, monkeypatch)
+    m, _raw, _ = B.load_manifest(packs, "en")
+    pages = [R.BenchPage(f"p{i}", "clean", "prose", tmp_path / "a.png", "x", 300.0, langs)
+             for i, langs in enumerate([("sv",), (), ("da",)])]
+    plans = B._plans(pages, m)
+    assert [[(c.tag, c.by) for c in p.languages] for p in plans] == [
+        [("sv", "forced")], [("en", "forced")], [("da", "forced")]]
+    assert [(p.index, p.pack) for p in plans] == [(0, "en"), (1, "en"), (2, "en")]

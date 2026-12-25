@@ -693,6 +693,32 @@ def test_kept_old_words_dont_come_from_another_reader(env: Env, tmp_path: Path, 
     assert OLD_LINES[0] in got.lines[0].text and "main_reader_empty" not in got.lines[0].flags
 
 
+@pytest.mark.parametrize("ref", ["4521 ", ""], ids=["a number taken over", "nothing taken over"])
+@pytest.mark.parametrize("check_fails", [False, True], ids=["shorter", "check failed"])
+def test_kept_old_words_keep_the_rules_own_warning(env: Env, tmp_path: Path, untouched, monkeypatch: pytest.MonkeyPatch,
+                                                   ref: str, check_fails: bool):
+    # main_reader_empty takes agreement_low's place, and isn't said beside old words: agreement_low is again.
+    from pdfintake.langpacks.manifest import StepUse
+
+    env.reader.text = lambda lang, i: []
+    env.lines = {"*": [f"Ref {ref}marks seven sample items listed below", "carefully written example words fill these lines",
+                       "another short passage keeps several plain nouns", "final entries mention orange boxes under tables"]}
+    env.base = dataclasses.replace(env.base, manifest=dataclasses.replace(env.base.manifest,
+                                                                          fills=(StepUse("numbers", 1, {}),)))
+    src = build.write_pdf(tmp_path / "Old.pdf", [old_layer_page()])
+    untouched(src)
+    rec = flow.run([src], flow.RunOptions(fetch="never"))[0]
+    assert ("main_reader_empty" in rec.pages[0]["warnings"]) == bool(ref)
+    assert ("agreement_low" in rec.pages[0]["warnings"]) != bool(ref)
+    if rec.output is not None:                                  # with nothing to write, run writes no file
+        Path(rec.output["path"]).unlink()
+    if check_fails:
+        monkeypatch.setattr(verify, "off_page_glyphs", CHECKS["off_page_glyphs"])
+    got = read_one(src, fetch="never")
+    assert OLD_LINES[0] in got.lines[0].text
+    assert "agreement_low" in got.lines[0].flags and "main_reader_empty" not in got.lines[0].flags
+
+
 def test_reads_own_no_text_layer_message_fits_every_way_to_it(env: Env, tmp_path: Path, untouched,
                                                               monkeypatch: pytest.MonkeyPatch):
     # read is already the way to the words, so its sentence names the three reasons and never `run`.

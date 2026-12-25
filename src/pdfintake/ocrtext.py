@@ -65,7 +65,8 @@ __all__ = ["Call", "ERROR_MESSAGES", "Exported", "OTHER_ERROR", "ReadOptions", "
 
 # The page's language has no pack in this call, so another pack read it.
 _NO_PACK = frozenset({"no_pack_for_language", "pack_not_installed", "pack_broken"})
-# What this call says about a page's new text; wrong beside the words the file already had.
+# What this call says about a page's new text; wrong beside the words the file already had. The rule's
+# own warning that main_reader_empty took the place of is said again there (_rule_said).
 _NEW_TEXT_ONLY = frozenset({"layer_shrank", "font_map_partial", "main_reader_empty"})
 
 
@@ -215,7 +216,8 @@ def _read(d: flow._Doc, options: ReadOptions, input_no: int) -> TextExport:
         font_maps = own.font_maps
         if reason == "verify_failed" and not any(p.text for p in own.lines):   # an image never has any
             raise _check_failed(failed)
-        lines = [_own_page(p, call, looked=set() if reason else _looked(d), lost=_lost(b)) for p in own.lines]
+        lines = [_own_page(p, call, looked=set() if reason else _looked(d), lost=_lost(b), rule_said=_rule_said(b))
+                 for p in own.lines]
     assert d.seal is not None
     d.seal.check()
 
@@ -516,6 +518,13 @@ def _lost(b: flow._Built | None) -> set[int]:
     return {o.index for o in b.ocr if o.index not in b.expected and pipeline._layer_lines(o.pick.lines, o.fills)}
 
 
+def _rule_said(b: flow._Built | None) -> dict[int, set[str]]:
+    """By page (0-based), the pick rule's own warnings where ``main_reader_empty`` took their place."""
+    if b is None:
+        return {}
+    return {o.index: set(o.pick.warnings) for o in b.ocr if "main_reader_empty" in o.warnings}
+
+
 def _empty_page_flags(flags: set[str], i: int, looked: set[int], lost: set[int]) -> set[str]:
     """The flags of a page without any text. Where a reader looked it is ``no_text_found``, never
     ``no_text_layer``; where every reader failed, ``no_layer_readers_failed`` says so instead. A page
@@ -530,7 +539,7 @@ def _empty_page_flags(flags: set[str], i: int, looked: set[int], lost: set[int])
 def _new_words(d: flow._Doc, b: flow._Built, new: TextExport, call: Mapping[int, Mapping[str, Any]]
                ) -> list[PageText]:
     """The build's pages, each with its old words back where exception 2 says so."""
-    looked, lost = _looked(d), _lost(b)
+    looked, lost, rule_said = _looked(d), _lost(b), _rule_said(b)
     shrunk = [i for i in b.stripped if "layer_shrank" in _flags(call, i)]
     old = {p.page - 1: p for p in _own_words(d).lines} if shrunk else {}
     inherited = _inherited(d) if shrunk else set()
@@ -538,7 +547,7 @@ def _new_words(d: flow._Doc, b: flow._Built, new: TextExport, call: Mapping[int,
     for p in new.lines:
         i = p.page - 1
         if i in shrunk and i in old and _keeps_old_words(b, i, old[i].text, call.get(i, {}), i in inherited):
-            out.append(_own_page(old[i], call, looked=looked, lost=lost))
+            out.append(_own_page(old[i], call, looked=looked, lost=lost, rule_said=rule_said))
             continue
         flags = set(p.flags)
         if not p.text:
@@ -579,7 +588,7 @@ def _keeps_old_words(b: flow._Built, i: int, old: str, said: Mapping[str, Any], 
 
 
 def _own_page(p: PageText, call: Mapping[int, Mapping[str, Any]], *, looked: set[int],
-              lost: set[int]) -> PageText:
+              lost: set[int], rule_said: Mapping[int, set[str]]) -> PageText:
     """A page with the file's own words and this call's codes. A page with words keeps no language or
     pack, since no pack read them, and is ``garbled_text`` from classify's share of unreadable
     characters on, hidden text included. ``looked`` is empty when the read's result was dropped: a
@@ -587,7 +596,7 @@ def _own_page(p: PageText, call: Mapping[int, Mapping[str, Any]], *, looked: set
     from .pdf import classify
 
     i = p.page - 1
-    flags = set(p.flags) | (_flags(call, i) - _NEW_TEXT_ONLY)
+    flags = set(p.flags) | (_flags(call, i) - _NEW_TEXT_ONLY) | rule_said.get(i, set())
     if p.text:
         if classify.garble_ratio(p.text) >= classify.GARBLE_LIMIT:
             flags.add("garbled_text")

@@ -36,7 +36,8 @@ result in ``warnings``), so a pass that compared no number is never silent.
 
 An average can hide a page that lost half its words, so the re-bench also compares each page with the
 same set's pages in ``bench.json`` and lists every one that fell by more than ``PAGE_DROP`` under
-``pages_down``, the largest fall first. The list fails nothing.
+``pages_down``, the largest fall first. The list fails nothing, and ``warning`` counts the pages that
+have a figure on one side only.
 
 ``PackVerify.ok`` is False on any failed check. The CLI exits 1 when any of the four checks failed
 or the re-bench couldn't run, whatever the re-bench found; only when the re-bench findings are the
@@ -317,8 +318,10 @@ def _vision_limits(readers: "ReaderSet", claimed: str | None, here: str | None,
                    tolerance: float) -> tuple[float, float, str | None]:
     """The allowed loss, the allowed gain, and a sentence for the report when Vision's version matters.
 
-    Only Vision as a reader counts: a checker never writes the text, and ``engine_versions`` also names
-    engines the bench tried and the pack doesn't use."""
+    Only Vision as a reader counts. A checker's words are in the figures too, but it mostly just adds what
+    the readers missed: in the claimed sets of en, es and it that moved no figure by more than 0.01.
+    ``engine_versions`` doesn't tell, because it also names engines the bench tried and the pack doesn't
+    use."""
     if not any(u.engine == "vision" and u.role == "reader" for u in readers.engines):
         return tolerance, tolerance, None
     unknown = [where for where, v in (("here", here), ("in the pack's claims", claimed)) if v is None]
@@ -334,8 +337,8 @@ def _vision_limits(readers: "ReaderSet", claimed: str | None, here: str | None,
 
 def _pages_down(pack_dir: Path, raw: Mapping[str, Any], key: str, corpus_ref: str,
                 measured: Mapping[str, Any]) -> tuple[list[dict[str, Any]], str | None]:
-    """The pages that fell by more than ``PAGE_DROP`` since bench.json, the largest fall first; or why
-    they couldn't be compared."""
+    """The pages that fell by more than ``PAGE_DROP`` since bench.json, the largest fall first; and
+    what couldn't be compared."""
     from . import bench as B
     from . import report as RP
 
@@ -352,14 +355,20 @@ def _pages_down(pack_dir: Path, raw: Mapping[str, Any], key: str, corpus_ref: st
         return [], (f"the pages weren't compared one by one: bench.json has no result of this reader set for {key} "
                     "from this kit and this corpus")
     metric = measured.get("primary_metric")
-    before = {p.get("page"): p.get(metric) for p in found.get("pages") or () if isinstance(p, Mapping)}
+    before, after = ({p.get("page"): p[metric] for p in pages or () if isinstance(p, Mapping)
+                      and isinstance(p.get(metric), (int, float))}
+                     for pages in (found.get("pages"), measured.get("pages")))
     down = []
-    for p in measured.get("pages") or ():
-        was, now = before.get(p.get("page")), p.get(metric)
-        if isinstance(was, (int, float)) and now is not None and was - now > PAGE_DROP + 1e-9:
-            down.append((now - was, {"page": p["page"], "metric": metric, "bench": round(was, 4),
+    for page in before.keys() & after.keys():
+        was, now = before[page], after[page]
+        if was - now > PAGE_DROP + 1e-9:
+            down.append((now - was, {"page": page, "metric": metric, "bench": round(was, 4),
                                      "measured": round(now, 4)}))
-    return [row for _diff, row in sorted(down, key=lambda d: (d[0], d[1]["page"]))], None
+    alone = [f"{n} {where}" for n, where in ((len(after.keys() - before.keys()), "measured here but not in bench.json"),
+                                             (len(before.keys() - after.keys()), "in bench.json but not measured here"))
+             if n]
+    note = f"not every page could be compared, so pages_down may miss one: {', '.join(alone)}" if alone else None
+    return [row for _diff, row in sorted(down, key=lambda d: (d[0], d[1]["page"]))], note
 
 
 def verify_pack(pack_dir: Path, *, download: bool, rebench: bool, tolerance: Mapping[str, float] = DEFAULT_TOLERANCE,

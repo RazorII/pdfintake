@@ -181,25 +181,31 @@ MAC, LINUX = "darwin-arm64", "linux-x86_64"
 CLAIMED_VISION, OTHER_VISION = "rev3 (macOS 27.2)", "rev3 (macOS 15.8.3)"
 
 
-def _entry(rs: Any, primary: str, figures: dict[str, list[float]], pages: dict[str, float]) -> dict[str, Any]:
-    """One set's result as ``kit bench`` writes it, from claim-shaped figures and made-up pages."""
+ABSENT = -1.0
+
+
+def _entry(rs: Any, primary: str, figures: dict[str, list[Any]], pages: dict[str, float | None]) -> dict[str, Any]:
+    """One set's result as ``kit bench`` writes it, from claim-shaped figures and made-up pages. A page's
+    figure may be None; a page that is ``ABSENT`` has no row."""
+    pages = {k: v for k, v in pages.items() if v != ABSENT}
     rows = {k: dict(zip(CONDS, v)) for k, v in figures.items()}
     return {"index": 0, "ok": True, "engines": len(rs.engines), "vision": any(u.engine == "vision" for u in rs.engines),
             "primary_metric": primary, "reader_set": B.reader_set_json(rs), "seconds_per_page": 1.0,
-            "worst_page": min(pages.values(), default=None), "must_coverage": {},
+            "worst_page": min((v for v in pages.values() if v is not None), default=None), "must_coverage": {},
             "metrics": {k: v for k, v in rows.items() if not k.startswith("must-")},
             "must": {k.removeprefix("must-"): v for k, v in rows.items() if k.startswith("must-")},
             "pages": [{"page": k, "cond": k.rsplit("-", 1)[-1], primary: v} for k, v in pages.items()]}
 
 
 def _rebench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], pack: str, *,
-             change: float = 0.0, on: str = "words", floor_miss: float | None = None, key: str = MAC,
+             change: float | None = 0.0, on: str = "words", floor_miss: float | None = None, key: str = MAC,
              claimed: str | None = CLAIMED_VISION, here: str | None = OTHER_VISION,
-             pages: dict[str, tuple[float, float]] | None = None, corpus: str | None = None,
+             pages: dict[str, tuple[float | None, float | None]] | None = None, corpus: str | None = None,
              kit: str = B.KIT_VERSION, bench_file: bool = True) -> tuple[int, dict[str, Any]]:
     """``kit verify <pack> --rebench`` with the real manifest and corpus of ``packs/<pack>``, a made-up
-    claim, and readers that measure the claim with ``change`` added to one small-print figure.
-    ``pages`` maps a page to its figure in bench.json and its figure now."""
+    claim, and readers that measure the claim with ``change`` added to one small-print figure (None:
+    that figure wasn't measured). ``pages`` maps a page to its figure in bench.json and its figure now.
+    In bench.json another reader set, perfect on every page, stands in front of the claimed one."""
     packs = tmp_path / "packs"
     for name in {"en", pack}:
         shutil.copytree(REAL_PACKS / name, packs / name)
@@ -217,14 +223,16 @@ def _rebench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Cap
     rs = M.parse((pdir / "manifest.json").read_bytes(), base=base).readers_for(key)
     primary = SC.primary_metric(raw["scripts"][0])
     pages = pages or {"prose-0-small": (0.9, 0.9)}
+    other = _entry(base.readers_for(key), primary, claim, dict.fromkeys(pages, 1.0))
+    assert other["reader_set"] != B.reader_set_json(rs)
     (pdir / "bench.json").unlink()
     if bench_file:
         ref = corpus or C.corpus_ref(C.load(pdir / C.CORPUS_FILE))
         (pdir / "bench.json").write_text(json.dumps({"kit": kit, "corpus": ref, "platforms": {key: {
             "platform": key, "engine_versions": {},
-            "sets": [_entry(rs, primary, claim, {k: v[0] for k, v in pages.items()})]}}}), encoding="utf-8")
+            "sets": [other, _entry(rs, primary, claim, {k: v[0] for k, v in pages.items()})]}}}), encoding="utf-8")
     now = {k: list(v) for k, v in claim.items()}
-    now[on][2] = round(now[on][2] + change, 4)
+    now[on][2] = None if change is None else round(now[on][2] + change, 4)
     if floor_miss is not None:
         ms = raw["must_survive"][0]
         now[f"must-{ms['name']}"][2] = round(ms["floor"] - floor_miss, 4)
@@ -318,6 +326,13 @@ def test_the_allowance_never_softens_a_floor(tmp_path: Path, monkeypatch: pytest
     assert code == 6 and len(out["rebench"]["floors"]) == 1 and out["rebench"]["allowed"]["worse"] == 0.04
 
 
+def test_the_allowance_never_covers_a_figure_that_was_not_measured(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                   capsys: pytest.CaptureFixture[str]):
+    code, out = _rebench(tmp_path, monkeypatch, capsys, "vi", change=None)
+    assert code == 7 and out["rebench"]["allowed"] == {"worse": 0.04, "better": None}
+    assert out["rebench"]["drift"] == ["words small: claimed 0.9, not measured"]
+
+
 @pytest.mark.parametrize(("claimed", "here", "where"), [
     (None, OTHER_VISION, "in the pack's claims"), (CLAIMED_VISION, None, "here"),
     (CLAIMED_VISION, "unavailable", "here"),
@@ -370,9 +385,44 @@ def test_pages_with_nothing_to_compare_say_so_in_one_line(case: dict[str, Any], 
                                          f"reader set for {MAC} from this kit and this corpus")
 
 
+@pytest.mark.parametrize(("gone", "alone"), [
+    ((ABSENT, 0.212), "1 measured here but not in bench.json"),
+    ((None, 0.212), "1 measured here but not in bench.json"),
+    ((0.481, ABSENT), "1 in bench.json but not measured here"),
+    ((0.481, None), "1 in bench.json but not measured here"),
+    ((None, None), None)])
+def test_a_page_with_a_figure_on_one_side_only_is_counted(gone: tuple[float | None, float | None], alone: str | None,
+                                                          tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                          capsys: pytest.CaptureFixture[str]):
+    code, out = _rebench(tmp_path, monkeypatch, capsys, "vi", here=CLAIMED_VISION,
+                         pages={"microprint-0-small": gone, "prose-0-small": (0.95, 0.88)})
+    assert code == 0 and [p["page"] for p in out["rebench"]["pages_down"]] == ["prose-0-small"]
+    assert out["rebench"].get("warning") == (
+        alone and f"not every page could be compared, so pages_down may miss one: {alone}")
+
+
+def test_a_bench_without_its_pages_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                           capsys: pytest.CaptureFixture[str]):
+    _code, out = _rebench(tmp_path, monkeypatch, capsys, "vi", here=CLAIMED_VISION, pages={
+        "microprint-0-small": (ABSENT, 0.212), "prose-0-small": (ABSENT, 0.88), "form-0-small": (0.9, ABSENT)})
+    assert out["rebench"]["pages_down"] == []
+    assert out["rebench"]["warning"].endswith("may miss one: 2 measured here but not in bench.json, 1 in bench.json "
+                                              "but not measured here")
+
+
 @pytest.mark.parametrize("pack", sorted(p.parent.name for p in REAL_PACKS.glob("*/manifest.json")))
 def test_every_claimed_set_is_found_in_the_packs_own_bench(pack: str):
+    """Readers that lose a tenth on every page: each page is named with the claimed set's own figure."""
     raw = json.loads((REAL_PACKS / pack / "manifest.json").read_text(encoding="utf-8"))
     ref = C.corpus_ref(C.load(REAL_PACKS / pack / C.CORPUS_FILE))
+    bench = json.loads((REAL_PACKS / pack / "bench.json").read_text(encoding="utf-8"))
+    base = None if raw.get("base") else M.parse((REAL_PACKS / "en" / "manifest.json").read_bytes())
+    manifest = M.parse((REAL_PACKS / pack / "manifest.json").read_bytes(), base=base)
     for key in raw["bench"]["platforms"]:
-        assert V._pages_down(REAL_PACKS / pack, raw, key, ref, {"primary_metric": "words", "pages": []}) == ([], None)
+        readers = B.reader_set_json(manifest.readers_for(key))
+        (claimed,) = [s for s in bench["platforms"][key]["sets"] if s["reader_set"] == readers]
+        metric = claimed["primary_metric"]
+        now = [{**p, metric: p[metric] - 0.1} for p in claimed["pages"]]
+        down, note = V._pages_down(REAL_PACKS / pack, raw, key, ref, {"primary_metric": metric, "pages": now})
+        assert note is None and now
+        assert {d["page"]: d["bench"] for d in down} == {p["page"]: round(p[metric], 4) for p in claimed["pages"]}

@@ -36,7 +36,7 @@ from pdfintake.pdf import layertext, strip, verify
 from pdfintake.pdf.layertext import TextExport
 
 from test_flow import (EN_LINES, HU_LINES, PASSWORD, REPO, Env, _locked_pdf, env, image_pdf, page_image,  # noqa: F401
-                       private_file, smooth_photo, text_pdf, untouched)
+                       private_file, scandinavian, smooth_photo, text_pdf, untouched)
 from test_text import _doc_table
 
 SCHEMA = Path(__file__).resolve().parents[1] / "docs" / "schemas" / "pdfintake-text.v1.schema.json"
@@ -398,6 +398,21 @@ def test_an_old_layer_beats_a_shorter_read_in_a_language_the_page_only_inherited
         got = assert_read_equals_run(src, env, **options) if options != {"lang": (" EN ",)} else read_one(src, **options)
         assert (got.lines[1].text, got.lines[1].lang) == ("zq 12", ["en"]), options
         assert "layer_shrank" in got.lines[1].flags
+
+
+@pytest.mark.parametrize("lang", ["no", "nb", "gmq", "sv"])
+def test_a_shorter_read_wins_however_the_caller_named_the_pages_pack(scandinavian: Env, tmp_path: Path, untouched,
+                                                                     monkeypatch: pytest.MonkeyPatch, lang: str):
+    env = scandinavian
+    env.installed_ids.add("gmq")
+    letter = ["Pakken kommer fredag med budet til kontoret.", "Butikken har stengt hele mandagen denne uka.",
+              "Pakken ligger i skapet til venstre for deg."]
+    monkeypatch.setattr(Env, "text", lambda self, lang, page: letter if page == 0 else ["zq 12"])
+    src = build.write_pdf(tmp_path / "Two.pdf", [scan_page(), old_layer_page()])
+    untouched(src)
+    second = read_one(src, lang=(lang,)).lines[1]
+    assert (second.text, second.lang, second.pack) == ("zq 12", ["no"], "gmq") and "layer_shrank" in second.flags
+    assert read_one(src).lines[1].text == layertext.read(src).lines[1].text       # nobody named it: the old words
 
 
 def test_a_shorter_read_in_a_language_told_on_the_page_wins_beside_another_page(

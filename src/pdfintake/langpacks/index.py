@@ -95,8 +95,13 @@ class Index:
         return [e for e in self.entries if script in (e.detect.get("osd_scripts") or ())]
 
     def for_language(self, code: str) -> list[IndexEntry]:
-        """Packs whose language identifier codes include ``code`` (``detect.langid.codes``), in index order."""
-        return [e for e in self.entries if code in e.langid_codes]
+        """Packs whose language identifier codes include ``code`` (``detect.langid.codes``), in index order.
+        When none does, the one pack whose close group holds it (``nb``, which the identifier never says)."""
+        found = [e for e in self.entries if code in e.langid_codes]
+        if found:
+            return found
+        near = [e for e in self.entries if code in ((e.detect.get("langid") or {}).get("close_group") or ())]
+        return near if len(near) == 1 else []
 
 
 def detect_copy(detect: Mapping[str, Any]) -> dict[str, Any]:

@@ -2672,6 +2672,12 @@ def _options_from_json(data: Mapping[str, Any]) -> RunOptions:
         raise StaleRecord("options_unreadable", "The record's options can't be read; run again.") from None
 
 
+def _pack_named(index: Index, code: str) -> set[str]:
+    """The id of the pack ``--lang code`` means, as a set: the pack that reads the language, or the one with that id."""
+    entries = index.for_language(code) or [e for e in (index.get(code),) if e is not None]
+    return {e.id for e in entries[:1]}
+
+
 def _lang_from_the_start(rec: Record, code: str, index: Index) -> bool:
     """Whether the run ``rec`` goes back to had ``--lang`` with ``code``'s pack.
 
@@ -2687,8 +2693,7 @@ def _lang_from_the_start(rec: Record, code: str, index: Index) -> bool:
     if not first:
         return False
     asked = first[0].strip().lower()
-    return asked == code or bool({e.id for e in index.for_language(asked)[:1]}
-                                 & {e.id for e in index.for_language(code)[:1]})
+    return asked == code or bool(_pack_named(index, asked) & _pack_named(index, code))
 
 
 def _apply_thorough(rec: Record, passwords_file: Path | None) -> list[Record]:
@@ -2754,13 +2759,8 @@ def _apply_lang(rec: Record, lang: str, passwords_file: Path | None) -> list[Rec
     _sweep_orphans(seal.paths)
     batch = _Batch(opts, seal.paths)
     index = batch.index()
-    entries = index.for_language(code) or ([index.get(code)] if index.get(code) else [])
-    approved: set[str] = {entries[0].id} if entries else set()
-    offered = set()
-    for o in offers:
-        for opt in o.options:
-            entries = index.for_language(opt.id) or ([index.get(opt.id)] if index.get(opt.id) else [])
-            offered.update(e.id for e in entries[:1])
+    approved = _pack_named(index, code)
+    offered = {pack for o in offers for opt in o.options for pack in _pack_named(index, opt.id)}
     declined = {p for p in offered - approved if index.get(p) is not None}
     kind = "pdf" if rec.input.get("kind") == "pdf" else "images"
     doc = _DocInput([Path(p) for p in seal.paths], kind)

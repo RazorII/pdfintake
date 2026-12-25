@@ -1183,6 +1183,53 @@ def test_an_answer_reads_the_pages_its_offer_named(two_languages: Env, tmp_path:
             assert not [o for o in child.offers if o.kind == "language"]
 
 
+class _NorwegianIdent:
+    name = "py3langid"
+
+    def classify(self, text: str) -> list[tuple[str, float]]:
+        return [("no", 0.99), ("en", 0.01)] if text.strip() else []
+
+
+@pytest.fixture
+def scandinavian(env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
+    """An index with a pack for several languages, which lists ``nb`` in its close group only, beside a hu pack
+    that shares two words with it."""
+    monkeypatch.setitem(detect._IDENTIFIERS, "py3langid", _NorwegianIdent())
+    raw = json.loads(FIXTURE_INDEX.read_text(encoding="utf-8"))
+    hu = next(e for e in raw["packs"] if e["id"] == "hu")
+    gmq = json.loads(re.sub(r"(lang[-_]|packs-)hu\b", r"\1gmq", json.dumps(hu)))
+    words = hu["detect"]["function_words"]
+    words["shared"] = ["meg", "nem"]
+    words["words"] = sorted({*words["words"], *words["shared"]})
+    gmq.update(id="gmq", title="Scandinavian", langid_codes=["no", "nn", "da", "sv"])
+    gmq["detect"].pop("function_words")
+    gmq["detect"]["langid"] = {"codes": ["no", "nn", "da", "sv"], "close_group": ["nb"]}
+    raw["packs"] = sorted([*raw["packs"], gmq], key=lambda e: e["id"])
+    path = tmp_path / "index.json"
+    path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+    index = _REAL_INDEX_LOAD(path)
+    monkeypatch.setattr(flow, "_load_index", lambda: index)
+    env.available["gmq"] = make_pack(tmp_path, "gmq", "no", base=False, font=next(tmp_path.glob("*.ttf")))
+    return env
+
+
+@pytest.mark.parametrize("lang, offered", [("no", "no"), ("nb", "no"), ("gmq", "no"), ("sv", "sv")])
+def test_an_answer_reads_with_the_pack_however_the_run_named_it(scandinavian: Env, tmp_path: Path, untouched, lang: str,
+                                                                offered: str):
+    """A short note with only words the hu pack shares. The first run's ``--lang`` reached it, so the answer must."""
+    env = scandinavian
+    env.installed_ids.add("hu")
+    env.lines = {"*": ["Ring meg nem.", "Husk meg nem.", "Finn meg nem."]}
+    src = image_pdf(tmp_path / "Note.pdf")
+    untouched(src)
+    rec = flow.run([src], flow.RunOptions(lang=(lang,), fetch="never"))[0]
+    assert _read_by(rec) == [("en", "offline")]
+    [offer] = [o for o in rec.offers if o.kind == "language"]
+    assert [o.id for o in offer.options] == [offered]
+    [child] = flow.apply(rec.id, lang=offered)
+    assert _read_by(child) == [("gmq", "hint")] and child.exit == 0
+
+
 def test_a_pack_that_fails_its_check_is_replaced_by_english(env: Env, tmp_path: Path, untouched):
     env.lines = {"*": list(HU_LINES)}
     env.broken.add("hu")

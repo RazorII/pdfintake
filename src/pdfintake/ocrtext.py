@@ -17,7 +17,8 @@ record, the commit and the offers are ``run``'s alone.
    the test behind ``run``'s ``layer_shrank``) while the page's language wasn't named or its pack
    wasn't there (``_keeps_old_words``). A language the page only took from the document's other pages
    isn't named: only detection on the page itself, ``--lang`` or ``--force-lang`` names one
-   (``_inherited``). A garbled old layer never beats a read that wrote something.
+   (``_inherited``). Detection's best guess (``language_uncertain``) does name one. A garbled old
+   layer never beats a read that wrote something.
 3. A PDF ``run`` won't rewrite but ``text`` reads (``record.READ_REASONS``: an XFA form, unreadable
    XMP, disagreeing signature detectors, an old layer that can't be taken out, a failed check of the
    new text): the words ``text`` gives, with the reason's code in the header's ``warnings``. When a
@@ -565,8 +566,8 @@ def _inherited(d: flow._Doc) -> set[int]:
 def _keeps_old_words(b: flow._Built, i: int, old: str, said: Mapping[str, Any], inherited: bool) -> bool:
     """Exception 2, for a page whose old layer was taken out and whose new text is shorter by
     ``run``'s test (its ``layer_shrank``): the old words stay when nothing was written in their place,
-    or when the page was read without knowing its language (one it only ``inherited`` isn't known) or
-    without its pack, unless the old layer is garbled."""
+    or when the page was read without knowing its language (one it only ``inherited`` isn't known, one
+    detection guessed on the page is) or without its pack, unless the old layer is garbled."""
     from .pdf import classify
 
     if not old:

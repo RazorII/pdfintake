@@ -408,6 +408,21 @@ def test_a_shorter_read_in_a_language_told_on_the_page_wins_beside_another_page(
     assert "4521" in got.lines[1].text and "layer_shrank" in got.lines[1].flags
 
 
+def test_a_shorter_read_in_the_likeliest_language_wins_as_the_docs_say(env: Env, tmp_path: Path, untouched):
+    unsure = ["Das Haus und le livre sont in der Stadt avec les amis", "total net brut taxe montant konto betrag summe"]
+    for last, kept in (("the garden and the table of the house", False), ("Der Garten und der Tisch", True)):
+        env.lines = {"*": [*unsure, last]}             # English is the likeliest, or German, which has no pack here
+        src = build.write_pdf(tmp_path / f"Mixed{kept}.pdf", [old_layer_page((*OLD_LINES, last))])
+        untouched(src)
+        got = assert_read_equals_run(src, env, old_words={1} if kept else ())
+        flags = set(got.lines[0].flags)
+        assert "language_uncertain" in flags and ("layer_shrank" in flags) is not kept
+        assert ("no_pack_for_language" in flags) is kept and (OLD_LINES[0] in got.lines[0].text) is kept
+    doc = (REPO / "docs" / "text-output.md").read_text(encoding="utf-8")
+    (rule,) = [ln for ln in doc.splitlines() if ln.startswith("2. **The new read of an old text layer is worse.**")]
+    assert "so does the likeliest one on a page flagged `language_uncertain`" in rule
+
+
 def test_codes_given_as_one_name_the_language_as_separate_ones_do(env: Env, tmp_path: Path, untouched,
                                                                   monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(Env, "text", lambda self, lang, page: list(HU_LINES) if page == 0 else ["zq 12"])

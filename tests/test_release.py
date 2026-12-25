@@ -470,7 +470,9 @@ def test_ci_ok_needs_every_other_job_and_always_runs():
     others = {k: j for k, j in wf["jobs"].items() if k != "ci-ok"}
     assert sorted(job["needs"]) == sorted(others)
     assert job["name"] == "ci-ok" and job["if"] == "always()"
-    assert "ci-ok" not in {j.get("name") for j in others.values()}
+    # The one check of that name: release.sh takes the newest ci-ok on the commit, whichever workflow made it.
+    jobs = [(path.name, k, j) for path in sorted(WORKFLOWS.glob("*.yml")) for k, j in _wf(path.name)["jobs"].items()]
+    assert [(name, k) for name, k, j in jobs if "ci-ok" in (k, j.get("name"))] == [("test.yml", "ci-ok")]
     # Nothing else: no permissions of its own, no matrix (it would change the check's name), no
     # continue-on-error, and one step, with no action and the results handed over through env.
     assert set(job) == {"name", "if", "needs", "runs-on", "steps"}
@@ -483,6 +485,16 @@ def test_ci_ok_needs_every_other_job_and_always_runs():
     assert [k for k, j in others.items() if "continue-on-error" in j] == ["suite"]
     assert [r["job"] for r in others["suite"]["strategy"]["matrix"]["include"] if r["optional"]] == ["linux-arm"]
     assert not any("continue-on-error" in st for j in others.values() for st in j["steps"])
+
+
+def test_the_test_matrix_tests_the_commit_its_checks_are_filed_under():
+    """GitHub files a pull request's checks under its last commit but checks out a trial merge into main by
+    default, so a green ci-ok could stand on a commit whose own files were never tested."""
+    for job_name, job in _wf("test.yml")["jobs"].items():
+        checkouts = [s["with"] for s in job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
+        assert len(checkouts) == (0 if job_name == "ci-ok" else 1), job_name
+        for given in checkouts:
+            assert given == {"ref": "${{ github.event.pull_request.head.sha }}", "persist-credentials": False}, job_name
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the job runs on Linux, and bash on Windows may be WSL's")

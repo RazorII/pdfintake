@@ -426,11 +426,13 @@ HU_SHORT = ["Nem értem a kérdést.", "A csomag nem érkezett meg.", "Nem volt 
 
 
 def answered(signals: Sequence[PageSignals], index: FakeIndex, first: LanguagePlan, code: str, *, installed,
-             fetch: str = "auto") -> LanguagePlan:
-    """The plan of ``apply --lang CODE`` on ``first``'s offers, with the arguments ``flow`` gives it."""
+             fetch: str = "auto", asked: Sequence[str] = ()) -> LanguagePlan:
+    """The plan of ``apply --lang CODE`` on ``first``'s offers, with the arguments ``flow`` gives it.
+    ``asked`` is the first run's own ``--lang``."""
     options = {c.tag: c.pack for o in first.offers for c in o.options}
     p = plan(signals, index, lang=[code], force_lang=(), installed=installed, fetch=fetch,
-             approved=frozenset({options[code]}), declined=frozenset(options.values()) - {options[code]})
+             approved=frozenset({options[code]}), declined=frozenset(options.values()) - {options[code]},
+             over_shared=code in asked)
     return langplan.resolve_unsure(p, index)
 
 
@@ -454,14 +456,16 @@ def test_an_answer_about_one_page_leaves_a_page_of_shared_words_alone(stub_ident
 def test_an_answer_reaches_a_page_of_shared_words_that_lang_had_set(real_identifier):
     """``--lang no`` without the pack: English reads the page, and the offer to read it again is about that page."""
     index = with_shared(GMQ_ENTRY)
-    # The note alone, with the Hungarian pack there or not; then after a letter the identifier knows.
+    # The note alone, with the Hungarian pack there or not; then after a letter the identifier knows, both ways.
     for have, signals, how in ((frozenset({"en"}), [sig(0, NB_NOTES[:3])], ["hint"]),
                                (frozenset({"en", "hu"}), [sig(0, NB_NOTES[:3])], ["hint"]),
-                               (frozenset({"en"}), [sig(0, NB_NOTES), sig(1, NB_NOTES[:3])], ["language", "hint"])):
+                               (frozenset({"en"}), [sig(0, NB_NOTES), sig(1, NB_NOTES[:3])], ["language", "hint"]),
+                               (frozenset({"en", "hu"}), [sig(0, NB_NOTES), sig(1, NB_NOTES[:3])],
+                                ["language", "hint"])):
         first = langplan.resolve_unsure(run(signals, index=index, installed=have, fetch="never", lang=["no"]), index)
         assert packs(first) == ["en"] * len(signals)
         assert [(o.kind, o.pages) for o in first.offers] == [("language", list(range(len(signals))))]
-        p = answered(signals, index, first, "no", installed=have, fetch="never")
+        p = answered(signals, index, first, "no", installed=have, fetch="never", asked=["no"])
         assert [(pp.pack, pp.composition) for pp in p.pages] == [("gmq", h) for h in how]
 
 

@@ -75,8 +75,8 @@ the run asked) re-plans with two additive keywords of ``plan``: ``approved`` hol
 request names, which may then be fetched even under ``--fetch never`` (the request is the person's
 yes to that one download); ``declined`` holds packs the request turned away from, whose pages
 ``--lang`` then reaches as if detection had been unsure of them. Such an answer is about the pages
-its offer named, so it leaves alone the pages only shared function words decided, unless the offer
-can only have come from a run that had ``--lang`` itself (``_hint_reaches_shared``).
+its offer named, so ``flow`` passes ``over_shared=False`` and the pages only shared function words
+decided keep their pack, unless the first run already had that ``--lang``: then its offer named them.
 
 Every word in a reason or evidence string is core's; pack data reaches them only as ids and codes
 the index has already pattern-checked.
@@ -875,21 +875,6 @@ def _hinted_page(pp: PagePlan, hint: Any) -> PagePlan:
                     warnings=keep_w, notes=list(pp.notes))
 
 
-def _hint_reaches_shared(hint: Any, st: _State, pages: Sequence[PagePlan], base: "IndexEntry", answer: bool) -> bool:
-    """Whether ``--lang`` reaches the pages only shared function words decided.
-
-    In a run it does. An answer to an offer (``apply --lang``) reads the pages the offer named, and those
-    pages were read without a doubt, so no offer named them. The exception is a run that had ``--lang``
-    itself and couldn't use its pack: that offer names them. It shows when nothing detection found on
-    any page could have offered the answer's pack; in doubt the pages keep theirs.
-    """
-    if not answer or hint == "none":
-        return True
-    offered = {base.id} | {pp.pack for pp in pages}
-    offered |= {ev.pack for pos, evs in enumerate(st.ev) if st.unsure[pos] is not None for ev in evs}
-    return hint[0][1].id not in offered
-
-
 # --------------------------------------------------------------------------- plan
 
 def _pooled(evs: Sequence[_Ev]) -> list[tuple[float, _Ev]]:
@@ -937,7 +922,8 @@ def _page_candidates(evs: Sequence[_Ev], index: "Index", have: Set[str], base: "
 
 def plan(signals: Sequence[PageSignals], index: "Index", *, lang: Sequence[str], force_lang: Sequence[str],
          installed: Set[str], fetch: Literal["auto", "never"],
-         approved: Set[str] = frozenset(), declined: Set[str] = frozenset()) -> LanguagePlan:
+         approved: Set[str] = frozenset(), declined: Set[str] = frozenset(),
+         over_shared: bool = True) -> LanguagePlan:
     """Each OCR page's pack, by the rules in this module's docstring (DESIGN §4.3).
 
     ``installed`` holds the ids of the packs installed now (the base pack always counts as
@@ -954,7 +940,8 @@ def plan(signals: Sequence[PageSignals], index: "Index", *, lang: Sequence[str],
     person's own request starts): ``approved`` holds the pack ids that request reads pages with;
     each may be fetched even under ``fetch="never"``. ``declined`` holds pack ids the request
     turned away from; pages planned with one that may not be fetched take ``--lang`` as unsure
-    pages do. Ids not in the index are a ValueError.
+    pages do. Ids not in the index are a ValueError. ``over_shared=False`` keeps ``--lang`` off the
+    pages only shared function words decided.
     """
     if fetch not in FETCH_POLICIES:
         raise UsageError("bad_fetch", "--fetch takes auto or never", value=str(fetch)[:16])
@@ -989,13 +976,11 @@ def plan(signals: Sequence[PageSignals], index: "Index", *, lang: Sequence[str],
         return pack is not None and pack in unavailable
 
     if hint is not None:
-        over_shared = _hint_reaches_shared(hint, st, pages, base, bool(approved or declined))
         for pos, pp in enumerate(pages):
             # --lang reaches only pages detection was unsure about (DESIGN §4.1), pages only shared
             # words decided, and pages whose pack a person declined; any other confident page keeps
-            # its pack. A page of shared words whose own pack can't be fetched is one an offer named.
-            if (st.hint_ok[pos] or (st.shared[pos] and (over_shared or blocked(pp.pack)))
-                    or (pp.pack in declined and blocked(pp.pack))):
+            # its pack.
+            if st.hint_ok[pos] or (st.shared[pos] and over_shared) or (pp.pack in declined and blocked(pp.pack)):
                 pages[pos] = _hinted_page(pp, hint)
 
     for pos, pp in enumerate(pages):

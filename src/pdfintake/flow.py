@@ -210,10 +210,13 @@ class FileRef:
 
 @dataclass(frozen=True)
 class _LangAnswer:
-    """``apply --lang``: the pack the person's request reads pages with, and the ones it turned away from."""
+    """``apply --lang``: the pack the person's request reads pages with, and the ones it turned away from.
+
+    ``over_shared``: whether the language also reaches the pages only shared function words decided."""
 
     approved: frozenset[str] = frozenset()
     declined: frozenset[str] = frozenset()
+    over_shared: bool = True
 
 
 @dataclass
@@ -2043,7 +2046,7 @@ def _language_plan(d: _Doc, signals: Any, index: Index, installed: Mapping[str, 
     answer = d.answer or _LangAnswer()
     lp = langplan.plan(signals.signals, index, lang=d.opts.lang, force_lang=d.opts.force_lang,
                        installed=set(installed), fetch=d.opts.fetch, approved=answer.approved,
-                       declined=answer.declined)
+                       declined=answer.declined, over_shared=answer.over_shared)
     return langplan.resolve_unsure(lp, index)
 
 
@@ -2652,6 +2655,25 @@ def _options_from_json(data: Mapping[str, Any]) -> RunOptions:
         raise StaleRecord("options_unreadable", "The record's options can't be read; run again.") from None
 
 
+def _lang_from_the_start(rec: Record, code: str, index: Index) -> bool:
+    """Whether the run ``rec`` goes back to had ``--lang`` with ``code``'s pack.
+
+    Only then did the language also set the pages only shared function words decided, and an offer
+    for it names them. False when the first record is gone: those pages keep the pack their words name.
+    """
+    try:
+        while rec.parent is not None:
+            rec = record.load(rec.parent)
+    except UsageError:
+        return False
+    first = _options_from_json(rec.options).lang[:1]
+    if not first:
+        return False
+    asked = first[0].strip().lower()
+    return asked == code or bool({e.id for e in index.for_language(asked)[:1]}
+                                 & {e.id for e in index.for_language(code)[:1]})
+
+
 def _apply_thorough(rec: Record, passwords_file: Path | None) -> list[Record]:
     """``apply --choice thorough``: read the record's inputs again in thorough mode and replace the
     output the earlier run wrote, as ``--lang`` does (DESIGN §14.2)."""
@@ -2678,7 +2700,9 @@ def _apply_thorough(rec: Record, passwords_file: Path | None) -> list[Record]:
     batch = _Batch(opts, seal.paths)
     kind = "pdf" if rec.input.get("kind") == "pdf" else "images"
     doc = _DocInput([Path(p) for p in seal.paths], kind)
-    child = _run_document(doc, opts, batch, parent=rec.id, replaces=out)
+    # An answered --lang is in the options too. It reaches the pages it reached before, and no others.
+    again = _LangAnswer(over_shared=not opts.lang or _lang_from_the_start(rec, opts.lang[0], batch.index()))
+    child = _run_document(doc, opts, batch, parent=rec.id, answer=again, replaces=out)
     _history(rec, "--choice", "thorough", child.status, child.id)
     if child.exit == 0 and child.output is not None:
         rec.status, rec.exit = "resolved", 0
@@ -2723,7 +2747,7 @@ def _apply_lang(rec: Record, lang: str, passwords_file: Path | None) -> list[Rec
     declined = {p for p in offered - approved if index.get(p) is not None}
     kind = "pdf" if rec.input.get("kind") == "pdf" else "images"
     doc = _DocInput([Path(p) for p in seal.paths], kind)
-    with_answer = _LangAnswer(frozenset(approved), frozenset(declined))
+    with_answer = _LangAnswer(frozenset(approved), frozenset(declined), _lang_from_the_start(rec, code, index))
     child = _run_document(doc, opts, batch, parent=rec.id, answer=with_answer, replaces=out)
     _history(rec, "--lang", code, child.status, child.id)
     if child.exit == 0 and child.output is not None:

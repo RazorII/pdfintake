@@ -33,6 +33,7 @@ from pdfintake.ocr.engines import Availability
 
 GREEK = "Αθήνα Θεσσαλονίκη"
 fakes = tp.fakes                         # test_pipeline's fake engines, registered, as a fixture here too
+two_languages = tf.two_languages         # test_flow's two-page document in two languages, as a fixture here too
 
 
 def pages(folder: Path) -> list[Any]:
@@ -358,6 +359,23 @@ def test_apply_choice_thorough(env: tf.Env, tmp_path: Path, monkeypatch: pytest.
     with pytest.raises(UsageError) as again:
         flow.apply(rec.id, choice="thorough")
     assert again.value.code == "already_applied"
+
+
+def test_apply_choice_thorough_keeps_the_page_an_answer_left_alone(two_languages: tf.Env, tmp_path: Path,
+                                                                   monkeypatch: pytest.MonkeyPatch):
+    """``apply --lang es`` was about page 1. Reading the result again in thorough mode keeps page 2 Hungarian."""
+    monkeypatch.setattr(flow, "_thorough_offered", lambda: True)
+    monkeypatch.setattr(thorough, "resolve", lambda requested: (requested is True, None))
+    dots = tf.FakeOcr("fk_dots", two_languages.text)
+    monkeypatch.setattr(pipeline, "thorough_use", lambda key: dots_use(two_languages.base, dots))
+    for lang, second in ((("es",), ("es", "hint")), ((), ("hu", "language"))):
+        two_languages.broken.add("es")
+        rec = flow.run([tf.image_pdf(tmp_path / f"Letter{len(lang)}.pdf", 2)], flow.RunOptions(lang=lang))[0]
+        two_languages.broken.clear()
+        [child] = flow.apply(rec.id, lang="es")
+        assert tf._read_by(child) == [("es", "language"), second]
+        [again] = flow.apply(child.id, choice="thorough")
+        assert tf._read_by(again) == [("es", "language"), second]
 
 
 def test_the_real_thorough_use_reaches_the_dots_engine(env: tf.Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

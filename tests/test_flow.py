@@ -17,6 +17,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -34,7 +35,7 @@ from pdfintake.errors import EngineFailure, InputChanged, PackError, StaleRecord
 from pdfintake.langpacks import index as I
 from pdfintake.langpacks import store
 from pdfintake.langpacks.manifest import Detect, EngineUse, FontAsset, Manifest, ReaderSet, RuleUse
-from pdfintake.ocr import engines
+from pdfintake.ocr import detect, engines
 from pdfintake.ocr.engines import Availability
 from pdfintake.params import Param, ParamTable
 from pdfintake.types import EngineRead, PageImage
@@ -1116,6 +1117,65 @@ def test_an_offline_run_reads_with_english_and_apply_lang_reads_again(env: Env, 
     assert parent.history[-1] == {**parent.history[-1], "flag": "--lang", "answer": "hu", "child": child.id}
     with pytest.raises(UsageError):
         flow.apply(rec.id, lang="hu")                  # nothing left to act on
+
+
+class _SpanishIdent:
+    name = "py3langid"
+
+    def classify(self, text: str) -> list[tuple[str, float]]:
+        return [("es", 0.99), ("en", 0.01)] if text.strip() else []
+
+
+@pytest.fixture
+def two_languages(env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
+    """Page 1 is a letter the identifier calls Spanish, page 2 a short note with only words the hu pack shares."""
+    monkeypatch.setitem(detect._IDENTIFIERS, "py3langid", _SpanishIdent())
+    raw = json.loads(FIXTURE_INDEX.read_text(encoding="utf-8"))
+    hu = next(e for e in raw["packs"] if e["id"] == "hu")
+    es = json.loads(re.sub(r"(lang[-_]|packs-)hu\b", r"\1es", json.dumps(hu)))
+    words = hu["detect"]["function_words"]
+    words["shared"] = ["nem", "volt"]
+    words["words"] = sorted({*words["words"], *words["shared"]})
+    es.update(id="es", title="Spanish", langid_codes=["es"])
+    es["detect"].pop("function_words")
+    es["detect"]["langid"] = {"codes": ["es"]}
+    raw["packs"] = sorted([*raw["packs"], es], key=lambda e: e["id"])
+    path = tmp_path / "index.json"
+    path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+    index = _REAL_INDEX_LOAD(path)
+    monkeypatch.setattr(flow, "_load_index", lambda: index)
+    env.available["es"] = make_pack(tmp_path, "es", "es", base=False, font=next(tmp_path.glob("*.ttf")))
+    pages = (["Esta es una carta larga de prueba para la empresa.", "El paquete llega el viernes con el mensajero.",
+              "La cocina abre a las nueve todos los dias."],
+             ["Nem értem a kérdést.", "A csomag nem érkezett meg.", "Nem volt időm írni."])
+    monkeypatch.setattr(env, "text", lambda lang, page: list(pages[page]))
+    return env
+
+
+def _read_by(rec: record.Record) -> list[tuple[str, str]]:
+    return [(p["pack"], p["composition"]) for p in assert_record_ok(rec)["pages"]]
+
+
+def test_an_answer_reads_the_pages_its_offer_named(two_languages: Env, tmp_path: Path, untouched):
+    """With ``--lang es`` and no usable es pack the offer names both pages, so the answer reads both with it,
+    also when the pack fails once more in between. Without ``--lang`` it names page 1 only, and page 2 stays."""
+    env = two_languages
+    for lang, before, after in (
+            (("es",), [("en", "broken"), ("en", "broken")], [("es", "language"), ("es", "hint")]),
+            ((), [("en", "broken"), ("hu", "language")], [("es", "language"), ("hu", "language")])):
+        for fails_again in (False, True):
+            src = image_pdf(tmp_path / f"Letter{len(lang)}{fails_again}.pdf", 2)
+            untouched(src)
+            env.broken.add("es")
+            rec = flow.run([src], flow.RunOptions(lang=lang))[0]
+            assert _read_by(rec) == before
+            if fails_again:
+                [rec] = flow.apply(rec.id, lang="es")
+                assert _read_by(rec) == before
+            env.broken.clear()
+            [child] = flow.apply(rec.id, lang="es")
+            assert _read_by(child) == after
+            assert not [o for o in child.offers if o.kind == "language"]
 
 
 def test_a_pack_that_fails_its_check_is_replaced_by_english(env: Env, tmp_path: Path, untouched):

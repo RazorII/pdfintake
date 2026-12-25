@@ -408,6 +408,16 @@ def test_a_shorter_read_in_a_language_told_on_the_page_wins_beside_another_page(
     assert "4521" in got.lines[1].text and "layer_shrank" in got.lines[1].flags
 
 
+def test_codes_given_as_one_name_the_language_as_separate_ones_do(env: Env, tmp_path: Path, untouched,
+                                                                  monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(Env, "text", lambda self, lang, page: list(HU_LINES) if page == 0 else ["zq 12"])
+    src = build.write_pdf(tmp_path / "Two.pdf", [scan_page(), old_layer_page()])
+    untouched(src)
+    apart, joined = (read_one(src, lang=lang) for lang in (("hu", "en"), ("hu, EN",)))
+    assert apart.options == joined.options and texts(apart) == texts(joined)
+    assert joined.lines[1].text == "zq 12" and "layer_shrank" in joined.lines[1].flags
+
+
 def test_a_script_only_the_documents_vote_gave_isnt_a_named_language():
     from types import SimpleNamespace as NS
 

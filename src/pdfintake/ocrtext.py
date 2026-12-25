@@ -555,7 +555,7 @@ def _inherited(d: flow._Doc) -> set[int]:
     """The pages (0-based) whose language or script only the document's other pages gave (``langplan``'s
     document rule and its script vote). A language ``--lang`` names too is the caller's own."""
     index = d.batch.index()
-    asked = [code.strip().lower() for code in d.opts.lang]
+    asked = _codes(d.opts.lang)
     named = {*asked, *(e.id for code in asked for e in index.for_language(code)[:1])}
     return {int(e["page"]) - 1 for e in d.rec.pages if e["languages"] and e["pack"] not in named and
             (e["languages"][0]["by"] == "document"

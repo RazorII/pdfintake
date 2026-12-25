@@ -11,7 +11,8 @@ safety properties: triggers, tokens, secrets, checkout credentials).
   read-only token, and no job asks for more. install-smoke runs the sandbox smoke test with its skips
   as failures, on every OS of the network job.
 * The steps that need a particular setting have it: the sandbox smoke test runs with
-  ``PDFINTAKE_SANDBOX_SMOKE=1``, pack-bench's summary prints ``kit verify``'s warnings, and
+  ``PDFINTAKE_SANDBOX_SMOKE=1``, pack-bench benches every pack when the readers or the kit change,
+  writes ``kit verify``'s report to the log as well as the summary and keeps it as a file, and
   pack-publish rebuilds the wheels the way ``scripts/dev-install.sh`` does (the canary drawn first).
 * pack-publish, whose job holds a write token that every action gets by default, runs first-party
   actions only, with no cache, and installs uv by a run step at one version and wheel digest.
@@ -21,7 +22,10 @@ safety properties: triggers, tokens, secrets, checkout credentials).
 
 from __future__ import annotations
 
+import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -161,6 +165,95 @@ def test_pack_bench_summary_prints_the_warnings():
     run = step["run"]
     assert 'result.get("problems"' in run and 'result.get("warnings"' in run
     assert "GITHUB_STEP_SUMMARY" in run
+
+
+def _inline_python(run: str) -> str:
+    """The Python a run script hands to ``python - <<'PY'``."""
+    m = re.search(r"<<'PY'\n(.*?)^PY$", run, re.S | re.M)
+    assert m, "the run script holds no Python block"
+    return m.group(1)
+
+
+def _pack_bench_step(job: str, holds: str) -> dict[str, Any]:
+    (step,) = [s for s in _wf(WORKFLOWS / "pack-bench.yml")["jobs"][job]["steps"] if holds in str(s.get("run", ""))]
+    return step
+
+
+def _packs_to_bench(changed: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What the ``changed`` job answers for these changed files, with only git's answer made up."""
+    code = _inline_python(_pack_bench_step("changed", "GITHUB_OUTPUT")["run"])
+    out = tmp_path / "github-output"
+    out.write_text("", encoding="utf-8")
+
+    def fake_git(argv: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
+        assert argv == ["git", "diff", "--name-only", "abc123...HEAD"]
+        return subprocess.CompletedProcess(argv, 0, "\n".join(changed) + "\n", "")
+
+    with monkeypatch.context() as m:
+        m.setattr(subprocess, "run", fake_git)
+        m.setenv("BASE_SHA", "abc123")
+        m.setenv("GITHUB_OUTPUT", str(out))
+        m.chdir(ROOT)
+        exec(compile(code, "pack-bench.yml", "exec"), {"__name__": "__main__"})
+    (line,) = out.read_text(encoding="utf-8").splitlines()
+    return json.loads(line.removeprefix("packs="))
+
+
+ALL_PACKS = sorted(p.parent.name for p in (ROOT / "packs").glob("*/manifest.json"))
+
+
+@pytest.mark.parametrize(("changed", "packs"), [
+    (["src/pdfintake/kit/score.py"], ALL_PACKS), (["src/pdfintake/ocr/langplan.py"], ALL_PACKS),
+    (["packs/de/manifest.json"], ["de"]), (["packs/fr/corpus.json", "packs/de/bench.json"], ["de", "fr"]),
+    (["README.md"], []), (["src/pdfintake/cli.py"], [])])
+def test_pack_bench_picks_the_packs_a_change_touches(changed: list[str], packs: list[str], tmp_path: Path,
+                                                     monkeypatch: pytest.MonkeyPatch):
+    assert _packs_to_bench(changed, tmp_path, monkeypatch) == packs
+
+
+def test_pack_bench_starts_for_the_folders_that_mean_every_pack_and_only_those(tmp_path: Path,
+                                                                              monkeypatch: pytest.MonkeyPatch):
+    """A folder only in ``paths`` starts the workflow with no pack to bench; one only in the job never starts it."""
+    paths = _wf(WORKFLOWS / "pack-bench.yml")["on"]["pull_request"]["paths"]
+    code = _inline_python(_pack_bench_step("changed", "GITHUB_OUTPUT")["run"])
+    folders = set(re.findall(r'"(src/[^"]*/)"', code))
+    assert "src/pdfintake/kit/**" in paths
+    assert {f"{f}**" for f in folders} | {"packs/**"} == set(paths)
+    for folder in sorted(folders):
+        assert _packs_to_bench([f"{folder}example.py"], tmp_path, monkeypatch) == ALL_PACKS
+
+
+def test_pack_bench_prints_the_report_into_the_log_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                       capsys: pytest.CaptureFixture[str]):
+    code = _inline_python(_pack_bench_step("bench", "kit verify")["run"])
+    (tmp_path / "packs" / "de").mkdir(parents=True)
+    (tmp_path / "packs" / "de" / "manifest.json").write_text(json.dumps({"bench": {"platforms": {
+        "linux-x86_64": {"selection": {"override_reason": "an example reason"}}}}}), encoding="utf-8")
+    (tmp_path / "verify.json").write_text(json.dumps({
+        "ok": False, "problems": ["rebench: words small: claimed 0.9, measured 0.8"], "warnings": ["an example warning"],
+        "rebench": {"platform": "linux-x86_64", "allowed": {"worse": 0.01, "better": 0.01}}}), encoding="utf-8")
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("RUNNER_OS", "Linux")
+    monkeypatch.setattr(sys, "argv", ["-", "de", "verify.json", "7"])
+    monkeypatch.chdir(tmp_path)
+    exec(compile(code, "pack-bench.yml", "exec"), {"__name__": "__main__"})
+    text = summary.read_text(encoding="utf-8")
+    assert "kit verify exit 7" in text and "measured 0.8" in text and "an example warning" in text
+    assert '"worse": 0.01' in text and "an example reason" in text
+    log = capsys.readouterr().out
+    assert log.endswith(text) and log.startswith("::warning title=needs-review::de linux-x86_64")
+
+
+def test_pack_bench_keeps_the_report_as_a_file():
+    steps = _wf(WORKFLOWS / "pack-bench.yml")["jobs"]["bench"]["steps"]
+    (at,) = [i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("actions/upload-artifact@")]
+    (verify,) = [i for i, s in enumerate(steps) if "kit verify" in str(s.get("run", ""))]
+    step = steps[at]
+    assert at > verify and "> verify.json" in steps[verify]["run"] and steps[verify]["run"].rstrip().endswith('exit "$rc"')
+    assert step.get("if") == "always()", "a red bench is the one whose report is wanted"
+    assert step["with"]["path"] == "verify.json" and step["with"]["retention-days"] == 30
+    assert "${{ matrix.pack }}" in step["with"]["name"] and "${{ matrix.os }}" in step["with"]["name"]
 
 
 UV_PIN = re.compile(r"^uv==\d+\.\d+\.\d+ --hash=sha256:[0-9a-f]{64}$")

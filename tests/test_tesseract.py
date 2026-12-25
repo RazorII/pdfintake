@@ -828,7 +828,8 @@ def test_nothing_recognised_is_empty(fake_api: Any):
     assert read.status == "empty" and read.lines == [] and read.meta["mean_conf"] is None and read.role == "checker"
 
 
-_FOUND = {"text": "found\n", "words": [_Word("found", 80, (5, 5, 90, 30), True, True, (5, 5, 90, 30))]}
+_FOUND = {"text": "found words\n", "words": [_Word("found", 75, (5, 5, 40, 30), True, True, (5, 5, 90, 30)),
+                                            _Word("words", 85, (50, 5, 90, 30))]}
 
 
 def _read_twice(fake_api: Any, *, timeout_s: float = 50.0, allowed: bool = True) -> tuple[EngineRead, _FakeAPI]:
@@ -848,8 +849,8 @@ def _recognitions(api: _FakeAPI) -> int:
 def test_a_second_try_reads_what_the_first_missed(fake_api: Any):
     _FakeAPI.script = {"text": "", "words": [], "second": _FOUND}
     read, api = _read_twice(fake_api)
-    assert read.status == "ok" and [ln.text for ln in read.lines] == ["found"] and read.error is None
-    assert read.meta["second_try"] is True and read.meta["mean_conf"] == 0.8 and read.meta["words"] == 1
+    assert read.status == "ok" and [ln.text for ln in read.lines] == ["found words"] and read.error is None
+    assert read.meta["second_try"] is True and read.meta["mean_conf"] == 0.8 and read.meta["words"] == 2
     assert read.meta["line_blocks"] == [0]
     assert _recognitions(api) == 2 and api.thresholding == "0"
     budgets = [c[1] for c in api.calls if c[0] == "Recognize"]
@@ -880,6 +881,31 @@ def test_a_second_try_that_fails_leaves_the_first_result(fake_api: Any, second: 
     assert read.status == "empty" and read.lines == [] and read.error is None
     assert "second_try" not in read.meta and read.meta["words"] == 0
     assert _recognitions(api) == 2 and api.thresholding == "0"   # the next page is read as always
+
+
+def _unsure(words: Sequence[tuple[str, float]]) -> dict[str, Any]:
+    """A second try that gives ``words``, each with its confidence and on a line of its own."""
+    boxes = [(5, 5 + 40 * i, 90, 30 + 40 * i) for i in range(len(words))]
+    return {"text": "".join(t + "\n" for t, _ in words),
+            "words": [_Word(t, conf, box, True, i == 0, box) for i, ((t, conf), box) in enumerate(zip(words, boxes))]}
+
+
+@pytest.mark.parametrize("words,kept", [
+    ([("BE EH HE AN", 45), ("IN EE", 60)], False),
+    ([("found", 69), ("words", 70)], False),
+    ([("found", 70), ("words", 70)], True),
+    ([("found", 96), ("word", 96)], False),                    # nine letters
+    ([("| - | - | - |", 96), ("ae", 96)], False),              # strokes aren't letters
+    ([("found words", -1)], False),                            # Tesseract gave no confidence
+], ids=["junk", "just too unsure", "just enough", "too few letters", "strokes", "no confidence"])
+def test_a_second_try_counts_only_when_it_is_sure_enough_and_has_letters(fake_api: Any, words: list[tuple[str, float]],
+                                                                 kept: bool):
+    _FakeAPI.script = {"text": "", "words": [], "second": _unsure(words)}
+    read, api = _read_twice(fake_api)
+    assert _recognitions(api) == 2 and api.thresholding == "0"
+    assert (read.status, read.meta.get("second_try")) == (("ok", True) if kept else ("empty", None))
+    if not kept:                                                # the first result, whole
+        assert read.lines == [] and read.meta["words"] == 0 and read.meta["mean_conf"] is None
 
 
 def test_no_time_left_means_no_second_try(fake_api: Any):
@@ -1126,6 +1152,32 @@ def test_a_shadowed_page_is_read_by_the_second_try(eng: dict[str, Path], tmp_pat
     _assert_lines_in_image(second, dark)
     assert _comparable(after) == _comparable(fresh) and "second_try" not in after.meta
     assert still.status == "empty"                              # the setting didn't stay on
+
+
+def house_front(folder: Path) -> PageImage:
+    """A drawn picture without any text: rows of windows on a wall that gets darker towards the top."""
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+    width, height = 1240, 1754
+    wall = Image.new("L", (width, height), 170)
+    draw = ImageDraw.Draw(wall)
+    for y in range(120, height - 110, 170):
+        for x in range(60, width - 80, 125):
+            draw.rectangle((x, y, x + 80, y + 110), fill=80)
+            draw.line((x + 40, y, x + 40, y + 110), fill=200, width=5)
+            draw.line((x, y + 36, x + 80, y + 36), fill=200, width=5)
+    light = Image.linear_gradient("L").resize((width, height)).point(lambda v: 100 + v * 155 // 255)
+    img = ImageChops.multiply(wall.filter(ImageFilter.GaussianBlur(1.2)), light)
+    return build.page_image(folder, image=img, dpi=150, name="front.png")
+
+
+def test_a_picture_without_text_stays_empty_after_the_second_try(eng: dict[str, Path], tmp_path: Path,
+                                                                 monkeypatch: pytest.MonkeyPatch):
+    page = replace(house_front(tmp_path), second_try=True)
+    read = _read(eng, page, lang="eng")
+    assert read.status == "empty" and read.lines == [] and "second_try" not in read.meta
+    monkeypatch.setattr(T, "SECOND_TRY_MIN_CONF", 0)            # the picture does tempt the second try
+    assert len(_read(eng, page, lang="eng").lines) > 5
 
 
 def test_a_page_without_text_stays_empty_after_the_second_try(eng: dict[str, Path], tmp_path: Path):

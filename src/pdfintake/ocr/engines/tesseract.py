@@ -10,8 +10,10 @@ The second try. On a photographed page with uneven light, Tesseract's own way of
 paper (one threshold per page, Otsu) can lose every word. So when a read finds nothing and the caller
 allows it (``PageImage.second_try``, set for whole pages only), the same image is read once more, in
 the time that is left, with ``thresholding_method`` 2 (Sauvola, a threshold per neighbourhood). Its
-words are the result, marked ``meta["second_try"]``; without any, the first result stands. A page the
-first try reads never gets here, so its text doesn't change.
+words are the result, marked ``meta["second_try"]``; without any, the first result stands. It stands
+too when Tesseract is unsure of the words or finds only a few letters (``_convincing``): in a picture
+without text, a brick wall or a row of windows, a threshold per neighbourhood finds shapes that pass
+for letters. A page the first try reads never gets here, so its text doesn't change.
 
 Line text. Tesseract's TEXTLINE text puts a space between Thai glyph clusters whatever
 ``preserve_interword_spaces`` says, while its page-level text keeps Thai unspaced and keeps the
@@ -90,6 +92,12 @@ PSM_CHOICES = (3, 4, 6)          # auto, single column, single block
 DEFAULT_TIMEOUT_S = 300.0
 _THRESHOLDING = "thresholding_method"
 _SAUVOLA = "2"                   # Tesseract's own default is 0 (Otsu)
+# A second try counts from this mean word confidence and this many letters and digits on. Measured on
+# made-up pages: 427 second tries that found something in a picture without text stayed under one or the
+# other (from 10 letters on, the surest had 0.67). Text in deep shadow had 0.79 and more with its own
+# language's model, and 0.71 and more with another one for the same script.
+SECOND_TRY_MIN_CONF = 0.7
+SECOND_TRY_MIN_LETTERS = 10
 
 # One language component is a traineddata stem (eng, tha, chi_sim, aze_cyrl, Thai); up to four joined by +.
 _LANG_PART = r"[A-Za-z][A-Za-z0-9]{1,15}(?:_[A-Za-z0-9]{1,8}){0,2}"
@@ -509,9 +517,16 @@ def _iter_lines(api: Any, width: int, height: int) -> tuple[list[IterLine], list
     return lines, blocks, all_confs
 
 
+def _convincing(lines: Sequence[IterLine], confs: Sequence[float]) -> bool:
+    """Whether a second try read text: sure enough of its words, and enough letters and digits to tell."""
+    letters = sum(c.isalnum() for line in lines for word in line.words for c in word)
+    return letters >= SECOND_TRY_MIN_LETTERS and sum(confs) >= SECOND_TRY_MIN_CONF * 100 * max(len(confs), 1)
+
+
 def _second_try(api: Any, page: PageImage, dpi: int, deadline: float
                 ) -> tuple[list[Line], list[IterLine], list[int], list[float]] | None:
-    """One more read of ``page`` with Sauvola thresholding, or None when it finds nothing either.
+    """One more read of ``page`` with Sauvola thresholding, or None when it finds nothing either, or
+    nothing convincing.
 
     ``deadline`` is on ``time.perf_counter``'s clock. Whatever goes wrong here is None too, never an
     exception: the first read worked, and its result stands. The setting is always put back, because
@@ -534,7 +549,9 @@ def _second_try(api: Any, page: PageImage, dpi: int, deadline: float
         page_text = api.GetUTF8Text() or ""
         iter_lines, blocks, confs = _iter_lines(api, page.width, page.height)
         lines = pair_lines(page_text, iter_lines)
-        return (lines, iter_lines, blocks, confs) if lines else None
+        if not lines or not _convincing(iter_lines, confs):
+            return None
+        return lines, iter_lines, blocks, confs
     except Exception:  # noqa: BLE001 - see the docstring
         return None
     finally:

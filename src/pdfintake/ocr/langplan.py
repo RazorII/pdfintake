@@ -63,9 +63,9 @@ composition ``plan`` gave it in ``via`` (``hint``, ``forced``, ``undecided`` …
 still say the page came from ``--lang`` or ``--force-lang``.
 
 ``--force-lang`` sets every page (detection only confirms the script), and ``--lang`` never
-overrides it. ``--lang`` sets the pages detection was unsure about: undecided pages and pages read
-by the base pack for lack of text; confident pages keep their pack, even one that can't be fetched
-under ``--fetch never``. ``none`` gives those pages no layer. With several codes the first names
+overrides it. ``--lang`` sets the pages detection was unsure about: undecided pages, pages read by the
+base pack for lack of text, and short pages that only shared function words decided; other confident
+pages keep their pack, even one that can't be fetched under ``--fetch never``. ``none`` gives those pages no layer. With several codes the first names
 the reader pack and the rest are listed as the page's languages.
 
 A later ``pdfintake apply <record-id> --lang <tag>`` (a person acting on an offer, never a question
@@ -966,8 +966,9 @@ def plan(signals: Sequence[PageSignals], index: "Index", *, lang: Sequence[str],
 
     if hint is not None:
         for pos, pp in enumerate(pages):
-            # --lang reaches only pages detection was unsure about (DESIGN §4.1), and pages whose
-            # pack a person declined; a confident page keeps its pack.
+            # --lang reaches only pages detection was unsure about (DESIGN §4.1), short pages only
+            # shared words decided, and pages whose pack a person declined; any other confident page
+            # keeps its pack.
             if st.hint_ok[pos] or (pp.pack in declined and blocked(pp.pack)):
                 pages[pos] = _hinted_page(pp, hint)
 

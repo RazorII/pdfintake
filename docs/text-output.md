@@ -254,6 +254,7 @@ The record also gives each page it read with OCR its `lang`, `lang_basis` and `p
 | `number_with_letter` | `read`, or `--record` | A number was read with a letter where a digit belongs, so check it against the page. |
 | `agreement_low` | `read`, or `--record` | The readers agreed less than usual, so some words may be wrong. |
 | `fallback_used` | `read`, or `--record` | The readers couldn't settle the page, so the text comes from the fallback reader alone. |
+| `main_reader_empty` | `read`, or `--record` | The main reader found no text, so the words come from another reader. Accented letters may be wrong or missing. |
 | `no_layer_readers_failed` | `read`, or `--record` | Every reader failed, so nothing was read on this page. |
 | `language_uncertain` | `read`, or `--record` | The language wasn't certain, and the page was read as the likeliest one. If that's wrong, name the right one with `--lang`. |
 | `no_pack_for_language` | `read`, or `--record` | pdfintake has no pack for the page's language yet and read it with English. Letters English doesn't use may be wrong or missing. |

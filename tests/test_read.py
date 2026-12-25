@@ -10,6 +10,7 @@ and that nothing was left behind.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import io
 import json
@@ -653,6 +654,43 @@ def test_a_page_read_and_found_empty_says_so(env: Env, tmp_path: Path, untouched
         assert [(p.text, p.layer) for p in got.lines] == [("", "none")]
         assert "no_text_found" in got.lines[0].flags and "no_text_layer" not in got.lines[0].flags
         assert codes_of(got) == [] and got.route == "ocr"
+
+
+def _main_reader_finds_nothing(env: Env, page: int | None = None) -> None:
+    """The main reader is empty (on ``page`` only, from 0, when given), and the pack takes the other reader's lines over."""
+    from pdfintake.langpacks.manifest import StepUse
+
+    read = env.reader.text
+    env.reader.text = lambda lang, i: [] if page is None or i == page else read(lang, i)
+    env.base = dataclasses.replace(env.base, manifest=dataclasses.replace(env.base.manifest, fills=(
+        StepUse("numbers", 1, {}), StepUse("ids", 1, {}), StepUse("lines", 1, {}), StepUse("words", 1, {}))))
+
+
+def test_words_from_another_reader_than_the_main_one_are_said_everywhere(env: Env, tmp_path: Path, untouched):
+    _main_reader_finds_nothing(env)
+    src = image_pdf(tmp_path / "Photo.pdf")
+    untouched(src)
+    rec, text, _wrote, _lost = run_text(src)                    # run, then text --record on what it wrote
+    assert rec.exit == 0 and rec.pages[0]["warnings"] == ["main_reader_empty"]
+    assert [(w.message, w.page) for w in rec.warnings if w.code == "main_reader_empty"] == [
+        (record.WARNING_MESSAGES["main_reader_empty"], 1)]
+    assert "main_reader_empty" in text.lines[0].flags and "4521" in text.lines[0].text
+    Path(rec.output["path"]).unlink()
+    got = assert_read_equals_run(src, env)
+    assert "main_reader_empty" in got.lines[0].flags and "agreement_low" not in got.lines[0].flags
+
+
+def test_kept_old_words_dont_come_from_another_reader(env: Env, tmp_path: Path, untouched):
+    # The new read is all the checker's, but it's short and its language can't be named, so the old words stay.
+    _main_reader_finds_nothing(env, page=0)
+    env.lines = {"*": list(HU_LINES)}
+    src = build.write_pdf(tmp_path / "Foreign.pdf", [old_layer_page(), scan_page()])
+    untouched(src)
+    rec, _text, _wrote, _lost = run_text(src, fetch="never")
+    assert "main_reader_empty" in rec.pages[0]["warnings"]
+    Path(rec.output["path"]).unlink()
+    got = assert_read_equals_run(src, env, old_words={1}, fetch="never")
+    assert OLD_LINES[0] in got.lines[0].text and "main_reader_empty" not in got.lines[0].flags
 
 
 def test_reads_own_no_text_layer_message_fits_every_way_to_it(env: Env, tmp_path: Path, untouched,

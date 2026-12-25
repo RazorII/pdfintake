@@ -66,7 +66,7 @@ __all__ = ["Call", "ERROR_MESSAGES", "Exported", "OTHER_ERROR", "ReadOptions", "
 # The page's language has no pack in this call, so another pack read it.
 _NO_PACK = frozenset({"no_pack_for_language", "pack_not_installed", "pack_broken"})
 # What this call says about a page's new text; wrong beside the words the file already had.
-_NEW_TEXT_ONLY = frozenset({"layer_shrank", "font_map_partial"})
+_NEW_TEXT_ONLY = frozenset({"layer_shrank", "font_map_partial", "main_reader_empty"})
 
 
 @dataclass(frozen=True)

@@ -282,7 +282,7 @@ def test_params_refuse_unknown_keys(member: Member):
 # --------------------------------------------------------------------------- the registry
 
 
-READER_WARNINGS = {"reader_failed", "reader_timeout", "fallback_used", "agreement_low", "no_layer_readers_failed",
+READER_WARNINGS = {"reader_failed", "reader_timeout", "fallback_used", "agreement_low", "main_reader_empty", "no_layer_readers_failed",
                    "vision_language_unsupported"}                       # DESIGN §3.2, the readers group
 
 

@@ -36,7 +36,7 @@ What every rule must do:
 - **Only a reader wins.** A corroborator or a checker never wins while a reader works, and nothing but a reader wins under `fallback="none"`.
 - **Always give a reason.**
 - **Refuse unknown parameter keys** (the `ParamTable` does this for you).
-- **Warnings** go in `Pick.warnings`, only with codes from `PICK_WARNING_CODES`. The pipeline works out `fallback_used` and `no_layer_readers_failed` on its own, so don't add those. A new warning code is a core change: it needs core wording in `record.py` and an explanation in the skill.
+- **Warnings** go in `Pick.warnings`, only with codes from `PICK_WARNING_CODES`. The pipeline works out `fallback_used`, `main_reader_empty` and `no_layer_readers_failed` on its own, so don't add those. A new warning code is a core change: it needs core wording in `record.py` and an explanation in the skill.
 
 A rule never reads images, never calls an engine and never touches the network. It works only on the reads it's given.
 

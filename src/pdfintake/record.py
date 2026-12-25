@@ -104,7 +104,7 @@ EXIT_PRIORITY: tuple[int, ...] = (EXIT_USAGE, EXIT_SETUP, EXIT_FAILED, EXIT_REFU
 # ---------------------------------------------------------------------------------- closed codes
 
 WARNING_GROUPS: Mapping[str, tuple[str, ...]] = {
-    "readers": ("reader_failed", "reader_timeout", "fallback_used", "agreement_low",
+    "readers": ("reader_failed", "reader_timeout", "fallback_used", "agreement_low", "main_reader_empty",
                 "no_layer_readers_failed", "vision_language_unsupported",
                 # §14: thorough mode (dots.mocr) failed on a page, or couldn't run at all
                 "thorough_failed", "thorough_unavailable"),
@@ -132,8 +132,8 @@ WARNING_CODES: frozenset[str] = frozenset(code for group in WARNING_GROUPS.value
 # PDF itself; the rest are copied from the `--record` page they were reported on.
 TEXT_FLAGS: tuple[str, ...] = (
     "no_text_layer", "garbled_text", "font_map_partial", "image_text_not_read",
-    "layer_dropped_chars", "number_with_letter", "agreement_low", "fallback_used", "no_layer_readers_failed",
-    "language_uncertain", "no_pack_for_language", "pack_not_installed", "pack_broken",
+    "layer_dropped_chars", "number_with_letter", "agreement_low", "fallback_used", "main_reader_empty",
+    "no_layer_readers_failed", "language_uncertain", "no_pack_for_language", "pack_not_installed", "pack_broken",
     "mixed_language_page", "mixed_script_no_pack", "orientation_disagree", "not_turned_annotations",
     "render_capped",
 )
@@ -160,6 +160,8 @@ WARNING_MESSAGES: Mapping[str, str] = {
     "reader_timeout": "One of the readers took too long on this page and was stopped, so its text layer comes from the others.",
     "fallback_used": "The readers couldn't settle this page, so pdfintake used its fallback reader.",
     "agreement_low": "The readers agreed less than usual on this page, so some words may be wrong.",
+    "main_reader_empty": ("The main reader found no text on this page, so its words come from another reader. "
+                          "Accented letters may be wrong or missing."),
     "thorough_failed": "Thorough mode's dots.mocr read failed on this page, so the regular readers read it alone.",
     "thorough_unavailable": "Thorough mode was asked for but can't run here, so the regular readers read every page alone.",
     "no_layer_readers_failed": "Every reader failed on this page, so it has no text layer.",

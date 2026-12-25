@@ -150,7 +150,7 @@
               {
                 "enum": ["no_text_layer", "garbled_text", "font_map_partial", "image_text_not_read",
                          "layer_dropped_chars", "number_with_letter", "agreement_low", "fallback_used",
-                         "no_layer_readers_failed", "language_uncertain", "no_pack_for_language",
+                         "main_reader_empty", "no_layer_readers_failed", "language_uncertain", "no_pack_for_language",
                          "pack_not_installed", "pack_broken", "mixed_language_page", "mixed_script_no_pack",
                          "orientation_disagree", "not_turned_annotations", "render_capped",
                          "reader_failed", "reader_timeout", "thorough_failed", "layer_shrank", "no_text_found"]

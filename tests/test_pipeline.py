@@ -1032,6 +1032,103 @@ def test_the_rules_own_warning_is_copied_onto_the_page(tmp_path: Path, fakes: di
     assert o.warnings == ["agreement_low"]
 
 
+def shipped_pack(root: Path, pid: str) -> store.InstalledPack:
+    """A pack with the shipped manifest's own rule, parameters, fallback and fills, on the fake engines."""
+    packs = Path(__file__).resolve().parents[1] / "packs"
+    real = M.parse((packs / pid / "manifest.json").read_bytes(), base=M.parse((packs / "en" / "manifest.json").read_bytes()))
+    rs = real.readers["default"]
+    uses = [use(e.id, "fk_tess" if e.role == "reader" else "fk_chk", e.role,
+                models=("own",) if e.role == "reader" else ("en:chk",),
+                **({"lang": pid} if e.role == "reader" else {"rec": "en:chk"})) for e in rs.engines]
+    return make_pack(root, pid, {"default": ReaderSet(tuple(uses), rs.pick, rs.fallback)}, models={"own": "fk_tess"},
+                     fills=tuple(real.fills))
+
+
+def read_shipped(folder: Path, pid: str) -> pipeline.PageOCR:
+    en, pack = base_pack(folder / "packs"), shipped_pack(folder / "packs", pid)
+    [o] = pipeline.read_pages(pages_for(folder, 1), [plan_for(0, pid)], {pid: pack}, en, KEY, signals=None, workers=1)
+    return o
+
+
+HU_FEW = ["Ez egy példa mondat, amely csak kevés szóból áll."]     # under the 20 words the agreement test needs
+
+
+@pytest.mark.parametrize("theirs,rules_own", [(HU_TEXT, ["agreement_low"]), (HU_FEW, [])], ids=["many", "few"])
+def test_words_from_another_reader_than_the_empty_main_one_are_said(theirs: list[str], rules_own: list[str],
+                                                                     tmp_path: Path, fakes: dict[str, FakeOcr]):
+    fakes["fk_tess"].script = lambda lang, i: []
+    fakes["fk_chk"].script = lambda lang, i: theirs
+    o = read_shipped(tmp_path, "hu")
+    assert (o.pick.rule, o.pick.chosen, o.pick.fallback, o.pick.lines) == ("primary_with_floor", "tesseract", False, [])
+    assert o.pick.warnings == rules_own                         # the rule itself says what it always said
+    assert {f.source for f in o.fills} == {"rapidocr"}
+    assert o.warnings == record.page_entry(o)["warnings"] == ["main_reader_empty"]
+
+
+def test_the_single_rules_empty_reader_is_said_too(tmp_path: Path, fakes: dict[str, FakeOcr]):
+    fakes["fk_tess"].script = lambda lang, i: []
+    fakes["fk_chk"].script = lambda lang, i: ["Ref 4521"]
+    o = read_shipped(tmp_path, "pl")
+    assert (o.pick.rule, o.pick.chosen) == ("single", "tesseract2") and [f.source for f in o.fills] == ["rapidocr"]
+    assert o.warnings == ["main_reader_empty"]
+
+
+def test_the_corroborated_rules_empty_reader_is_said_too(tmp_path: Path, fakes: dict[str, FakeOcr],
+                                                         monkeypatch: pytest.MonkeyPatch):
+    fakes["fk_tess"].script = lambda lang, i: []
+    fakes["fk_chk"].script = lambda lang, i: ["Ref 4521"]
+    register(monkeypatch, second := FakeOcr("fk_two", lambda lang, i: []))
+    en, xa = two_readers(tmp_path / "packs")
+    xa = dataclasses.replace(xa, manifest=dataclasses.replace(xa.manifest, fills=(StepUse("numbers", 1, {}),)))
+    pages, plans = pages_for(tmp_path, 1), [plan_for(0, "xa")]
+    [o] = pipeline.read_pages(pages, plans, {"xa": xa}, en, KEY, signals=None, workers=1)
+    assert o.pick.chosen == "first" and o.warnings == ["main_reader_empty"]
+    second.script = lambda lang, i: EN_TEXT                    # one empty reader beside one that read isn't the main one
+    [o] = pipeline.read_pages(pages, plans, {"xa": xa}, en, KEY, signals=None, workers=1)
+    assert o.pick.chosen == "second" and o.warnings == []
+
+
+def test_a_page_without_words_has_no_reader_to_name(tmp_path: Path, fakes: dict[str, FakeOcr]):
+    fakes["fk_tess"].script = lambda lang, i: []
+    fakes["fk_chk"].script = lambda lang, i: []
+    o = read_shipped(tmp_path, "hu")
+    assert o.pick.chosen == "tesseract" and o.fills == [] and o.warnings == []
+    fakes["fk_chk"].script = lambda lang, i: EN_TEXT            # no step of this pack takes plain words over
+    o = read_shipped(tmp_path / "pl", "pl")
+    assert o.pick.chosen == "tesseract2" and o.fills == [] and o.warnings == []
+
+
+def test_a_fallback_or_a_failed_main_reader_keeps_its_own_code(tmp_path: Path, fakes: dict[str, FakeOcr]):
+    fakes["fk_tess"].script = lambda lang, i: []
+    fakes["fk_chk"].script = lambda lang, i: EN_TEXT + ["Ref 4521"]
+    en = make_pack(tmp_path / "packs", "en", {"default": floor_set(
+        use("reader", "fk_tess", models=("eng",), lang="en"), use("checker", "fk_chk", "checker", models=("chk",), rec="chk"),
+        fallback="checker")}, models={"eng": "fk_tess", "chk": "fk_chk"}, base=True, fills=(StepUse("numbers", 1, {}),))
+    pages, plans = pages_for(tmp_path, 1), [plan_for(0, "en")]
+    [o] = pipeline.read_pages(pages, plans, {}, en, KEY, signals=None, workers=1)
+    assert o.pick.fallback and o.warnings == ["fallback_used"]
+    fakes["fk_tess"].script = lambda lang, i: "failed"
+    [o] = pipeline.read_pages(pages, plans, {}, en, KEY, signals=None, workers=1)
+    assert o.warnings == ["reader_failed", "fallback_used"]
+
+
+def test_a_page_that_keeps_its_own_words_has_no_main_reader_warning(tmp_path: Path, fakes: dict[str, FakeOcr],
+                                                                    monkeypatch: pytest.MonkeyPatch):
+    # --add-only: a code two other readers agree on is added, but the page's words are its old layer's.
+    fakes["fk_tess"].script = lambda lang, i: []
+    fakes["fk_chk"].script = lambda lang, i: ["Ref AB123456"]
+    register(monkeypatch, FakeOcr("fk_two", lambda lang, i: ["Ref AB123456"]))
+    en = base_pack(tmp_path / "packs")
+    xa = make_pack(tmp_path / "packs", "xa", {"default": single_set(
+        use("main", "fk_tess", models=("am",), lang="xa"), use("other", "fk_two", models=("bm",), lang="xa"),
+        use("checker", "fk_chk", "checker", models=("en:chk",), rec="en:chk"), reader="main")},
+        models={"am": "fk_tess", "bm": "fk_two"})
+    [o] = pipeline.read_pages(pages_for(tmp_path, 1), [plan_for(0, "xa")], {"xa": xa}, en, KEY, signals=None, workers=1,
+                              existing={0: "Words the page has"})
+    assert o.pick.chosen == "main" and [f.text for f in o.fills] == ["AB123456"]
+    assert o.warnings == []
+
+
 def test_plan_and_render_warnings_come_first(tmp_path: Path, fakes: dict[str, FakeOcr],
                                              monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(pipeline.Renderer, "render_capped", lambda self, index: index == 0)

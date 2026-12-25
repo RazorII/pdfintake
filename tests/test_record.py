@@ -29,8 +29,8 @@ SPEC_FIELDS = [
     "warnings", "notes", "history",
 ]
 SPEC_WARNINGS = {
-    "reader_failed", "reader_timeout", "fallback_used", "agreement_low", "no_layer_readers_failed",
-    "vision_language_unsupported", "mixed_language_page", "mixed_script_page", "mixed_script_no_pack",
+    "reader_failed", "reader_timeout", "fallback_used", "agreement_low", "main_reader_empty",
+    "no_layer_readers_failed", "vision_language_unsupported", "mixed_language_page", "mixed_script_page", "mixed_script_no_pack",
     "pack_broken", "existing_layer_replaced", "layer_shrank", "existing_layer_kept", "image_text_not_read",
     "garbled_text", "clip_text_kept", "layer_dropped_chars", "number_with_letter", "orientation_disagree",
     "not_turned_annotations",

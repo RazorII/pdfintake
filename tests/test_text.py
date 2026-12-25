@@ -327,6 +327,16 @@ def test_a_matching_record_adds_languages_packs_and_its_page_warnings(tmp_path: 
     assert pages[0]["lang"] is None and pages[1]["flags"] == ["no_text_layer"]
 
 
+def test_a_page_whose_main_reader_found_nothing_is_flagged_from_its_record(tmp_path: Path,
+                                                                          capsys: pytest.CaptureFixture[str]):
+    pdf = mixed_pdf(tmp_path / "Mixed.pdf")
+    rec = record.load(saved_record(pdf))
+    rec.warnings = [record.warning("main_reader_empty", 3)]
+    record.save(rec)
+    code, out, _ = call(capsys, "text", str(pdf), "--record", rec.id)
+    assert code == EXIT_OK and jsonl(out)[1][2]["flags"] == ["layer_dropped_chars", "main_reader_empty"]
+
+
 def test_a_record_for_another_file_is_stale(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     pdf = mixed_pdf(tmp_path / "Mixed.pdf")
     rid = saved_record(pdf, sha256="0" * 64)

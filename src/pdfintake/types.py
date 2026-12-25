@@ -112,7 +112,8 @@ class Pick:
     reason: str
     # Warning codes the rule decided and the pipeline can't derive from the fields above
     # (ocr.rules.PICK_WARNING_CODES, today only "agreement_low"); the pipeline copies them
-    # onto the page. fallback_used and no_layer_readers_failed come from fallback and chosen.
+    # onto the page. fallback_used, main_reader_empty and no_layer_readers_failed come from
+    # fallback, chosen and the chosen read's status.
     warnings: list[str] = field(default_factory=list)
 
 

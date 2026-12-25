@@ -54,8 +54,9 @@ on that page: the page counts as unchecked (decided 2026-11-05), so ``langplan``
 the plan's own warnings, ``render_capped`` from the render, then ``reader_failed`` and
 ``reader_timeout`` for a degraded use when the page still has a layer, ``vision_language_unsupported``,
 the pick rule's ``Pick.warnings`` (``agreement_low``), ``fallback_used`` when the rule fell back,
-and ``no_layer_readers_failed`` when no reader worked and the page has no layer. ``notes_for``
-gives the page's note codes (``vision_not_on_platform``), which ``PageOCR`` has no field for.
+``main_reader_empty`` when the chosen reader found no text and the page's words are all another
+reader's (it takes ``agreement_low``'s place: an empty read agrees with nothing), and
+``no_layer_readers_failed`` when no reader worked and the page has no layer. ``notes_for`` gives the page's note codes (``vision_not_on_platform``), which ``PageOCR`` has no field for.
 
 Nothing here writes into a user's folder: only PNGs into the run's work folder in the cache.
 
@@ -1718,9 +1719,16 @@ def _read_page(prep: _Prepared | None, page: PageImage, plan: PagePlan, sig: Pag
         reads.append(dots)
         if dots.status in ("failed", "timeout"):
             warnings.append("thorough_failed")
-    warnings += [w for w in pick.warnings if w in rules.PICK_WARNING_CODES]
+    # The rules keep an empty read of their main reader, and the fills then write another reader's words.
+    # Under --add-only the page keeps its own words, so nothing is said there.
+    main_empty = (has_layer and by_id[pick.chosen].status == "empty" and existing is None
+                  and any(f.text.strip() for f in page_fills))
+    warnings += [w for w in pick.warnings if w in rules.PICK_WARNING_CODES
+                 and not (main_empty and w == "agreement_low")]
     if pick.fallback:
         warnings.append("fallback_used")
+    if main_empty:
+        warnings.append("main_reader_empty")
     if not has_layer:
         warnings.append("no_layer_readers_failed")
     layer_text = "\n".join(ll.text for ll in _layer_lines(lines, page_fills))

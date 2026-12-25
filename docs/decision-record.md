@@ -170,7 +170,7 @@ A warning is something the user should hear about. Show every one, always; a deg
 
 | Group | Codes |
 |---|---|
-| readers | `reader_failed`, `reader_timeout`, `fallback_used`, `agreement_low`, `no_layer_readers_failed`, `vision_language_unsupported`, `thorough_failed`, `thorough_unavailable` |
+| readers | `reader_failed`, `reader_timeout`, `fallback_used`, `agreement_low`, `main_reader_empty`, `no_layer_readers_failed`, `vision_language_unsupported`, `thorough_failed`, `thorough_unavailable` |
 | language | `mixed_language_page`, `mixed_script_page`, `mixed_script_no_pack`, `pack_broken`, `language_uncertain`, `no_pack_for_language`, `pack_not_installed` |
 | pages | `existing_layer_replaced`, `layer_shrank`, `existing_layer_kept`, `image_text_not_read`, `garbled_text`, `clip_text_kept`, `font_map_partial` |
 | layer | `layer_dropped_chars`, `number_with_letter` |
@@ -178,6 +178,8 @@ A warning is something the user should hear about. Show every one, always; a deg
 | input | `input_repaired`, `contains_jbig2`, `revisions_dropped`, `objects_dropped`, `render_capped`, `metadata_format_limit` |
 | export | `exporting_a_copy` (export only: the export was made from a searchable copy, not from the original) |
 | text | Never in a record, only from `pdfintake text` and `pdfintake read`: `no_text_layer` (pages with pictures but no text; `read` can give their words, and `run` can add a text layer), `no_text_found` (`read` looked at the page and found no text), `old_layer_not_removed` (`read` only: an old text layer can't be taken out safely, so the text is the one the file already has) |
+
+`main_reader_empty`: the reader the page's text should come from (`pick.chosen`) found nothing, so every word on the page is another reader's, and letters that reader doesn't know may be wrong or missing. It takes the place of `agreement_low` on that page. A page that ends without words doesn't get it, and neither does one read with `--add-only`, which keeps its own words.
 
 `layer_dropped_chars` reads "Some characters couldn't be written into the text layer." It counts characters with no glyph in the layer's fonts and characters of lines whose box couldn't be placed.
 

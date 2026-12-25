@@ -109,7 +109,7 @@ def reading(options: ReadOptions, inputs: Sequence[Path]) -> Iterator[flow._Batc
 
     opts = options.run_options()
     flow._check_options(opts)
-    paths = [_absolute(p) for p in inputs]
+    paths = [fsutil.user_path(p) for p in inputs]
     engines.warm_up()
     with integrity.no_subprocess(), flow._stop_signals_unwind():
         flow._prune_cache(_real(paths))
@@ -140,7 +140,7 @@ def read_document(path: Path, options: ReadOptions, batch: flow._Batch, *, input
     Raises only PdfIntakeError: UsageError for an input that can't be read, Refused ``encrypted`` or
     ``damaged``, VerifyFailed when a check of the new text failed and the file has no words of its
     own, InputChanged when the input changed while it was read, and whatever stops a ``run``."""
-    path = _absolute(path)
+    path = fsutil.user_path(path)
     kind, problem = flow._input_kind(path)
     if problem is not None:
         raise problem
@@ -153,20 +153,6 @@ def read_document(path: Path, options: ReadOptions, batch: flow._Batch, *, input
     finally:
         flow._end_work(d)
     raise error
-
-
-def _absolute(path: Path) -> Path:
-    """``path`` from the root, with ``~`` or ``~user`` in front replaced by that home folder. Where there is
-    no such folder the ``~`` belongs to the name, as in ``~draft.pdf``: ``Path.expanduser`` raises there."""
-    path = Path(path)
-    if path.parts and path.parts[0].startswith("~"):
-        try:
-            home = Path(os.path.expanduser(path.parts[0]))
-            if home.is_dir():
-                path = home.joinpath(*path.parts[1:])
-        except ValueError:                             # a NUL in it: no user's name
-            pass
-    return Path(os.path.abspath(path))
 
 
 def _real(paths: Sequence[Path]) -> list[Path]:

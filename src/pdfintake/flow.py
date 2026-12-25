@@ -462,7 +462,7 @@ def run(inputs: Sequence[Path], opts: RunOptions | None = None) -> list[Record]:
     """
     opts = opts if opts is not None else RunOptions()
     _check_options(opts)
-    paths = [Path(os.path.abspath(Path(p).expanduser())) for p in inputs]
+    paths = [fsutil.user_path(p) for p in inputs]
     if not paths:
         raise UsageError("no_inputs", "No input files were given.")
     from .ocr import engines
@@ -2263,7 +2263,7 @@ def _numbered(suffix: str, n: int) -> str:
 
 
 def _out_folder(first: Path, opts: RunOptions) -> Path:
-    return Path(os.path.abspath(Path(opts.outdir).expanduser())) if opts.outdir is not None else first.parent
+    return fsutil.user_path(opts.outdir) if opts.outdir is not None else first.parent
 
 
 _JOINERS = frozenset({0x200C, 0x200D, 0x034F})     # ZWNJ, ZWJ, the combining grapheme joiner
@@ -2314,7 +2314,7 @@ def _dest_for(d: _Doc, suffix: str) -> Path:
     if d.replaces is not None:
         return d.replaces.path
     if d.opts.out is not None:
-        return Path(os.path.abspath(Path(d.opts.out).expanduser()))
+        return fsutil.user_path(d.opts.out)
     first = d.inputs[0]
     folder = _out_folder(first, d.opts)
     stem = _fit_stem(first.stem)

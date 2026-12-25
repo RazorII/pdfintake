@@ -685,11 +685,32 @@ def atomic_write(built: Path, dest: Path, *, overwrite: bool = False, expect_sha
     _fsync_dir(dest.parent)
 
 
+# --------------------------------------------------------------------------- paths a person gave
+
+def expand_home(path: Path | str) -> Path:
+    """``path`` with ``~`` or ``~user`` in front replaced by that home folder. Where there is no such folder
+    the ``~`` belongs to the name, as in ``~draft.pdf``: ``Path.expanduser`` raises there."""
+    path = Path(path)
+    if path.parts and path.parts[0].startswith("~"):
+        try:
+            home = os.path.expanduser(path.parts[0])
+        except ValueError:                             # a NUL in it: no user's name
+            return path
+        if os.path.isdir(home):
+            return Path(home).joinpath(*path.parts[1:])
+    return path
+
+
+def user_path(path: Path | str) -> Path:
+    """A path a person gave, from the root: ``expand_home``, then from the current folder."""
+    return Path(os.path.abspath(expand_home(path)))
+
+
 # --------------------------------------------------------------------------- choosing and guarding outputs
 
 def _fold(path: Path | str) -> str:
     """A comparison key for a path on a filesystem that may ignore case and Unicode normal form."""
-    resolved = os.path.normcase(str(Path(path).expanduser().resolve()))
+    resolved = os.path.normcase(str(expand_home(path).resolve()))
     return unicodedata.normalize("NFC", resolved).casefold()
 
 
@@ -769,12 +790,12 @@ def output_path(inputs: Sequence[Path], *, out: Path | None, outdir: Path | None
         raise UsageError("out_and_outdir", "Give either -o or --outdir, not both.")
     first = Path(inputs[0])
     if out is not None:
-        dest = Path(out).expanduser()
+        dest = expand_home(out)
     else:
         name = first.stem + suffix
         if not name.lower().endswith(".pdf"):
             name += ".pdf"
-        folder = Path(outdir).expanduser() if outdir is not None else first.parent
+        folder = expand_home(outdir) if outdir is not None else first.parent
         dest = folder / name
     dest = Path(os.path.abspath(dest))
     guard_output(inputs, dest, overwrite=overwrite)

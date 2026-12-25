@@ -1096,6 +1096,38 @@ def test_sweep_partial_never_touches_a_file_it_was_told_to_keep(out_dir: Path):
 LATE = b"%PDF-1.4\n% a file another program saved, made up\n"
 
 
+# --------------------------------------------------------------------------- a path that starts with ~
+
+def test_a_tilde_is_a_home_folder_only_where_there_is_one(tmp_path: Path, out_dir: Path,
+                                                          monkeypatch: pytest.MonkeyPatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(home))
+    monkeypatch.chdir(out_dir)
+    here = Path(os.getcwd())
+    for given, want in (("~", home), ("~/a/x.pdf", home / "a" / "x.pdf"), ("~draft.pdf", here / "~draft.pdf"),
+                        ("~no such user/x.pdf", here / "~no such user" / "x.pdf"), ("a/~/x.pdf", here / "a" / "~" / "x.pdf"),
+                        ("x.pdf", here / "x.pdf"), ("~no\0one.pdf", here / "~no\0one.pdf")):
+        assert fsutil.user_path(given) == fsutil.user_path(Path(given)) == want, given
+        assert fsutil.user_path(want) == want
+    assert fsutil.output_path([Path("scan.pdf")], out=Path("~out.pdf"), outdir=None, suffix="", overwrite=False) \
+        == here / "~out.pdf"
+    monkeypatch.setenv("HOME", str(tmp_path / "gone"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "gone"))
+    assert fsutil.user_path("~/x.pdf") == here / "~" / "x.pdf"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the user database is POSIX only")
+def test_a_tilde_with_a_users_name_is_that_users_home_folder():
+    import pwd
+
+    me = pwd.getpwuid(os.getuid())
+    if not os.path.isdir(me.pw_dir):
+        pytest.skip("this account has no home folder")
+    assert fsutil.user_path(f"~{me.pw_name}/x.pdf") == Path(me.pw_dir) / "x.pdf"
+
+
 # --------------------------------------------------------------------------- guard_output
 
 def test_guard_output_allows_a_new_file(tmp_path: Path, out_dir: Path):

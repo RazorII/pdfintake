@@ -619,6 +619,37 @@ def test_a_name_may_start_with_a_tilde(env: Env, tmp_path: Path, untouched, monk
     assert call(capsys, command, two, two, "-o", "~out.jsonl")[0] == EXIT_OK and Path("~out.jsonl").is_file()
 
 
+def test_every_path_of_every_command_may_start_with_a_tilde(env: Env, tmp_path: Path, untouched,
+                                                            monkeypatch: pytest.MonkeyPatch,
+                                                            capsys: pytest.CaptureFixture[str]):
+    home = tmp_path / "home"
+    (home / "out").mkdir(parents=True)
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(home))
+    monkeypatch.chdir(tmp_path)
+    Path("~out").mkdir()
+    draft, at_home = image_pdf(Path("~draft.pdf")), image_pdf(home / "Scan.pdf")
+    untouched(draft, at_home)
+    listed = list_file(home, draft, Path("~/Scan.pdf"))
+    Path("~list.txt").write_bytes(listed.read_bytes())
+    made = [("~made.pdf", tmp_path / "~made.pdf"), ("~/made.pdf", home / "made.pdf")]
+    for given, dest in made:
+        for command in (["run"], ["export", "clean", "--provenance", "ordinary"]):
+            code, out, err = call(capsys, *command, draft, "-o", given, "--overwrite")
+            assert (code, err) == (EXIT_OK, "") and dest.is_file(), (command, given)
+            dest.unlink()
+        code, out, err = call(capsys, "text", draft, "-o", given, "--format", "txt")
+        assert (code, err) == (EXIT_OK, "") and dest.is_file(), given
+        dest.unlink()
+    for given, folder in (("~out", tmp_path / "~out"), ("~/out", home / "out")):
+        for lst in ("~list.txt", "~/paths.txt"):
+            code, out, _ = call(capsys, "run", "--paths-from", lst, "--outdir", given, "--overwrite", "--json")
+            assert code == EXIT_OK, (given, lst)
+            assert [Path(r["input"]["paths"][0]) for r in json.loads(out)["records"]] == [tmp_path / "~draft.pdf", at_home]
+            assert sorted(p.name for p in folder.iterdir()) == ["Scan (searchable).pdf", "~draft (searchable).pdf"]
+    assert call(capsys, "text", "~draft.pdf")[0] == call(capsys, "text", "~/Scan.pdf")[0] == EXIT_OK
+
+
 # --------------------------------------------------------------------------- what is refused, and the options
 
 @pytest.mark.parametrize("command", COMMANDS)

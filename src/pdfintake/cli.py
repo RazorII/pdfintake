@@ -597,9 +597,11 @@ def _read_paths_from(path: Path) -> list[Path]:
 
 def _inputs_of(args: argparse.Namespace) -> list[Path]:
     """The call's inputs: the arguments, then each ``--paths-from`` list, in order."""
+    from . import fsutil
+
     inputs = [Path(p) for p in args.inputs]
     for listed in args.paths_from:
-        inputs.extend(_read_paths_from(Path(listed)))
+        inputs.extend(_read_paths_from(fsutil.expand_home(listed)))
     return inputs
 
 
@@ -872,8 +874,8 @@ def _cmd_export(args: argparse.Namespace) -> int:
         from . import flow, fsutil, integrity
         from .pdf import export
 
-        src = Path(os.path.abspath(Path(args.input).expanduser()))
-        dest = Path(os.path.abspath(Path(args.out).expanduser()))
+        src = fsutil.user_path(args.input)
+        dest = fsutil.user_path(args.out)
         fsutil.guard_output([src], dest, overwrite=bool(args.overwrite))   # exit 2 before any work
         seal = integrity.InputSeal.take([src])
         staging = fsutil.work_dir("staging", f"export-{secrets.token_hex(6)}")
@@ -937,8 +939,8 @@ def _cmd_text_one(args: argparse.Namespace) -> int:
         from . import flow, fsutil, integrity
         from .pdf import layertext
 
-        src = Path(os.path.abspath(Path(args.inputs[0]).expanduser()))
-        dest = None if to_stdout else Path(os.path.abspath(Path(args.out).expanduser()))
+        src = fsutil.user_path(args.inputs[0])
+        dest = None if to_stdout else fsutil.user_path(args.out)
         pages = layertext.parse_pages(args.pages)
         if dest is not None:
             fsutil.guard_output([src], dest, overwrite=bool(args.overwrite))   # exit 2 before any work
@@ -1062,8 +1064,8 @@ def _text_of_inputs(args: argparse.Namespace, start: Callable[[list[Path], bool]
         from . import flow, fsutil, ocrtext
         from .pdf import layertext
 
-        paths = [ocrtext._absolute(p) for p in _inputs_of(args)]
-        dest = None if args.out is None or args.out == "-" else ocrtext._absolute(Path(args.out))
+        paths = [fsutil.user_path(p) for p in _inputs_of(args)]
+        dest = None if args.out is None or args.out == "-" else fsutil.user_path(args.out)
         if not paths:
             raise UsageError("no_inputs", "No input files were given.")
         if len(paths) > 1:

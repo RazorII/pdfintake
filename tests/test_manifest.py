@@ -747,3 +747,7 @@ def test_pack_schema_doc_lists_every_member_and_parameter() -> None:
         assert f"`{name}`" in doc
     for host in __import__("pdfintake.langpacks.index", fromlist=["ALLOWED_HOSTS"]).ALLOWED_HOSTS:
         assert f"`{host}`" in doc
+    bullet = next(ln for ln in doc.splitlines() if ln.startswith("- `function_words`: "))
+    fields = {f.strip().rstrip("?") for f in bullet.split("{", 1)[1].split("}", 1)[0].split(",")}
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    assert fields == set(schema["$defs"]["detect"]["properties"]["function_words"]["properties"])

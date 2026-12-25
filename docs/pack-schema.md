@@ -13,7 +13,7 @@ $.models[0].source: has a query string
 ## Compatibility policy
 
 - Schema 1 fields are never removed or renamed, and their meaning never changes.
-- A new optional field means schema 2. Each core version lists the schemas it reads (`manifest.SCHEMA_VERSIONS`; this core reads 1).
+- A new optional field keeps schema 1. An older core refuses it as an unknown field, so a pack that uses one names the version that added it in `requires_core`. Each core version lists the schemas it reads (`manifest.SCHEMA_VERSIONS`; this core reads 1).
 - Registry names are vocabulary, not schema. The loader checks them against the running core, and `requires_core` gates them: a pack that uses a rule, fill or engine added in core 0.3.0 says `"requires_core": ">=0.3.0"`.
 - A rule, fill or repair whose behaviour changes gets a new `version`. The old version stays registered while any published pack uses it, and a CI test enforces that.
 
@@ -24,7 +24,7 @@ $.models[0].source: has a query string
 | `schema` | yes | Always `1`. |
 | `id` | yes | The pack id: an ISO 639 code, optionally with a variant (`th`, `hu`, `sr-latn`). |
 | `version` | yes | The pack's own version, `MAJOR.MINOR.PATCH`. |
-| `requires_core` | yes | `>=MAJOR.MINOR.PATCH`: the oldest pdfintake that understands every name the pack uses. |
+| `requires_core` | yes | `>=MAJOR.MINOR.PATCH`: the oldest pdfintake that understands every field and every name the pack uses. |
 | `base` | no | `true` only on the base pack, `en`, which ships with the install. |
 | `title` | yes | The language's English name (`Portuguese`), at most 40 letters, spaces, brackets and hyphens. |
 | `languages` | yes | 1 to 4 `{tag, iso639_3, role}`; at least one has role `primary`. Tags are unique. |
@@ -44,7 +44,7 @@ $.models[0].source: has a query string
 
 - `osd_scripts`: the Tesseract OSD scripts that point to this pack.
 - `langid`: `{codes, close_group?}`: language identifier codes for this pack, and the close group (languages that always need the user's answer).
-- `function_words`: `{words, rivals?, min_hits?, ratio?, shared?}` for a function-word page score (defaults: `min_hits` 3, `ratio` 1/3, the exact third: the pack's words must reach a third of the rival words; a manifest that writes it out gives `0.3333333333333333`). `shared` marks the words of `words` that other languages have too (at most 40): when they are a page's only hits, the language identifier decides the page if it has enough text, and on a shorter page `--lang` wins over the words.
+- `function_words`: `{words, rivals?, min_hits?, ratio?, shared?}` for a function-word page score (defaults: `min_hits` 3, `ratio` 1/3, the exact third: the pack's words must reach a third of the rival words; a manifest that writes it out gives `0.3333333333333333`). `shared` marks the words of `words` that other languages have too (at most 40): when they are a page's only hits, the language identifier decides the page if it has enough text, and on a shorter page `--lang` wins over the words, also on pages that took their language from it.
 - `probe`: `{use, min_chars, min_conf, min_line_chars?}`: a cheap engine read that trips on this pack's script. The `use` has role `probe`. `min_line_chars` defaults to 2. A line counts only when the pack's script is at least `detect.PROBE_LINE_MIN_SHARE` (0.5) of the line's letters, so the stray characters a probe reads into Latin text don't add up.
 
 ### Reader sets

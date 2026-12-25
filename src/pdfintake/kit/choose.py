@@ -5,7 +5,11 @@ item 6):
 
 1. Drop every set that didn't run, and every set with a ``must_survive`` figure below its floor in
    any condition where the group is measurable (the floor is absolute; ``score`` says what a figure
-   counts and when a condition isn't measurable).
+   counts and when a condition isn't measurable). In a pack for several languages, also every set
+   that reads under ``LANGUAGE_FLOOR`` of the words of any one of them in any condition, or misses a
+   group's floor on one language's pages; in a pack that names two scripts, every set that reads
+   under ``SECOND_SCRIPT_FLOOR`` of the second one's words. These figures drop sets, they never rank
+   them.
 2. Score each remaining set by its *worst* condition: the minimum over clean, scan and small of the
    pack's primary metric (word recall for spaced scripts, trigram recall otherwise).
 3. Keep the highest score. Sets within ``TIE`` (0.005) of it are a tie, broken by the higher
@@ -45,7 +49,7 @@ An override names another set and needs a reason; the reason goes into the manif
 it for review. Nothing here asks: an override is a flag the contributor passes.
 
 **No set passes the floors** (``FloorFailed``, exit 6): the error names the sets that came closest,
-each with its reader set and exactly where it misses (must-survive group, condition, value and
+each with its reader set and exactly where it misses (figure, language, condition, value and
 floor), closest first, a set that reads alike with one already named counted under it rather than
 listed (kit trial pl, item 8).
 
@@ -78,6 +82,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..errors import EXIT_KIT_FLOOR, PdfIntakeError, UsageError
 from .bench import KIT_VERSION, TIE, BenchResult, set_label
+from .score import MIN_MEASURABLE
 
 if TYPE_CHECKING:
     from ..langpacks.manifest import MustSurvive
@@ -87,10 +92,13 @@ CONDS = ("clean", "scan", "small")
 DEFAULT_ORDER = ("linux-x86_64", "win-amd64", "linux-aarch64", "darwin-arm64")
 MAX_REASON = 300
 CLOSEST = 3                     # sets FloorFailed names
+LANGUAGE_FLOOR = 0.95           # the share of each language's words a set must read, in every condition
+SECOND_SCRIPT_FLOOR = 0.9       # the same for the words in the pack's second script
+MAX_FIGURES = 12                # what the manifest's schema lets one platform claim
 
 
 class FloorFailed(PdfIntakeError):
-    """No reader set keeps every must-survive unit above its floor (kit exit 6)."""
+    """No reader set passes every floor, or a floor can't be measured at all (kit exit 6)."""
 
     exit_code = EXIT_KIT_FLOOR
 
@@ -122,7 +130,9 @@ def policy_message(found: Any, pack_id: str = "<id>") -> str:
 
 
 def _floor_misses(s: Mapping[str, Any], must: Sequence["MustSurvive"]) -> list[dict[str, Any]]:
-    """Where ``s`` misses a must-survive floor: ``{name, cond, value, floor}`` per miss."""
+    """Where ``s`` misses a floor: ``{name, cond, value, floor}`` per miss, with ``language`` when it is one
+    language's own. Every floor is checked here, because ``choose``, ``kit bench`` and ``kit verify
+    --rebench`` all ask here. A figure that wasn't measured is no miss (``unmeasured`` names it)."""
     out = []
     for ms in must:
         row = (s.get("must") or {}).get(ms.name) or {}
@@ -130,11 +140,63 @@ def _floor_misses(s: Mapping[str, Any], must: Sequence["MustSurvive"]) -> list[d
             v = row.get(cond)
             if v is not None and v < ms.floor - 1e-9:
                 out.append({"name": ms.name, "cond": cond, "value": round(float(v), 4), "floor": ms.floor})
+    languages = s.get("by_language") or {}
+    metrics = s.get("metrics") or {}
+    for tag, own in languages.items():
+        row = metrics.get(f"words-{tag}") or {}
+        for cond in CONDS:
+            v = row.get(cond)
+            if v is not None and v < LANGUAGE_FLOOR - 1e-9:
+                out.append({"name": f"words-{tag}", "language": tag, "cond": cond, "value": round(float(v), 4),
+                            "floor": LANGUAGE_FLOOR})
+        for ms in must:
+            for cond in CONDS:
+                c = ((own.get("must") or {}).get(ms.name) or {}).get(cond) or {}
+                if c.get("measurable") and round(c["survived"] / c["read"], 4) < ms.floor - 1e-9:
+                    out.append({"name": ms.name, "language": tag, "cond": cond,
+                                "value": round(c["survived"] / c["read"], 4), "floor": ms.floor})
+    for cond in CONDS:
+        v = (metrics.get("words-second") or {}).get(cond)
+        if v is not None and v < SECOND_SCRIPT_FLOOR - 1e-9:
+            out.append({"name": "words-second", "cond": cond, "value": round(float(v), 4),
+                        "floor": SECOND_SCRIPT_FLOOR})
     return out
 
 
-def _floor_problems(s: Mapping[str, Any], must: Sequence["MustSurvive"]) -> list[str]:
-    return [f"{x['name']} {x['cond']} {x['value']:.3f} < {x['floor']}" for x in _floor_misses(s, must)]
+def miss_line(x: Mapping[str, Any], places: int = 4) -> str:
+    """One miss of ``_floor_misses`` in words: the figure, its language and the condition."""
+    from ..record import language_name
+
+    tag = x.get("language")
+    if x["name"] == "words-second":
+        return f"the second script's words {x['value']} in {x['cond']}, the bar is {x['floor']}"
+    if tag and x["name"] == f"words-{tag}":
+        return f"{language_name(tag)} words {x['value']} in {x['cond']}, the bar is {x['floor']}"
+    if tag:
+        return f"{x['name']} on {language_name(tag)} pages {x['value']} in {x['cond']}, the floor is {x['floor']}"
+    return f"{x['name']} {x['cond']} {x['value']:.{places}f} < {x['floor']}"
+
+
+def missing_languages(s: Mapping[str, Any], languages: Sequence[str]) -> list[str]:
+    """The ``languages`` (the manifest's, ``bench.primary_languages``) whose words the bench pages gave no
+    figure for in some condition. The corpus or its page counts are wrong then: a page that has words
+    has a figure whatever was read on it. Only a script written with spaces between words has word figures."""
+    if not s.get("ok") or s.get("primary_metric") != "words":
+        return []
+    metrics = s.get("metrics") or {}
+    return [t for t in languages if any((metrics.get(f"words-{t}") or {}).get(c) is None for c in CONDS)]
+
+
+def missing_line(tag: str) -> str:
+    """What ``missing_languages`` found for one language, in words."""
+    from ..record import language_name
+
+    return f"{language_name(tag)} words have no figure, because a condition has no prose or form page in {tag}"
+
+
+def _floor_problems(s: Mapping[str, Any], must: Sequence["MustSurvive"], languages: Sequence[str] = ()) -> list[str]:
+    return ([miss_line(x, 3) for x in _floor_misses(s, must)]
+            + [missing_line(t) for t in missing_languages(s, languages)])
 
 
 def reading(s: Mapping[str, Any]) -> str:
@@ -221,10 +283,20 @@ def _order(cands: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
 
 
 def choose(result: BenchResult, must: Sequence["MustSurvive"], *, policy: str = POLICY,
-           override: int | None = None, override_reason: str | None = None) -> Selection:
-    """The ``maximin-v2`` selection for one platform's bench (FloorFailed when no set passes the floors)."""
+           override: int | None = None, override_reason: str | None = None,
+           languages: Sequence[str] = ()) -> Selection:
+    """The ``maximin-v2`` selection for one platform's bench (FloorFailed when no set passes the floors, or
+    when one of ``languages``, the manifest's own list, has no word figure to hold against its bar)."""
     if policy != POLICY:
         raise UsageError("kit_policy", policy_message(policy))
+    absent = [t for t in languages if any(t in missing_languages(s, languages) for s in result.sets)]
+    if absent:
+        lines = [missing_line(t) for t in absent]
+        raise FloorFailed("kit_floor", f"{result.platform}: {'; '.join(lines)}. Every language of the pack must read "
+                                       f"{LANGUAGE_FLOOR} of its words: pin texts in it (`pdfintake kit corpus --lang "
+                                       f"{absent[0]}`) and give each kind of page at least one page per language, then "
+                                       "render and bench again",
+                          platform=result.platform, problems=lines)
     passing = [s for s in result.sets if set_score(s) is not None and not _floor_problems(s, must)]
     if not passing:
         raise _floor_failed(result, must)
@@ -241,7 +313,7 @@ def choose(result: BenchResult, must: Sequence["MustSurvive"], *, policy: str = 
         if not found:
             raise UsageError("kit_usage", f"there is no set {override} in the {result.platform} bench")
         if found[0] not in passing:
-            raise FloorFailed("kit_floor", f"set {override} didn't run or misses a must-survive floor; "
+            raise FloorFailed("kit_floor", f"set {override} didn't run or misses a floor; "
                                            "an override can't go below a floor", platform=result.platform)
         chosen = found[0]
         ranked = [chosen] + [s for s in ranked if s is not chosen]
@@ -291,20 +363,55 @@ def tie_break_line(tb: Mapping[str, Any], label: Any = None) -> str:
             + "; ".join(parts) + ".")
 
 
-def unmeasured(s: Mapping[str, Any], must: Sequence["MustSurvive"]) -> list[str]:
-    """The must-survive groups ``s`` couldn't measure in any condition: their floors weren't checked."""
+def _unmeasured(s: Mapping[str, Any], must: Sequence["MustSurvive"], languages: Sequence[str],
+                second: str | None) -> list[tuple[str, str]]:
+    """(name, what to tell a person) for every floor ``s`` has no figure for in any condition."""
+    from ..record import language_name
+
+    def measured(cov: Any) -> bool:
+        return any(isinstance(c, Mapping) and c.get("measurable") for c in (cov or {}).values())
+
+    few = f"no condition had {MIN_MEASURABLE} of its characters inside words or spans the chosen set read"
+    metrics = s.get("metrics") or {}
     out = []
     for ms in must:
-        cov = (s.get("must_coverage") or {}).get(ms.name) or {}
-        if not any(isinstance(c, Mapping) and c.get("measurable") for c in cov.values()):
-            out.append(ms.name)
+        if not measured((s.get("must_coverage") or {}).get(ms.name)):
+            out.append((ms.name, f"the must-survive group {ms.name} couldn't be measured in any condition ({few}), so "
+                                 "its floor wasn't checked"))
+            continue
+        for tag in languages:
+            own = ((s.get("by_language") or {}).get(tag) or {}).get("must") or {}
+            if not measured(own.get(ms.name)):
+                out.append((f"{ms.name} in {tag}",
+                            f"the must-survive group {ms.name} couldn't be measured on the {language_name(tag)} pages "
+                            f"({few}), so its floor wasn't checked for {language_name(tag)}"))
+    for tag in languages:
+        if all(v is None for v in (metrics.get(f"words-{tag}") or {}).values()):
+            out.append((f"words-{tag}", f"{language_name(tag)} words couldn't be measured, so their bar of "
+                                        f"{LANGUAGE_FLOOR} wasn't checked"))
+    if second is not None and all(v is None for v in (metrics.get("words-second") or {}).values()):
+        out.append(("words-second", f"the words in the pack's second script, {second}, weren't measured on any page, "
+                                    f"so their bar of {SECOND_SCRIPT_FLOOR} wasn't checked"))
     return out
 
 
+def unmeasured(s: Mapping[str, Any], must: Sequence["MustSurvive"], languages: Sequence[str] = (),
+               second: str | None = None) -> list[str]:
+    """The floors ``s`` couldn't be held against, because it has no figure for them in any condition: a
+    must-survive group, ``<group> in <language>``, ``words-<language>`` or ``words-second``."""
+    return [name for name, _line in _unmeasured(s, must, languages, second)]
+
+
+def unmeasured_lines(s: Mapping[str, Any], must: Sequence["MustSurvive"], languages: Sequence[str] = (),
+                     second: str | None = None) -> list[str]:
+    """``unmeasured`` as sentences."""
+    return [line for _name, line in _unmeasured(s, must, languages, second)]
+
+
 def closest_sets(result: BenchResult, must: Sequence["MustSurvive"], n: int = CLOSEST) -> list[dict[str, Any]]:
-    """The ``n`` sets that came closest to every must-survive floor, closest first: the smallest
+    """The ``n`` sets that came closest to every floor, closest first: the smallest
     largest shortfall, then the fewest misses, then the higher score, then the earlier set. Each is
-    ``{index, reader_set (labels), pick, score, misses: [{name, cond, value, floor}], reads_alike: [indices]}``;
+    ``{index, reader_set (labels), pick, score, misses (_floor_misses), reads_alike: [indices]}``;
     a set that reads alike with one already named goes under its ``reads_alike``, not into the list."""
     ran = [s for s in result.sets if s.get("ok")]
 
@@ -333,15 +440,15 @@ def closest_sets(result: BenchResult, must: Sequence["MustSurvive"], n: int = CL
 def _floor_failed(result: BenchResult, must: Sequence["MustSurvive"]) -> FloorFailed:
     closest = closest_sets(result, must)
     if not closest:
-        return FloorFailed("kit_floor", f"no reader set on {result.platform} keeps every must-survive unit above "
-                                        "its floor (no set ran)", platform=result.platform, problems=[], closest=[])
+        return FloorFailed("kit_floor", f"no reader set on {result.platform} passes every floor (no set ran)",
+                           platform=result.platform, problems=[], closest=[])
     lines = []
     for c in closest:
-        where = "; ".join(f"{x['name']} {x['cond']} {x['value']:.4f} < {x['floor']}" for x in c["misses"])
+        where = "; ".join(miss_line(x) for x in c["misses"])
         alike = f" (sets {', '.join(str(i) for i in c['reads_alike'])} read the same)" if c["reads_alike"] else ""
         lines.append(f"set {c['index']} ({c['reader_set']}, {c['pick']}): {where}{alike}")
-    return FloorFailed("kit_floor", f"no reader set on {result.platform} keeps every must-survive unit above its "
-                                    f"floor; the closest: {' | '.join(lines)}",
+    return FloorFailed("kit_floor", f"no reader set on {result.platform} passes every floor; the closest: "
+                                    f"{' | '.join(lines)}",
                        platform=result.platform, problems=lines, closest=closest)
 
 
@@ -377,13 +484,19 @@ def _clip(v: Any) -> float:
 
 
 def _triples(s: Mapping[str, Any]) -> dict[str, list[float]]:
+    """The figures a platform claims, ``[clean, scan, small]`` each, without those not measured in some
+    condition. The letter groups per language stay in bench.json."""
     out: dict[str, list[float]] = {}
     rows = dict(s.get("metrics") or {})
     rows.update({f"must-{k}": v for k, v in (s.get("must") or {}).items()})
     for name, row in rows.items():
         vals = [row.get(c) for c in CONDS]
-        if all(v is not None for v in vals) and len(out) < 12:
+        if all(v is not None for v in vals):
             out[name] = [_clip(v) for v in vals]
+    if len(out) > MAX_FIGURES:
+        raise PdfIntakeError("kit_claim_full", f"a manifest claims at most {MAX_FIGURES} figures per platform, and "
+                             f"this set has {len(out)}; no place for {', '.join(list(out)[MAX_FIGURES:])}. Use fewer "
+                             "must-survive groups")
     return out
 
 

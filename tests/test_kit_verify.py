@@ -19,6 +19,7 @@ from pdfintake.kit import score as SC
 from pdfintake.kit import verify as V
 from pdfintake.langpacks import manifest as M
 from pdfintake.pdf.textlayer import FontSpec
+from test_kit_cli import steps_in
 from test_kit_render import latin_chars
 
 from fixtures import build
@@ -426,3 +427,86 @@ def test_every_claimed_set_is_found_in_the_packs_own_bench(pack: str):
         down, note = V._pages_down(REAL_PACKS / pack, raw, key, ref, {"primary_metric": metric, "pages": now})
         assert note is None and now
         assert {d["page"]: d["bench"] for d in down} == {p["page"]: round(p[metric], 4) for p in claimed["pages"]}
+
+
+# --------------------------------------------------------------------------- steps, and the floors a re-bench checks
+
+GOOD_STEPS = {"normalize": ["nfc"], "repairs": ["diacritic_word v2"], "fills": ["numbers v2", "ids v1"], "sha256": "ab" * 32}
+
+
+@pytest.mark.parametrize("bad", [
+    {"fills": ["numbers v2", "a sentence about a page"]}, {"repairs": ["diacritic_word"]}, {"normalize": ["Jane Doe"]},
+    {"sha256": "ab" * 31}, {"sha256": 5}, {"note": "a sentence"}, {"fills": "numbers v2"}, {"fills": [{"name": "x"}]}])
+def test_bench_json_may_name_its_steps_and_nothing_more(bad: dict[str, Any]):
+    assert V._bench_file_problems({"platforms": {MAC: {"steps": GOOD_STEPS, "sets": []}}}) == []
+    (problem,) = V._bench_file_problems({"platforms": {MAC: {"steps": {**GOOD_STEPS, **bad}, "sets": []}}})
+    assert problem.startswith(f"bench.json.platforms.{MAC}.steps holds more than the names, versions and checksum")
+
+
+def _with_bench(tmp_path: Path, steps: dict[str, Any] | None) -> Path:
+    pdir = _packs(tmp_path) / "hu"
+    (pdir / "bench.json").write_text(json.dumps({"kit": B.KIT_VERSION, "corpus": "none", "platforms": {
+        MAC: {"platform": MAC, "engine_versions": {}, "sets": [], **({"steps": steps} if steps else {})}}}),
+        encoding="utf-8")
+    return pdir
+
+
+def test_kit_verify_compares_the_steps_and_only_warns_about_an_old_bench(tmp_path: Path,
+                                                                        capsys: pytest.CaptureFixture[str]):
+    def verify(name: str, steps: Any) -> tuple[int, dict[str, Any]]:
+        (tmp_path / name).mkdir()
+        pdir = _with_bench(tmp_path / name, steps)
+        return _run(capsys, "kit", "verify", "hu", "--packs", str(pdir.parent), "--work", str(tmp_path / name / "w"))
+
+    now = steps_in(FIXTURE_PACKS / "hu")
+    code, out = verify("same", now)
+    assert code == 0 and not any("bench.json" in w for w in out["warnings"]), out
+    code, out = verify("old", None)
+    assert code == 0 and out["checks"]["manifest"] == "ok", out
+    assert [w for w in out["warnings"] if w.startswith("bench.json")] == [
+        f"bench.json doesn't say which normalisers, repairs and fills its figures for {MAC} were made with, so they "
+        "weren't compared with the manifest's; the next `pdfintake kit bench` records them"]
+    code, out = verify("other", {**now, "sha256": "ab" * 32})
+    assert code == 1 and out["checks"]["manifest"] == "failed", out
+    (problem,) = out["problems"]
+    assert "(the settings of numbers or ids)" in problem and "`pdfintake kit choose hu`" in problem
+
+
+@pytest.mark.parametrize("pack", sorted(p.parent.name for p in REAL_PACKS.glob("*/manifest.json")))
+def test_a_pack_benched_before_steps_only_gets_a_warning(pack: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    code, out = _run(capsys, "kit", "verify", pack, "--packs", str(REAL_PACKS), "--work", str(tmp_path))
+    assert code == 0 and out["problems"] == [], out
+    plats = json.loads((REAL_PACKS / pack / "bench.json").read_text(encoding="utf-8"))["platforms"]
+    old = [p for p, r in plats.items() if "steps" not in r]
+    assert [w for w in out["warnings"] if w.startswith("bench.json")] == (
+        V.steps_findings(REAL_PACKS / pack, B.load_manifest(REAL_PACKS, pack, draft=False)[0])[1])
+    assert any("bench.json" in w for w in out["warnings"]) is bool(old)
+
+
+def test_a_rebench_checks_every_floor_kit_choose_checks():
+    row = dict(zip(CONDS, (0.99, 0.98, 0.97)))
+    group = {"truth": 40, "read": 40, "survived": 30, "measurable": True}
+    measured = {"ok": True, "primary_metric": "words", "must": {}, "metrics": {
+        "words": row, "words-de": row, "words-sv": {**row, "small": 0.949}, "words-second": {**row, "scan": 0.8999}},
+        "by_language": {"de": {"must": {"umlauts": {"clean": group}}}, "sv": {"must": {}}}}
+    must = [M.MustSurvive("umlauts", "äöü", "word", 0.9)]
+    got = V.compare(None, measured, must, tolerance=0.01, worse=0.04, better=1.0, languages=("de", "sv", "da"))
+    assert got == {"drift": [], "floors": [
+        "umlauts on German pages 0.75 in clean, the floor is 0.9", "Swedish words 0.949 in small, the bar is 0.95",
+        "the second script's words 0.8999 in scan, the bar is 0.9",
+        "Danish words have no figure, because a condition has no prose or form page in da"]}
+
+
+def test_a_thai_rebench_that_lost_the_english_lines_is_exit_6(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                             capsys: pytest.CaptureFixture[str]):
+    entry = _entry
+
+    def lost(*a: Any) -> dict[str, Any]:
+        out = entry(*a)
+        out["metrics"]["words-second"] = dict.fromkeys(CONDS, 0.42)
+        return out
+
+    monkeypatch.setitem(globals(), "_entry", lost)
+    code, out = _rebench(tmp_path, monkeypatch, capsys, "th", here=CLAIMED_VISION, on="trigrams")
+    assert code == 6 and out["rebench"]["drift"] == [], out
+    assert out["rebench"]["floors"][0] == "the second script's words 0.42 in clean, the bar is 0.9"

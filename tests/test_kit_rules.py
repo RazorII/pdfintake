@@ -27,7 +27,7 @@ from pdfintake.kit.render import BenchPage
 from pdfintake.langpacks import manifest as M
 from pdfintake.langpacks.manifest import MustSurvive
 from pdfintake.ocr import engines
-from test_kit_cli import RAPID_ONLY, _hu_tess, _packs
+from test_kit_cli import RAPID_ONLY, _hu_tess, _packs, steps_in
 from test_kit_render import FONT2_URL, FONT_URL, fake_pack, register_fake
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -449,7 +449,7 @@ def test_a_candidates_list_from_the_old_kit_is_stale(tmp_path: Path, monkeypatch
 
 def _bench_file(pdir: Path, sets: list[dict[str, Any]], *, kit: str = B.KIT_VERSION) -> None:
     (pdir / B.BENCH_FILE).write_text(json.dumps({"kit": kit, "corpus": "none", "platforms": {
-        KEY: {"platform": KEY, "engine_versions": {}, "sets": sets}}}), encoding="utf-8")
+        KEY: {"platform": KEY, "engine_versions": {}, "steps": steps_in(pdir), "sets": sets}}}), encoding="utf-8")
 
 
 def _hu_set(pdir: Path, index: int, rs: dict[str, Any], *, worst: float = 0.9, digits=(1.0, 0.99, 0.98),
@@ -712,3 +712,131 @@ def test_the_repository_pins_every_canary_library():
     pins = cli.canary_env_pins(f)
     assert {cli._dist_key(lib) for lib in cli.CANARY_LIBS} <= set(pins)
     assert {cli._dist_key(lib) for lib in CANARY_LIBS} == {cli._dist_key(lib) for lib in cli.CANARY_LIBS}
+
+
+# --------------------------------------------------------------------------- figures per language, and a second script
+
+def _entry(index: int, pages: list[BenchPage], reads: list[str], must: list[MustSurvive], *, script: str = "Latin",
+           languages: tuple[str, ...] = (), second: str | None = None) -> dict[str, Any]:
+    """One set's entry, scored and added up as the bench does it."""
+    primary = S.primary_metric(script)
+    scores = [S.score_page(p, _ocr(r), False, must, script, second) for p, r in zip(pages, reads)]
+    return {"index": index, "ok": True, "engines": 1, "primary_metric": primary, "reader_set": {"set": index},
+            **B._aggregate(scores, pages, primary, [m.name for m in must], languages, second)}
+
+
+def _pages_in(tmp: Path, truths: dict[str, str], kinds: tuple[str, ...] = ("prose", "form", "microprint")) -> list[BenchPage]:
+    return [BenchPage(f"{kind}-{i}-{cond}", cond, kind, tmp / "p.png", truth, 300.0, (tag,))  # type: ignore[arg-type]
+            for kind in kinds for i, (tag, truth) in enumerate(truths.items()) for cond in CONDS]
+
+
+def _swedish(letters: int) -> str:
+    """400 words, ``letters`` of them with an ö: losing a few of those costs the words figure next to nothing."""
+    return " ".join(["kött"] * letters + [f"ord{i}" for i in range(400 - letters)])
+
+
+def _losing(text: str, k: int) -> str:
+    """``text`` without its first ``k`` words."""
+    return " ".join(text.split()[k:])
+
+
+def test_a_languages_words_are_its_prose_and_form_pages_small_print_stands_apart(tmp_path: Path):
+    pages = _pages_in(tmp_path, {t: " ".join(f"{t}ord{i}" for i in range(100)) for t in ("de", "fr")})
+    # French: 97 of 100 words on its prose and form pages, 80 in small print. German: all of them.
+    reads = [p.truth if p.languages == ("de",) else _losing(p.truth, 20 if p.kind == "microprint" else 3) for p in pages]
+    s = _entry(0, pages, reads, [], languages=("de", "fr"))
+    assert s["metrics"]["words-de"] == dict.fromkeys(CONDS, 1.0)
+    assert s["metrics"]["words-fr"] == dict.fromkeys(CONDS, 0.97)
+    assert s["by_language"]["fr"]["microprint"] == dict.fromkeys(CONDS, 0.8)
+    assert s["by_language"]["de"]["microprint"] == dict.fromkeys(CONDS, 1.0)
+    assert s["metrics"]["words"] == dict.fromkeys(CONDS, round((3 + 0.97 * 2 + 0.8) / 6, 4))      # as it always was
+    assert CH._floor_misses(s, []) == []
+    assert CH.choose(B.BenchResult(KEY, {}, [s]), [], languages=("de", "fr")).chosen == 0
+
+
+def test_a_group_lost_in_one_language_only_drops_the_set(tmp_path: Path):
+    """The other language's pages hold ten times as many of the letters, all kept: together 0.955."""
+    umlauts = MustSurvive("umlauts", "äöü", "word", 0.9)
+    truths = {"de": " ".join(["schön"] * 200), "sv": _swedish(20)}
+    pages = _pages_in(tmp_path, truths, ("prose",))
+    good = _entry(0, pages, [p.truth for p in pages], [umlauts], languages=("de", "sv"))
+    reads = [p.truth.replace("ö", "o", 10) if p.id == "prose-1-scan" else p.truth for p in pages]
+    bad = _entry(1, pages, reads, [umlauts], languages=("de", "sv"))
+    assert bad["must"]["umlauts"]["scan"] == 0.9545
+    assert bad["by_language"]["sv"]["must"]["umlauts"]["scan"] == {"truth": 20, "read": 20, "survived": 10,
+                                                                   "measurable": True}
+    miss = {"name": "umlauts", "language": "sv", "cond": "scan", "value": 0.5, "floor": 0.9}
+    assert CH._floor_misses(bad, [umlauts]) == [miss] and CH._floor_misses(good, [umlauts]) == []
+    assert CH.choose(B.BenchResult(KEY, {}, [bad, good]), [umlauts], languages=("de", "sv")).chosen == 0
+    with pytest.raises(CH.FloorFailed) as exc:
+        CH.choose(B.BenchResult(KEY, {}, [bad]), [umlauts], languages=("de", "sv"))
+    assert "umlauts on Swedish pages 0.5 in scan, the floor is 0.9" in exc.value.message
+    assert exc.value.detail["closest"][0]["misses"] == [miss]
+
+
+def test_nineteen_letters_of_a_group_in_one_language_are_named_not_judged(tmp_path: Path):
+    umlauts = MustSurvive("umlauts", "äöü", "word", 0.9)
+    pages = _pages_in(tmp_path, {"de": " ".join(["schön"] * 200), "sv": _swedish(19)}, ("prose",))
+    reads = [p.truth.replace("ö", "o", 5) if p.languages == ("sv",) else p.truth for p in pages]
+    s = _entry(0, pages, reads, [umlauts], languages=("de", "sv"))
+    assert s["by_language"]["sv"]["must"]["umlauts"]["clean"] == {"truth": 19, "read": 19, "survived": 14,
+                                                                  "measurable": False}
+    assert CH._floor_misses(s, [umlauts]) == []
+    assert CH.unmeasured(s, [umlauts], ("de", "sv")) == ["umlauts in sv"]
+    (line,) = CH.unmeasured_lines(s, [umlauts], ("de", "sv"))
+    assert line.startswith("the must-survive group umlauts couldn't be measured on the Swedish pages")
+
+
+THAI_LINE = "ข้อความตัวอย่างสำหรับการทดสอบ"
+ENGLISH_LINES = ("The sample order lists seven example items for the test account.",
+                 "Please send the example form back before the end of the month.")
+
+
+def test_a_thai_set_that_loses_the_english_lines_is_dropped(tmp_path: Path):
+    """One reader for Thai alone writes the English lines in Thai letters. Its Thai is a little better, and the
+    page's main figure looks at the Thai only, so without a figure of its own the loss would win."""
+    mixed = "\n".join([THAI_LINE, ENGLISH_LINES[0], THAI_LINE, ENGLISH_LINES[1]])
+    pages = [BenchPage(f"{kind}-0-{c}", c, kind, tmp_path / "p.png", truth, 300.0)  # type: ignore[arg-type]
+             for kind, truth in (("prose", "\n".join([THAI_LINE] * 4)), ("mixed_script", mixed)) for c in CONDS]
+    in_thai_letters = mixed.replace(ENGLISH_LINES[0], "กขค งจฉ ชซฌ").replace(ENGLISH_LINES[1], "ญฎฏ ฐฑฒ")
+    loses = _entry(54, pages, [p.truth if p.kind == "prose" else in_thai_letters for p in pages], [],
+                   script="Thai", second="Latin")
+    keeps = _entry(62, pages, [p.truth.replace("ทดสอบ", "ทดส", 1) for p in pages], [], script="Thai", second="Latin")
+    assert CH.set_score(loses) > CH.set_score(keeps) + CH.TIE
+    assert loses["metrics"]["words-second"] == dict.fromkeys(CONDS, 0.0)
+    assert keeps["metrics"]["words-second"] == dict.fromkeys(CONDS, 1.0)
+    assert CH.choose(B.BenchResult(KEY, {}, [loses, keeps]), []).chosen == 62
+    with pytest.raises(CH.FloorFailed, match="the second script's words 0.0 in clean, the bar is 0.9"):
+        CH.choose(B.BenchResult(KEY, {}, [loses]), [])
+    with pytest.raises(CH.FloorFailed, match="an override can't go below a floor"):
+        CH.choose(B.BenchResult(KEY, {}, [loses, keeps]), [], override=54, override_reason="Reads Thai better.")
+
+
+def test_the_second_scripts_words_are_added_up_over_the_mixed_pages():
+    """9 of 10 words on one page and 0 of 2 on another are 9 of 12, not the mean of the two pages."""
+    scores = [S.PageScore("a", "clean", None, 1.0, None, second_counts=[10, 9], words_second=0.9),
+              S.PageScore("b", "clean", None, 1.0, None, second_counts=[2, 0], words_second=0.0),
+              S.PageScore("c", "scan", None, 1.0, None)]
+    s = B._aggregate(scores, [], "trigrams", [], (), "Latin")
+    assert s["metrics"]["words-second"] == {"clean": 0.75, "scan": None, "small": None}
+    assert s["pages"][0]["second_counts"] == [10, 9]
+
+
+def test_a_pack_with_one_language_and_one_script_gets_no_new_key(tmp_path: Path):
+    s = _set(0, _hu_like_pages(tmp_path), [p.truth for p in _hu_like_pages(tmp_path)])
+    assert set(s) == {"index", "ok", "engines", "primary_metric", "reader_set", "metrics", "must", "must_coverage",
+                      "worst_page", "seconds_per_page", "pages"}
+    assert set(s["metrics"]) == {"words", "trigrams", "digits"}
+    assert set(s["pages"][0]) == {"page", "cond", "words", "trigrams", "digits", "must", "seconds", "must_counts"}
+
+
+def test_a_claim_with_a_thirteenth_figure_is_an_error_that_names_it():
+    row = dict(zip(CONDS, (0.99, 0.98, 0.97)))
+    s = {"metrics": {"words": row}, "must": {f"group-{i:02d}": row for i in range(11)}}
+    assert len(CH._triples(s)) == CH.MAX_FIGURES == 12
+    s["must"]["one-too-many"] = row
+    with pytest.raises(CH.PdfIntakeError, match="no place for must-one-too-many") as exc:
+        CH._triples(s)
+    assert exc.value.code == "kit_claim_full"
+    s["must"]["one-too-many"] = {**row, "small": None}                # not measured everywhere: never claimed
+    assert len(CH._triples(s)) == 12

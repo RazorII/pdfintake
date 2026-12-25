@@ -76,3 +76,36 @@ def test_score_page_reads_the_pick_and_the_fills(tmp_path: Path):
     thai = S.score_page(BenchPage("t", "scan", "prose", tmp_path / "t.png", "ตัวอย่าง", 200.0),
                         _ocr(["ตัวอย่าง"]), True, [], "Thai")
     assert thai.words is None and thai.trigrams == 1.0 and thai.digits is None
+
+
+# --------------------------------------------------------------------------- the second script's words
+
+def test_a_word_of_the_second_script_is_a_run_of_two_letters_or_more():
+    assert S.script_words("Total 4521, the A4 page: Total", "Latin") == {"total": 2, "the": 1, "page": 1}
+    # Thai has no word gaps, so a reader may leave none at an English word either.
+    assert S.script_words("ตัวอย่างSample orderบริษัท", "Latin") == {"sample": 1, "order": 1}
+    assert S.script_words("ข้อความตัวอย่าง ๔๕๒๑", "Latin") == {}
+    assert S.script_words("cafe\u0301", "Latin") == S.script_words("CAFÉ", "Latin") == {"café": 1}
+    # Counted as often as the truth has them, found as often as the read has them.
+    assert S.second_script_counts("the page the page", "page the page x", "Latin") == (4, 3)
+
+
+def _bench_page(tmp_path: Path, kind: str, truth: str) -> BenchPage:
+    return BenchPage(f"{kind}-0-clean", "clean", kind, tmp_path / "p.png", truth, 300.0)  # type: ignore[arg-type]
+
+
+def test_the_second_scripts_words_count_on_mixed_pages_only(tmp_path: Path):
+    truth = "ข้อความตัวอย่าง\nPlease send the example form"
+    read = _ocr(["ข้อความตัวอย่าง", "Please send the ตัวอย่าง form"])
+    mixed = S.score_page(_bench_page(tmp_path, "mixed_script", truth), read, True, [], "Thai", "Latin")
+    assert mixed.words is None and mixed.second_counts == [5, 4] and mixed.words_second == pytest.approx(0.8)
+    for kind in ("prose", "form", "microprint"):
+        other = S.score_page(_bench_page(tmp_path, kind, truth), read, True, [], "Thai", "Latin")
+        assert (other.second_counts, other.words_second) == (None, None), kind
+    # A Thai-only mixed page has nothing to look for, a pack with one script asks for nothing, and Thai as
+    # the second script has no words to count.
+    only_thai = _bench_page(tmp_path, "mixed_script", "ข้อความตัวอย่าง")
+    assert S.score_page(only_thai, read, True, [], "Thai", "Latin").words_second is None
+    page = _bench_page(tmp_path, "mixed_script", truth)
+    assert S.score_page(page, read, True, [], "Thai").words_second is None
+    assert S.score_page(page, read, True, [], "Latin", "Thai").words_second is None

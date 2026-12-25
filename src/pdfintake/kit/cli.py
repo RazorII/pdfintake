@@ -561,7 +561,7 @@ def cmd_bench(args: argparse.Namespace) -> dict[str, Any]:
     def floors(s: dict[str, Any]) -> dict[str, Any]:
         if not s.get("ok"):
             return {"floors_ok": None}
-        below = _floor_problems(s, m.must_survive)
+        below = _floor_problems(s, m.must_survive, B.primary_languages(m))
         return {"floors_ok": not below, **({"below_floor": below} if below else {})}
 
     return {"platform": key, "bench": str(bfile), "pages": len(pages), "candidates": info,
@@ -608,7 +608,7 @@ def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
     from ..langpacks import manifest as M
     from . import bench as B
     from . import choose as CH
-    from .score import MIN_MEASURABLE
+    from . import corpus as C
 
     packs, _work, pack_id = _ctx(args)
     pdir = B.pack_dir(packs, pack_id)
@@ -627,6 +627,23 @@ def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
         raise UsageError("kit_bench_stale", f"bench.json was made by kit {data.get('kit')}, and this kit "
                                             f"({B.KIT_VERSION}) measures differently; run `pdfintake kit bench "
                                             f"{pack_id}` again (after `kit candidates`), then choose")
+    cfile = pdir / C.CORPUS_FILE
+    corpus_ref = C.corpus_ref(C.load(cfile)) if cfile.is_file() else "none"
+    if data.get("corpus") != corpus_ref:
+        raise UsageError("kit_bench_stale", "bench.json was made with another corpus than corpus.json holds now; run "
+                                            f"`pdfintake kit render {pack_id}` and `pdfintake kit bench {pack_id}` "
+                                            f"again (on {', '.join(sorted(results))}), then choose")
+    for plat, r in sorted(results.items()):
+        # Figures made with other fills, repairs or normalisers say nothing about this manifest. An
+        # override picks another set; it doesn't make old figures true.
+        again = f"run `pdfintake kit bench {pack_id}` on {plat} again, then choose"
+        if r.steps is None:
+            raise UsageError("kit_bench_stale", f"the {plat} bench doesn't say which normalisers, repairs and fills "
+                                                f"its figures were made with; {again}")
+        differs = B.steps_difference(r.steps, m)
+        if differs:
+            raise UsageError("kit_bench_stale", f"the {plat} bench was made with other normalisers, repairs or fills "
+                                                f"than the manifest names now ({differs}); {again}")
     for plat, r in sorted(results.items()):
         # A must-survive group the bench never measured (named after it ran) would pass every floor
         # unmeasured, so the bench is stale, not passed. A group measured as None (the corpus has
@@ -644,7 +661,8 @@ def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
         overrides[plat] = int(idx)
     if overrides and not (args.override_reason or "").strip():
         raise UsageError("kit_override_reason", "an override needs --override-reason")
-    selections = {p: CH.choose(r, m.must_survive, override=overrides.get(p),
+    languages, second = B.primary_languages(m), B.second_script(m)
+    selections = {p: CH.choose(r, m.must_survive, languages=languages, override=overrides.get(p),
                                override_reason=args.override_reason if p in overrides else None)
                   for p, r in results.items()}
     out = CH.write_manifest(raw, results, selections, corpus=str(data.get("corpus") or "none"))
@@ -680,10 +698,8 @@ def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
 
     warnings = []
     for p, s in sorted(selections.items()):
-        for name in CH.unmeasured(CH._set_of(results[p], s.chosen), m.must_survive):
-            warnings.append(f"{p}: the must-survive group {name} couldn't be measured in any condition (no condition "
-                            f"had {MIN_MEASURABLE} of its characters inside words or spans the chosen set read), so "
-                            "its floor wasn't checked")
+        warnings += [f"{p}: {line}" for line in CH.unmeasured_lines(CH._set_of(results[p], s.chosen), m.must_survive,
+                                                                    languages, second)]
 
     def selection(p: str, s: Any) -> dict[str, Any]:
         chosen = CH._set_of(results[p], s.chosen)
@@ -693,7 +709,8 @@ def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
                 "chosen_score": s.chosen_score, "runner_up_score": s.runner_up_score,
                 "ahead": [{"index": i, "set": label(p, i), "score": CH.set_score(CH._set_of(results[p], i)),
                            **merged(p, i)} for i in s.ahead],
-                "must_coverage": chosen.get("must_coverage") or {}}
+                "must_coverage": chosen.get("must_coverage") or {},
+                **({"by_language": chosen["by_language"]} if chosen.get("by_language") else {})}
         if s.tie_break:
             out_["tie_break"] = {**s.tie_break, "summary": CH.tie_break_line(s.tie_break, lambda i: label(p, i))}
         return out_

@@ -6,6 +6,7 @@ Fake engines (``fixtures.build.FakeEngine``) are registered for each test; the r
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -22,10 +23,13 @@ from pdfintake.kit import cli
 from pdfintake.kit import render as R
 from pdfintake.langpacks import manifest as M
 from pdfintake.types import OsdResult
+from pdfintake.ocr import fills, pipeline, textfix
+from test_kit_cli import steps_in
 from test_kit_render import FONT2_URL, FONT_URL, TEXT, corpus_for, fake_pack, font_files, register_fake
-from test_kit_rules import write_canary_env
+from test_kit_rules import _bench_file, _hu_set, _hu_tess, write_canary_env
 
 FIXTURE_PACKS = Path(__file__).resolve().parent / "fixtures" / "packs"
+REAL_PACKS = Path(__file__).resolve().parents[1] / "packs"
 CONDS = ("clean", "scan", "small")
 KEY = platforms.current().key
 
@@ -495,3 +499,309 @@ def test_a_page_is_read_in_its_own_language(tmp_path: Path, monkeypatch: pytest.
     assert [[(c.tag, c.by) for c in p.languages] for p in plans] == [
         [("sv", "forced")], [("en", "forced")], [("da", "forced")]]
     assert [(p.index, p.pack) for p in plans] == [(0, "en"), (1, "en"), (2, "en")]
+
+
+# --------------------------------------------------------------------------- one language's words
+
+FOUR = ("nb", "nn", "da", "sv")
+
+
+def _four(index: int, small: dict[str, float], **kw: Any) -> dict[str, Any]:
+    """A set that reads each of four languages at its figure in ``small`` in every condition."""
+    s = S(index, (round(sum(small.values()) / len(small), 4),) * 3, **kw)
+    s["metrics"].update({f"words-{t}": dict.fromkeys(CONDS, v) for t, v in small.items()})
+    s["by_language"] = {t: {"microprint": dict.fromkeys(CONDS, 0.5), "must": {}} for t in small}
+    return s
+
+
+def test_one_language_read_badly_drops_a_set_with_the_better_average():
+    uneven = _four(0, {"nb": 0.99, "nn": 0.99, "da": 0.99, "sv": 0.90})
+    even = _four(1, dict.fromkeys(FOUR, 0.955))
+    assert CH.set_score(uneven) > CH.set_score(even) + CH.TIE
+    assert CH.choose(B.BenchResult(KEY, {}, [uneven, even]), [], languages=FOUR).chosen == 1
+    with pytest.raises(CH.FloorFailed) as exc:
+        CH.choose(B.BenchResult(KEY, {}, [uneven]), [], languages=FOUR)
+    assert exc.value.exit_code == 6 and "Swedish words 0.9 in small, the bar is 0.95" in exc.value.message
+    assert "Danish" not in exc.value.message
+    # One condition is enough, and 0.95 itself passes.
+    for value, passes in ((0.9499, False), (0.95, True)):
+        s = _four(0, dict.fromkeys(FOUR, 0.99))
+        s["metrics"]["words-sv"]["small"] = value
+        assert (CH._floor_problems(s, [], FOUR) == []) is passes
+    assert CH._floor_problems(_four(0, {**dict.fromkeys(FOUR, 0.99), "sv": 0.912}), [], FOUR)[2] == (
+        "Swedish words 0.912 in small, the bar is 0.95")
+
+
+def test_the_new_figures_drop_sets_and_never_rank_them():
+    first, second = _four(0, dict.fromkeys(FOUR, 0.96)), _four(1, dict.fromkeys(FOUR, 0.99))
+    first["metrics"]["words"], second["metrics"]["words"] = dict.fromkeys(CONDS, 0.98), dict.fromkeys(CONDS, 0.97)
+    first["metrics"]["words-second"], second["metrics"]["words-second"] = (dict.fromkeys(CONDS, v) for v in (0.91, 1.0))
+    sel = CH.choose(B.BenchResult(KEY, {}, [second, first]), [], languages=FOUR)
+    assert (sel.chosen, sel.runner_up, sel.margin) == (0, 1, 0.01)
+
+
+def test_a_language_without_a_page_stops_the_choice():
+    """The manifest says which languages there must be: pages that lack one say nothing about it."""
+    three = _four(0, dict.fromkeys(FOUR[:3], 0.99))
+    with pytest.raises(CH.FloorFailed, match="Swedish words have no figure.*kit corpus --lang sv") as exc:
+        CH.choose(B.BenchResult(KEY, {}, [three]), [], languages=FOUR)
+    assert exc.value.exit_code == 6 and "Danish" not in exc.value.message
+    # Not even an override goes past it, and kit bench's own check says the same.
+    with pytest.raises(CH.FloorFailed):
+        CH.choose(B.BenchResult(KEY, {}, [three]), [], languages=FOUR, override=0, override_reason="x")
+    assert CH._floor_problems(three, [], FOUR) == [CH.missing_line("sv")] and CH._floor_problems(three, []) == []
+    part = _four(0, dict.fromkeys(FOUR, 0.99))
+    part["metrics"]["words-da"]["scan"] = None
+    assert CH.missing_languages(part, FOUR) == ["da"]
+
+
+def test_the_bench_gives_each_language_and_the_second_script_their_figures(tmp_path: Path,
+                                                                         monkeypatch: pytest.MonkeyPatch):
+    import dataclasses
+
+    packs, work, _web = fake_pack(tmp_path, monkeypatch, texts=["example words here", "Ένα παράδειγμα"])
+    m, _raw, _ = B.load_manifest(packs, "en")
+    m = dataclasses.replace(m, scripts=("Latin", "Greek"),
+                            languages=tuple({"tag": t, "iso639_3": t + "x", "role": "primary"} for t in ("de", "fr")))
+    assert B.primary_languages(m) == ("de", "fr") and B.second_script(m) == "Greek"
+    pack = B.installed_pack(m, B.files_dir(work, "en"), work / "en" / "pack")
+    (tmp_path / "f").mkdir()
+    c = corpus_for(pages={"prose": 1, "form": 0, "microprint": 0, "mixed_script": 0})
+    png = R.render_pages(c, font_files(tmp_path / "f"), tmp_path / "pages", texts={c.texts[0].sha256: TEXT})[0].png
+    pages = [R.BenchPage(f"{kind}-{i}-{cond}", cond, kind, png, truth, 300.0, (lang,))  # type: ignore[arg-type]
+             for cond in CONDS for i, (kind, lang, truth) in enumerate((
+                 ("prose", "de", "example words here"), ("form", "fr", "example words elsewhere here"),
+                 ("mixed_script", "de", "example words here\nΈνα παράδειγμα κειμένου")))]
+    s = B.bench(pages, pack, pack, KEY, [m.readers_for(KEY)]).sets[0]
+    assert s["metrics"]["words-de"] == dict.fromkeys(CONDS, 1.0)
+    assert s["metrics"]["words-fr"] == dict.fromkeys(CONDS, 0.75)
+    assert s["metrics"]["words-second"] == dict.fromkeys(CONDS, 0.6667) and set(s["by_language"]) == {"de", "fr"}
+
+
+# --------------------------------------------------------------------------- what the figures were made with
+
+def _hu_pack(tmp_path: Path, **change: Any) -> Path:
+    """The hu fixture alone with the base pack, its manifest changed; the pack's folder."""
+    packs = tmp_path / "packs"
+    if not packs.exists():
+        shutil.copytree(FIXTURE_PACKS, packs)
+    raw = {**_hu_raw(), **change}
+    (packs / "hu" / "manifest.json").write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+    return packs / "hu"
+
+
+def _values(p: Any) -> tuple[Any, Any]:
+    """Two different values a step's parameter takes. A new kind of parameter needs its two here."""
+    if p.choices:
+        return p.choices[0], p.choices[-1]
+    if p.kind == "use_ref":
+        return "tesseract", "rapidocr"
+    if p.kind == "char_table":
+        return {"ä": ["a"]}, {"ä": ["a", "á"]}
+    if p.kind == "str":
+        return "ä", "äö"
+    if p.kind == "str_list":
+        return ["de"], ["de", "fr"]
+    if p.kind == "int":
+        v = p.default if p.default is not None else int(p.min or 1)
+        return v, v + 1 if p.max is None or v < p.max else v - 1
+    if p.kind == "float":
+        v = p.default if p.default is not None else 0.5
+        return v, v / 2
+    raise AssertionError(f"no two values for a {p.kind} parameter")
+
+
+STEPS = [*(("repairs", n, v) for n, v in textfix.REPAIRS), *(("fills", n, v) for n, v in fills.FILLS)]
+
+
+@pytest.mark.parametrize(("group", "name", "version"), STEPS)
+def test_a_changed_setting_makes_choose_refuse(group: str, name: str, version: int, tmp_path: Path,
+                                               capsys: pytest.CaptureFixture[str]):
+    """Every repair and fill this core has, one setting after the other: a figure made with the old
+    setting must not become a claim about the new one."""
+    member = (textfix.REPAIRS if group == "repairs" else fills.FILLS)[(name, version)]
+    params = {p.name: _values(p)[0] for p in member.PARAMS}
+    step = {"name": name, "version": version, "params": params}
+    none: dict[str, Any] = {"repairs": [], "fills": []}
+    pdir = _hu_pack(tmp_path, **{**none, group: [step]})
+    _bench_file(pdir, [_hu_set(pdir, 0, _hu_tess())])
+    argv = ("kit", "choose", "hu", "--packs", str(pdir.parent))
+    assert _run(capsys, *argv)[0] == 0
+    assert len(member.PARAMS) > 0
+    for p in member.PARAMS:
+        _hu_pack(tmp_path, **{**none, group: [{**step, "params": {**params, p.name: _values(p)[1]}}]})
+        for extra in ((), ("--override", f"{KEY}=0", "--override-reason", "Made up.")):
+            code, out = _run(capsys, *argv, *extra)
+            assert code == 2 and out["error"]["code"] == "kit_bench_stale", (p.name, out)
+            assert f"(the settings of {name})" in out["error"]["message"] and KEY in out["error"]["message"]
+    # Another version, and none at all.
+    pdir = _hu_pack(tmp_path, **{**none, group: [step]})
+    bench = json.loads((pdir / B.BENCH_FILE).read_text(encoding="utf-8"))
+    bench["platforms"][KEY]["steps"][group] = [f"{name} v{version + 90}"]
+    (pdir / B.BENCH_FILE).write_text(json.dumps(bench), encoding="utf-8")
+    code, out = _run(capsys, *argv)
+    assert code == 2 and (f"{name} v{version + 90} only in the bench; {name} v{version} only in the manifest"
+                          in out["error"]["message"]), out
+    _hu_pack(tmp_path, **none)
+    assert _run(capsys, *argv)[0] == 2
+
+
+@pytest.mark.parametrize("name", sorted(textfix.NORMALIZERS))
+def test_a_changed_normaliser_makes_choose_refuse(name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    others = [n for n in sorted(textfix.NORMALIZERS) if n != name]
+    pdir = _hu_pack(tmp_path, normalize=[name, *others])
+    _bench_file(pdir, [_hu_set(pdir, 0, _hu_tess())])
+    argv = ("kit", "choose", "hu", "--packs", str(pdir.parent))
+    assert _run(capsys, *argv)[0] == 0
+    _hu_pack(tmp_path, normalize=others)
+    code, out = _run(capsys, *argv)
+    assert code == 2 and out["error"]["code"] == "kit_bench_stale" and f"({name} only in the bench)" in out["error"]["message"]
+    _hu_pack(tmp_path, normalize=[*others, name])                     # they run one after the other
+    code, out = _run(capsys, *argv)
+    assert code == 2 and "(the order of the normalisers)" in out["error"]["message"], out
+
+
+def test_the_steps_with_settings_are_all_named_when_only_a_setting_changed():
+    base = M.parse((FIXTURE_PACKS / "en" / "manifest.json").read_bytes())
+
+    def parsed(min_score: float) -> M.Manifest:
+        raw = {**_hu_raw(), "fills": [{"name": "numbers", "version": 2, "params": {"min_score": min_score}},
+                                      {"name": "ids", "version": 1}]}
+        return M.parse(json.dumps(raw).encode("utf-8"), base=base)
+
+    assert B.steps_difference(B.steps_of(parsed(0.5)), parsed(0.5)) is None
+    assert B.steps_difference(B.steps_of(parsed(0.5)), parsed(0.6)) == "the settings of numbers or ids"
+    assert B.steps_difference({"fills": "numbers"}, parsed(0.5)) == "the record of them can't be read"
+
+
+def test_a_bench_that_names_no_steps_can_not_be_chosen_from(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    pdir = _hu_pack(tmp_path)
+    _bench_file(pdir, [_hu_set(pdir, 0, _hu_tess())])
+    bench = json.loads((pdir / B.BENCH_FILE).read_text(encoding="utf-8"))
+    # One platform's figures are of today, another's from before steps were recorded: that one is named.
+    old = next(p.key for p in platforms.PLATFORMS if p.key != KEY)
+    bench["platforms"][old] = {k: v for k, v in bench["platforms"][KEY].items() if k != "steps"} | {"platform": old}
+    (pdir / B.BENCH_FILE).write_text(json.dumps(bench), encoding="utf-8")
+    before = (pdir / "manifest.json").read_bytes()
+    for extra in ((), ("--override", f"{old}=0", "--override-reason", "Made up.")):
+        code, out = _run(capsys, "kit", "choose", "hu", "--packs", str(pdir.parent), *extra)
+        assert code == 2 and out["error"]["code"] == "kit_bench_stale", out
+        assert f"the {old} bench doesn't say which" in out["error"]["message"]
+        assert f"`pdfintake kit bench hu` on {old}" in out["error"]["message"]
+    assert (pdir / "manifest.json").read_bytes() == before
+
+
+def test_a_corpus_changed_after_the_bench_makes_choose_refuse(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    from pdfintake.kit import corpus as C
+
+    pdir = _hu_pack(tmp_path)
+    c = corpus_for()
+    C.save(c, pdir / C.CORPUS_FILE)
+    _bench_file(pdir, [_hu_set(pdir, 0, _hu_tess())])
+    bench = json.loads((pdir / B.BENCH_FILE).read_text(encoding="utf-8"))
+    bench["corpus"] = C.corpus_ref(c)
+    (pdir / B.BENCH_FILE).write_text(json.dumps(bench), encoding="utf-8")
+    argv = ("kit", "choose", "hu", "--packs", str(pdir.parent))
+    assert _run(capsys, *argv)[0] == 0
+    C.save(corpus_for(pages={"prose": 2, "form": 1, "microprint": 1, "mixed_script": 1}), pdir / C.CORPUS_FILE)
+    for extra in ((), ("--override", f"{KEY}=0", "--override-reason", "Made up.")):
+        code, out = _run(capsys, *argv, *extra)
+        assert code == 2 and out["error"]["code"] == "kit_bench_stale" and "another corpus" in out["error"]["message"], out
+
+
+def test_the_steps_are_those_the_bench_started_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                    capsys: pytest.CaptureFixture[str]):
+    """Somebody edits the manifest while a long bench runs: the figures belong to what was read with."""
+    packs, work, _web = fake_pack(tmp_path, monkeypatch, texts=["example 4521"])
+    common = ["--packs", str(packs), "--work", str(work), "--json"]
+    for argv in (["corpus", "en", *common, "--wikipedia", "Q1", "--font", FONT_URL, "--font", FONT2_URL,
+                  "--pages", "prose=1,form=0,microprint=0,mixed_script=0"], ["render", "en", *common]):
+        assert _run(capsys, "kit", *argv)[0] == 0
+    mfile = packs / "en" / "manifest.json"
+    started_with = steps_in(packs / "en")
+    real = pipeline.read_pages
+
+    def edits(*a: Any, **k: Any) -> Any:
+        raw = json.loads(mfile.read_text(encoding="utf-8"))
+        raw["fills"] = [{"name": "numbers", "version": 2}]
+        mfile.write_text(json.dumps(raw), encoding="utf-8")
+        return real(*a, **k)
+
+    monkeypatch.setattr(pipeline, "read_pages", edits)
+    code, out = _run(capsys, "kit", "bench", "en", *common, "--offline", "--current-only")
+    assert code == 0, out
+    bench = json.loads((packs / "en" / "bench.json").read_text(encoding="utf-8"))
+    assert steps_in(packs / "en") != started_with
+    assert bench["platforms"][KEY]["steps"] == started_with and started_with["fills"] == []
+    code, out = _run(capsys, "kit", "choose", "en", *common)
+    assert code == 2 and "(numbers v2 only in the manifest)" in out["error"]["message"], out
+
+
+def test_the_steps_hash_is_of_the_manifest_not_of_its_file(tmp_path: Path):
+    """Line ends, the order of the keys and a default written out say nothing about the pages."""
+    pdir = _hu_pack(tmp_path, fills=[{"name": "numbers", "version": 2, "params": {"min_score": 0.6}}])
+    want = steps_in(pdir)
+    assert want["normalize"] == ["nfc"] and want["repairs"] == [] and want["fills"] == ["numbers v2"]
+
+    def backwards(v: Any) -> Any:
+        if isinstance(v, dict):
+            return {k: backwards(v[k]) for k in reversed(v)}
+        return [backwards(x) for x in v] if isinstance(v, list) else v
+
+    default = fills.FILLS[("numbers", 2)].PARAMS.params[0]
+    raw = backwards(json.loads((pdir / "manifest.json").read_text(encoding="utf-8")))
+    raw["fills"][0]["params"] = {"min_score": 0.6, default.name: default.default}
+    text = json.dumps(raw, indent=4, ensure_ascii=True).replace("\n", "\r\n")
+    (pdir / "manifest.json").write_bytes(text.encode("utf-8"))
+    assert steps_in(pdir) == want
+    # The text it is taken over, written out: sorted keys, no spaces, every default filled in.
+    whole = ('{"fills":[{"name":"numbers","params":{"min_digits":3,"min_score":0.6},"version":2}],'
+             '"normalize":["nfc"],"repairs":[]}')
+    assert want["sha256"] == hashlib.sha256(whole.encode("utf-8")).hexdigest()
+
+
+# --------------------------------------------------------------------------- the packs as they are
+
+def _real_pack(tmp_path: Path, pack: str) -> tuple[Path, dict[str, Any], dict[str, Any]]:
+    for name in {"en", pack}:
+        shutil.copytree(REAL_PACKS / name, tmp_path / "packs" / name)
+    pdir = tmp_path / "packs" / pack
+    return (pdir, json.loads((pdir / "manifest.json").read_text(encoding="utf-8")),
+            json.loads((pdir / B.BENCH_FILE).read_text(encoding="utf-8")))
+
+
+@pytest.mark.parametrize("pack", sorted(p.parent.name for p in REAL_PACKS.glob("*/manifest.json")))
+def test_choose_picks_what_each_pack_ships(pack: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    """The figures of a pack benched before ``steps`` existed lead to the same readers and claims once
+    they say what they were made with."""
+    pdir, shipped, bench = _real_pack(tmp_path, pack)
+    for res in bench["platforms"].values():
+        res.setdefault("steps", steps_in(pdir))
+    (pdir / B.BENCH_FILE).write_text(json.dumps(bench), encoding="utf-8")
+    code, out = _run(capsys, "kit", "choose", pack, "--packs", str(pdir.parent))
+    assert code == 0, out
+    now = json.loads((pdir / "manifest.json").read_text(encoding="utf-8"))
+    assert now["readers"] == shipped["readers"] and now["bench"] == shipped["bench"]
+
+
+def test_an_old_thai_bench_names_what_it_never_measured_and_is_refused(tmp_path: Path,
+                                                                      capsys: pytest.CaptureFixture[str]):
+    """Figures from before the English lines were scored: no miss, because nothing was measured, but named.
+    ``kit choose`` refuses them all the same, because such a file has no ``steps`` either."""
+    pdir, _shipped, bench = _real_pack(tmp_path, "th")
+    for res in bench["platforms"].values():
+        res.pop("steps", None)
+        for s in res["sets"]:
+            (s.get("metrics") or {}).pop("words-second", None)
+    (pdir / B.BENCH_FILE).write_text(json.dumps(bench), encoding="utf-8")
+    argv = ("kit", "choose", "th", "--packs", str(pdir.parent))
+    code, out = _run(capsys, *argv)
+    assert code == 2 and out["error"]["code"] == "kit_bench_stale", out
+    for res in bench["platforms"].values():
+        res["steps"] = steps_in(pdir)
+        assert not any(x["name"] == "words-second" for s in res["sets"] for x in CH._floor_misses(s, []))
+    (pdir / B.BENCH_FILE).write_text(json.dumps(bench), encoding="utf-8")
+    code, out = _run(capsys, *argv)
+    assert code == 0, out
+    assert [w for w in out["warnings"] if "second script, Latin, weren't measured on any page" in w] == [
+        f"{p}: {CH.unmeasured_lines({}, [], (), 'Latin')[0]}" for p in sorted(bench["platforms"])]

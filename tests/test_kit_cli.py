@@ -57,6 +57,11 @@ def _run(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, dict[str,
     return code, json.loads(got.out), got.err
 
 
+def steps_in(pdir: Path) -> dict[str, Any]:
+    """The ``steps`` a bench of the pack in ``pdir`` records, for a made-up bench.json."""
+    return B.steps_of(B.load_manifest(pdir.parent, pdir.name)[0])
+
+
 def _hu_tess() -> dict[str, Any]:
     return json.loads((FIXTURE_PACKS / "hu" / "manifest.json").read_text(encoding="utf-8"))["readers"]["default"]
 
@@ -118,7 +123,7 @@ def test_the_notice_follows_the_models_kit_choose_keeps(tmp_path: Path, capsys: 
                          "metrics": {"words": dict.fromkeys(CONDS, v)},
                          "must": {"double-acute": dict.fromkeys(CONDS, 0.95)}})
         (pdir / B.BENCH_FILE).write_text(json.dumps({"kit": B.KIT_VERSION, "corpus": "none", "platforms": {
-            KEY: {"platform": KEY, "engine_versions": {}, "sets": sets}}}), encoding="utf-8")
+            KEY: {"platform": KEY, "engine_versions": {}, "steps": steps_in(pdir), "sets": sets}}}), encoding="utf-8")
 
     bench(best=1)
     code, out, _err = _run(capsys, "kit", "choose", "hu", "--packs", str(packs))
@@ -309,12 +314,12 @@ def test_a_floor_added_after_the_bench_makes_the_bench_stale(tmp_path: Path, cap
     entry = {"index": 0, "ok": True, "engines": 1, "primary_metric": "words", "seconds_per_page": 1.0,
              "worst_page": 0.9, "reader_set": rs, "metrics": {"words": dict.fromkeys(CONDS, 0.9)}, "must": {}}
     (pdir / B.BENCH_FILE).write_text(json.dumps({"kit": B.KIT_VERSION, "corpus": "none", "platforms": {
-        KEY: {"platform": KEY, "engine_versions": {}, "sets": [entry]}}}), encoding="utf-8")
+        KEY: {"platform": KEY, "engine_versions": {}, "steps": steps_in(pdir), "sets": [entry]}}}), encoding="utf-8")
     code, out, _err = _run(capsys, "kit", "choose", "hu", "--packs", str(packs))
     assert code == 2 and out["error"]["code"] == "kit_bench_stale" and "double-acute" in out["error"]["message"], out
     entry["must"] = {"double-acute": dict.fromkeys(CONDS)}               # measured: the corpus had none of them
     (pdir / B.BENCH_FILE).write_text(json.dumps({"kit": B.KIT_VERSION, "corpus": "none", "platforms": {
-        KEY: {"platform": KEY, "engine_versions": {}, "sets": [entry]}}}), encoding="utf-8")
+        KEY: {"platform": KEY, "engine_versions": {}, "steps": steps_in(pdir), "sets": [entry]}}}), encoding="utf-8")
     assert _run(capsys, "kit", "choose", "hu", "--packs", str(packs))[0] == 0
 
 
@@ -332,7 +337,7 @@ def test_kit_choose_exit_6_prints_the_closest_sets(tmp_path: Path, capsys: pytes
                      "metrics": {"words": dict.fromkeys(CONDS, 0.9)},
                      "must": {"double-acute": {"clean": 0.99, "scan": 0.97, "small": small}}})
     (pdir / B.BENCH_FILE).write_text(json.dumps({"kit": B.KIT_VERSION, "corpus": "none", "platforms": {
-        KEY: {"platform": KEY, "engine_versions": {}, "sets": sets}}}), encoding="utf-8")
+        KEY: {"platform": KEY, "engine_versions": {}, "steps": steps_in(pdir), "sets": sets}}}), encoding="utf-8")
     code, out, _err = _run(capsys, "kit", "choose", "hu", "--packs", str(packs))
     assert code == 6 and out["error"]["code"] == "kit_floor", out
     closest = out["error"]["closest"]
@@ -365,7 +370,7 @@ def _report_pack(tmp: Path, *, readers: dict[str, Any], models: list[Any] | None
                      "metrics": {"words": {"clean": 0.979, "scan": 0.975, "small": 0.875}},
                      "must": {"double-acute": {"clean": 0.999, "scan": 0.996, "small": 0.904}}})
     (pdir / B.BENCH_FILE).write_text(json.dumps({"kit": B.KIT_VERSION, "corpus": "none", "platforms": {
-        KEY: {"platform": KEY, "engine_versions": {}, "sets": sets}}}), encoding="utf-8")
+        KEY: {"platform": KEY, "engine_versions": {}, "steps": steps_in(pdir), "sets": sets}}}), encoding="utf-8")
     return pdir
 
 

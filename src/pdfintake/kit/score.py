@@ -38,6 +38,12 @@ characters in the truth, those inside read words or spans, and those that surviv
 them up per condition (``bench._aggregate``): the condition's figure is survived / read, and a
 condition with fewer than ``MIN_MEASURABLE`` read characters is *not measurable* there (None): its
 floor doesn't apply there, and ``bench.json`` keeps its counts.
+
+**The second script's words** count for a pack that names two scripts, on its mixed pages only. The
+page's main figure looks at the first script alone, so a reader that writes every English line of a
+Thai page in Thai letters would lose nothing by it. A word here is a run of two or more letters of the
+second script (``script_words``), in the truth and in the read alike, so it is found whether or not
+the read has a space between the two scripts.
 """
 
 from __future__ import annotations
@@ -81,6 +87,9 @@ class PageScore:
     seconds: float = 0.0
     # Per group: [characters in the truth, inside words or spans an engine read, survived].
     must_counts: dict[str, list[int]] = field(default_factory=dict)
+    # The second script's words on a mixed page: [in the truth, found in the read], and their share.
+    second_counts: list[int] | None = None
+    words_second: float | None = None
 
 
 def primary_metric(script: str) -> str:
@@ -125,6 +134,33 @@ def _trigram_counts(text: str, script: str) -> Counter[str]:
 def word_recall(truth: str, read: str, script: str) -> float:
     """Multiset recall of the truth's words (1.0 when it has none)."""
     return _recall(_word_counts(truth), _word_counts(read))
+
+
+def script_words(text: str, script: str) -> Counter[str]:
+    """The words of ``text`` written in ``script``, case-folded: its runs of two or more letters of that
+    script. Anything else ends a run, so a number is no word and no letter of another script joins one."""
+    from ..ocr import scripts
+
+    out: Counter[str] = Counter()
+    run = ""
+    letters = 0
+    for ch in _norm(text) + " ":
+        sc = scripts.script_of(ch)
+        if sc == script or (run and sc == "Inherited"):
+            run += ch
+            letters += sc == script
+            continue
+        if letters >= 2:
+            out[run.casefold()] += 1
+        run, letters = "", 0
+    return out
+
+
+def second_script_counts(truth: str, read: str, script: str) -> tuple[int, int]:
+    """``(in the truth, found in the read)`` for the words written in ``script``, each found at most as
+    often as the read has it."""
+    want, have = script_words(truth, script), script_words(read, script)
+    return sum(want.values()), sum(min(n, have[w]) for w, n in want.items())
 
 
 def trigram_recall(truth: str, read: str, script: str) -> float:
@@ -277,8 +313,10 @@ def read_text(ocr: "PageOCR", fills: bool) -> str:
     return "\n".join(ln.text for ln in in_reading_order(base, [LayerLine(f.text, f.box) for f in ocr.fills]))
 
 
-def score_page(page: "BenchPage", ocr: "PageOCR", fills: bool, must: Sequence["MustSurvive"], script: str) -> PageScore:
-    """The page's scores against its truth, and the seconds its reads took."""
+def score_page(page: "BenchPage", ocr: "PageOCR", fills: bool, must: Sequence["MustSurvive"], script: str,
+               second: str | None = None) -> PageScore:
+    """The page's scores against its truth, and the seconds its reads took. ``second`` is the pack's second
+    script; its words are looked for on a mixed page, when it is a script written with spaces."""
     text = read_text(ocr, fills)
     truth = page.truth
     words = word_recall(truth, text, script) if script in WORD_SCRIPTS and _word_counts(truth) else None
@@ -287,4 +325,9 @@ def score_page(page: "BenchPage", ocr: "PageOCR", fills: bool, must: Sequence["M
     seconds = sum(float(r.seconds or 0.0) for r in ocr.reads if not (r.meta or {}).get("pass1"))
     counts = {ms.name: list(must_survive_counts(truth, text, ms, script)) for ms in must}
     figures = {name: (round(c[2] / c[1], 4) if c[1] else None) for name, c in counts.items()}
-    return PageScore(page.id, page.cond, words, tri, digits, figures, round(seconds, 4), counts)
+    found: list[int] | None = None
+    if page.kind == "mixed_script" and second in WORD_SCRIPTS:
+        n, got = second_script_counts(truth, text, second)
+        found = [n, got] if n else None
+    return PageScore(page.id, page.cond, words, tri, digits, figures, round(seconds, 4), counts, found,
+                     found[1] / found[0] if found else None)

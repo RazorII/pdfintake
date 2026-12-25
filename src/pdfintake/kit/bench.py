@@ -32,6 +32,11 @@ benched once, under the lower index (``merged_sets`` names the others). Each pic
 ``MAX_SETS_PER_RULE`` sets (the draft's own set always stays), and ``candidate_sets`` reports the
 total and what was merged and cut, per rule, so neither is ever silent.
 
+**What a set's figures were read with** goes into the platform's ``steps`` (``steps_of``): the names and
+versions of the pack's normalisers, repairs and fills, and one SHA-256 over all three with their
+settings, taken before the first page is read. ``kit choose`` refuses figures made with other steps
+than the manifest names (``steps_difference``), and ``kit verify`` fails on them.
+
 This module also holds the kit's pack helpers: where a pack's files live (``packs/<id>/`` in the
 repo; models, fonts and pages in the kit work folder in the cache), and how a draft becomes an
 ``InstalledPack`` the pipeline can read with.
@@ -40,6 +45,7 @@ repo; models, fonts and pages in the kit work folder in the cache), and how a dr
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import math
 import os
@@ -83,6 +89,9 @@ class BenchResult:
     # committed to a public PR and a message can name a local path, so only the code goes into
     # the set (decided 2026-11-05).
     messages: dict[int, str] = field(default_factory=dict)
+    # The normalisers, repairs and fills the figures were read with (``steps_of``); None in a bench.json
+    # from before they were recorded.
+    steps: Any = None
 
 
 # --------------------------------------------------------------------------- where things live
@@ -316,6 +325,65 @@ def manifest_json(m: "Manifest") -> dict[str, Any]:
     if m.canary is not None:
         out["canary"] = {**dataclasses.asdict(m.canary), "must_find": list(m.canary.must_find)}
     return out
+
+
+def primary_languages(m: "Manifest") -> tuple[str, ...]:
+    """The pack's primary languages when it has several, each of which gets its own figures; else ()."""
+    tags = tuple(x["tag"] for x in m.languages if x.get("role") == "primary")
+    return tags if len(tags) > 1 else ()
+
+
+def second_script(m: "Manifest") -> str | None:
+    """The second script the pack names, or None."""
+    return m.scripts[1] if len(m.scripts) > 1 else None
+
+
+STEP_GROUPS = ("normalize", "repairs", "fills")
+
+
+def _step_uses(m: "Manifest") -> dict[str, list[Any]]:
+    return {"normalize": list(m.normalize),
+            **{g: [{"name": s.name, "version": s.version, "params": _plain(s.params)} for s in getattr(m, g)]
+               for g in STEP_GROUPS[1:]}}
+
+
+def steps_of(m: "Manifest") -> dict[str, Any]:
+    """What the pack does to a page after its readers, as ``bench.json`` records it: ``normalize``,
+    ``repairs`` and ``fills`` by name and version, and ``sha256`` over all three with their parameters.
+
+    The hash is taken from the manifest as the loader reads it, written as JSON with sorted keys and no
+    spaces, so neither the file's line ends nor the order of its keys nor a default written out changes it."""
+    uses = _step_uses(m)
+    text = json.dumps(uses, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return {"normalize": uses["normalize"],
+            **{g: [f"{s['name']} v{s['version']}" for s in uses[g]] for g in STEP_GROUPS[1:]},
+            "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+
+
+def steps_difference(steps: Any, m: "Manifest") -> str | None:
+    """How the ``steps`` of a bench differ from the manifest's, in words; None when they are the same."""
+    want = steps_of(m)
+    if steps == want:
+        return None
+    if not isinstance(steps, Mapping) or not all(isinstance(steps.get(g), list) for g in STEP_GROUPS):
+        return "the record of them can't be read"
+    parts = []
+    for g in STEP_GROUPS:
+        then, now = [str(x) for x in steps[g]], want[g]
+        gone, new = [x for x in then if x not in now], [x for x in now if x not in then]
+        if gone:
+            parts.append(f"{', '.join(gone)} only in the bench")
+        if new:
+            parts.append(f"{', '.join(new)} only in the manifest")
+        if then != now and not gone and not new:
+            parts.append(f"the order of the {'normalisers' if g == 'normalize' else g}")
+    if parts:
+        return "; ".join(parts)
+    # One hash covers every step, so with several that take settings it can't say whose changed.
+    names = [s["name"] for g in STEP_GROUPS[1:] for s in _step_uses(m)[g] if s["params"]]
+    if not names:
+        return "the checksum"
+    return "the settings of " + (f"{', '.join(names[:-1])} or {names[-1]}" if len(names) > 1 else names[0])
 
 
 def parse_reader_set(raw: Mapping[str, Any], rs_json: Mapping[str, Any], platform_key: str,
@@ -679,11 +747,51 @@ def must_coverage(scores: Sequence[Any], name: str, cond: str) -> dict[str, Any]
     return {"truth": totals[0], "read": totals[1], "survived": totals[2], "measurable": totals[1] >= MIN_MEASURABLE}
 
 
-def _aggregate(scores: Sequence[Any], pages: Sequence["BenchPage"], primary: str,
-               must_names: Sequence[str]) -> dict[str, Any]:
+def _by_language(scores: Sequence[Any], pages: Sequence["BenchPage"], must_names: Sequence[str],
+                 languages: Sequence[str]) -> tuple[dict[str, dict[str, float | None]], dict[str, dict[str, Any]]]:
+    """Each language's own figures: the ``words-<language>`` rows, over its prose and form pages; and per
+    language its small print, which has no bar, and its letter groups' counts over all its pages."""
+    from .render import CONDITIONS
+
+    page_of = {p.id: p for p in pages}
+    rows: dict[str, dict[str, float | None]] = {}
+    blocks: dict[str, dict[str, Any]] = {}
+    for tag in languages:
+        own = [s for s in scores if s.page in page_of and tuple(page_of[s.page].languages) == (tag,)]
+
+        def words(*kinds: str) -> dict[str, float | None]:
+            return {cond: _mean([s.words for s in own if s.cond == cond and page_of[s.page].kind in kinds])
+                    for cond in CONDITIONS}
+
+        row = words("prose", "form")
+        if any(v is not None for v in row.values()):
+            rows[f"words-{tag}"] = row
+        blocks[tag] = {"microprint": words("microprint"),
+                       "must": {name: {cond: must_coverage(own, name, cond) for cond in CONDITIONS}
+                                for name in must_names}}
+    return rows, blocks
+
+
+def _second_words(scores: Sequence[Any]) -> dict[str, float | None]:
+    """The share of the second script's words found, per condition, its mixed pages added up."""
+    from .render import CONDITIONS
+
+    out: dict[str, float | None] = {}
+    for cond in CONDITIONS:
+        counts = [s.second_counts for s in scores if s.cond == cond and s.second_counts]
+        total = sum(c[0] for c in counts)
+        out[cond] = round(sum(c[1] for c in counts) / total, 4) if total else None
+    return out
+
+
+def _aggregate(scores: Sequence[Any], pages: Sequence["BenchPage"], primary: str, must_names: Sequence[str],
+               languages: Sequence[str] = (), second: str | None = None) -> dict[str, Any]:
     """A set's numbers. A metric's condition figure is the mean of its pages; a must-survive group's
     is survived / read over the condition's pages together, None where it isn't measurable, with
-    the counts under ``must_coverage`` (score module docstring)."""
+    the counts under ``must_coverage`` (score module docstring).
+
+    ``languages`` (``primary_languages``) adds ``words-<language>`` and ``by_language``; ``second``
+    (``second_script``) adds ``words-second``. Without them the entry has none of these keys."""
     from .render import CONDITIONS
 
     metrics: dict[str, dict[str, float | None]] = {}
@@ -694,11 +802,22 @@ def _aggregate(scores: Sequence[Any], pages: Sequence["BenchPage"], primary: str
     coverage = {name: {cond: must_coverage(scores, name, cond) for cond in CONDITIONS} for name in must_names}
     must = {name: {cond: (round(c["survived"] / c["read"], 4) if c["measurable"] else None)
                    for cond, c in row.items()} for name, row in coverage.items()}
+    rows, by_language = _by_language(scores, pages, must_names, languages)
+    metrics.update(rows)
+    page_rows = [dataclasses.asdict(s) for s in scores]
+    if second is None:
+        for row_ in page_rows:
+            del row_["second_counts"], row_["words_second"]
+    else:
+        found = _second_words(scores)
+        if any(v is not None for v in found.values()):
+            metrics["words-second"] = found
     prim = [getattr(s, primary) for s in scores if getattr(s, primary) is not None]
     return {"metrics": metrics, "must": must, "must_coverage": coverage,
+            **({"by_language": by_language} if by_language else {}),
             "worst_page": round(min(prim), 4) if prim else None,
             "seconds_per_page": round(statistics.fmean([s.seconds for s in scores]), 4) if scores else None,
-            "pages": [dataclasses.asdict(s) for s in scores]}
+            "pages": page_rows}
 
 
 def _as_pack(draft: "Manifest | InstalledPack") -> "InstalledPack":
@@ -732,6 +851,8 @@ def bench(pages: Sequence["BenchPage"], draft: "Manifest | InstalledPack", base:
     m = pack.manifest
     script = m.scripts[0]
     primary = primary_metric(script)
+    languages, second = primary_languages(m), second_script(m)
+    steps = steps_of(m)
     images = _page_images(pages)
     plans = _plans(pages, m)
     must_names = [x.name for x in m.must_survive]
@@ -755,9 +876,10 @@ def bench(pages: Sequence["BenchPage"], draft: "Manifest | InstalledPack", base:
             entry.update({"ok": False, "error": {"code": exc.code}})
             messages[k] = exc.message
         else:
-            scores = [score_page(p, o, True, m.must_survive, script) for p, o in zip(pages, ocr)]
+            scores = [score_page(p, o, True, m.must_survive, script, second) for p, o in zip(pages, ocr)]
             failed = sum(1 for o in ocr for r in o.reads if r.status in ("failed", "timeout"))
-            entry.update({"ok": True, "failed_reads": failed, **_aggregate(scores, pages, primary, must_names)})
+            entry.update({"ok": True, "failed_reads": failed,
+                          **_aggregate(scores, pages, primary, must_names, languages, second)})
         out_sets.append(entry)
         if progress is not None:
             progress(k, len(sets), rs, entry, time.monotonic() - started)
@@ -768,16 +890,18 @@ def bench(pages: Sequence["BenchPage"], draft: "Manifest | InstalledPack", base:
         except Exception:
             v = None
         versions[name] = str(v)[:60] if v else "unavailable"
-    return BenchResult(platform_key, versions, out_sets, messages)
+    return BenchResult(platform_key, versions, out_sets, messages, steps)
 
 
 def result_json(r: BenchResult) -> dict[str, Any]:
-    return {"platform": r.platform, "engine_versions": dict(r.engine_versions), "sets": to_jsonable(r.sets)}
+    return {"platform": r.platform, "engine_versions": dict(r.engine_versions),
+            **({"steps": to_jsonable(r.steps)} if r.steps is not None else {}), "sets": to_jsonable(r.sets)}
 
 
 def result_from_json(d: Mapping[str, Any]) -> BenchResult:
     try:
-        return BenchResult(str(d["platform"]), dict(d.get("engine_versions") or {}), list(d["sets"]))
+        return BenchResult(str(d["platform"]), dict(d.get("engine_versions") or {}), list(d["sets"]),
+                           steps=d.get("steps"))
     except (KeyError, TypeError):
         raise PackError("kit_bench_invalid", "bench.json holds a result that isn't a kit bench result") from None
 

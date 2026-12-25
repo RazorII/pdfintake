@@ -6,7 +6,8 @@ Four checks (DESIGN §4.5 step 8), each reported as ``ok``, ``failed`` or ``skip
    against the base pack), every platform's selection made under this kit's policy (``maximin-v2``;
    another fails with a message to run ``kit choose`` again), plus the kit files beside it:
    ``corpus.json`` (allowed licences, pinned revisions), ``bench.json`` and ``bench.private.json``
-   (numbers only), a pinned canary, and each
+   (numbers only), ``bench.json``'s ``steps`` against the manifest's normalisers, repairs and fills (a
+   file from before they were recorded is only a warning), a pinned canary, and each
    ``NOTICE-*`` the manifest's models name: it must name exactly those model files, each beside its
    pinned source, because the wheel carries it as it is (kit trial vi shipped ``osd`` and ``eng``).
    A notice no model uses is a warning (``kit report`` lists it under ``leave_out``).
@@ -26,7 +27,7 @@ unless the download itself failed. Every skipped check is listed in ``warnings``
 **Re-bench** (``rebench=True``): the pack's corpus is rendered again and the manifest's reader set
 for this platform is benched through ``pipeline.read_pages``, then compared with the numbers the
 manifest claims for this platform. Tolerance (DESIGN §7.3): 0.01 absolute for a reader set without
-Vision, 0.02 with it; a must-survive floor is absolute. One exception: Vision comes with macOS and
+Vision, 0.02 with it; a floor is absolute, and all of ``kit choose``'s apply. One exception: Vision comes with macOS and
 changes with it, so when it is one of the *readers* and its version here isn't the one the claims
 name, a figure may be better by any amount and worse by up to ``VISION_VERSION_ALLOWANCE``. The
 report holds what applied under ``allowed`` (``better: null`` means any amount) and, for a set with
@@ -55,7 +56,7 @@ import os
 import re
 import shutil
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -110,6 +111,19 @@ def _numbers_only(v: Any, path: str, out: list[str]) -> None:
 _BENCH_TEXT_KEYS = {"platform", "engine_versions", "reader_set", "primary_metric", "page", "cond",
                     "kit", "corpus", "measured"}
 _ERROR_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,60}")
+# What a platform's "steps" may hold: normaliser names, "name vN", and one SHA-256 (bench.steps_of).
+_STEP_NAME_RE = r"[a-z][a-z0-9_]{0,60}"
+_STEP_FORMS: Mapping[str, re.Pattern[str]] = {"normalize": re.compile(_STEP_NAME_RE),
+                                              "repairs": re.compile(_STEP_NAME_RE + r" v[0-9]{1,4}"),
+                                              "fills": re.compile(_STEP_NAME_RE + r" v[0-9]{1,4}")}
+_SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def _steps_form_ok(steps: Any) -> bool:
+    return (isinstance(steps, Mapping) and set(steps) == {*_STEP_FORMS, "sha256"}
+            and isinstance(steps["sha256"], str) and _SHA256_RE.fullmatch(steps["sha256"]) is not None
+            and all(isinstance(steps[k], list) and all(isinstance(x, str) and form.fullmatch(x) for x in steps[k])
+                    for k, form in _STEP_FORMS.items()))
 
 
 def _bench_file_problems(data: Any) -> list[str]:
@@ -127,6 +141,11 @@ def _bench_file_problems(data: Any) -> list[str]:
                             and _ERROR_CODE_RE.fullmatch(x["code"])):
                         out.append(f"bench.json{path}.error holds more than an error code; bench.json holds numbers only")
                     continue
+                if k == "steps":
+                    if not _steps_form_ok(x):
+                        out.append(f"bench.json{path}.steps holds more than the names, versions and checksum of the "
+                                   "pack's normalisers, repairs and fills")
+                    continue
                 walk(x, f"{path}.{k}")
         elif isinstance(v, list):
             for i, x in enumerate(v):
@@ -136,6 +155,32 @@ def _bench_file_problems(data: Any) -> list[str]:
 
     walk(data, "")
     return out
+
+
+def steps_findings(pack_dir: Path, manifest: "Manifest") -> tuple[list[str], list[str]]:
+    """(problems, warnings) for the ``steps`` in ``bench.json``: a platform whose figures were made with
+    other normalisers, repairs or fills than the manifest names is a problem; one that doesn't record
+    them (every bench from before they were) is a warning."""
+    from . import bench as B
+    from . import report as RP
+
+    plats = RP._bench_data(pack_dir).get("platforms")
+    problems: list[str] = []
+    silent: list[str] = []
+    for plat, res in sorted(plats.items()) if isinstance(plats, Mapping) else ():
+        steps = res.get("steps") if isinstance(res, Mapping) else None
+        if steps is None:
+            silent.append(plat)
+            continue
+        differs = B.steps_difference(steps, manifest)
+        if differs:
+            problems.append(f"bench.json: the {plat} figures were made with other normalisers, repairs or fills than "
+                            f"the manifest names ({differs}); run `pdfintake kit bench {manifest.id}` on {plat} and "
+                            f"`pdfintake kit choose {manifest.id}` again")
+    warnings = [f"bench.json doesn't say which normalisers, repairs and fills its figures for {', '.join(silent)} were "
+                "made with, so they weren't compared with the manifest's; the next `pdfintake kit bench` records "
+                "them"] if silent else []
+    return problems, warnings
 
 
 # A model file name as a notice lists it (one per line, beside its pinned source URL).
@@ -282,21 +327,21 @@ def layer_round_trip(words: list[str], fonts: list[Any], dest: Path) -> list[str
 
 
 def compare(claim: Mapping[str, Any] | None, measured: Mapping[str, Any], must: Any, *, tolerance: float,
-            worse: float | None = None, better: float | None = None) -> dict[str, Any]:
+            worse: float | None = None, better: float | None = None, languages: Sequence[str] = ()) -> dict[str, Any]:
     """The re-bench against the claim: ``drift`` (beyond tolerance) and ``floors`` (absolute) findings.
 
     ``worse`` and ``better`` are the allowed loss and gain where they differ from ``tolerance``. They
-    never touch a floor."""
+    never touch a floor. The floors are ``choose``'s; ``languages`` are the manifest's primary ones when it
+    has several, each of which must have a word figure."""
+    from . import choose as CH
+
     loss = tolerance if worse is None else worse
     gain = tolerance if better is None else better
     drift: list[str] = []
-    floors: list[str] = []
-    for ms in must:
-        row = (measured.get("must") or {}).get(ms.name) or {}
-        for cond in CONDS:
-            v = row.get(cond)
-            if v is not None and v < ms.floor - 1e-9:
-                floors.append(f"{ms.name} {cond}: {v:.4f} is below the floor {ms.floor}")
+    floors = [CH.miss_line(x) if x.get("language") or x["name"] == "words-second"
+              else f"{x['name']} {x['cond']}: {x['value']:.4f} is below the floor {x['floor']}"
+              for x in CH._floor_misses(measured, must)]
+    floors += [CH.missing_line(t) for t in CH.missing_languages(measured, languages)]
     if claim:
         rows = dict(measured.get("metrics") or {})
         rows.update({f"must-{k}": v for k, v in (measured.get("must") or {}).items()})
@@ -391,6 +436,10 @@ def verify_pack(pack_dir: Path, *, download: bool, rebench: bool, tolerance: Map
         notice_problems, notice_warnings = notice_findings(pack_dir, raw)
         found += [f"notice: {p}" for p in notice_problems]
         res.warnings += [f"notice: {w}" for w in notice_warnings]
+    if not found:
+        steps_problems, steps_warnings = steps_findings(pack_dir, M.parse(data, base=base))
+        found += steps_problems
+        res.warnings += steps_warnings
     res.checks["manifest"] = "failed" if found else "ok"
     res.problems += found
     if found:
@@ -567,11 +616,13 @@ def _rebench(pack_dir: Path, manifest: "Manifest", raw: Mapping[str, Any], wroot
                 "here": result.engine_versions.get("vision")}
     versions = {k: None if v in (None, "", "unavailable") else str(v) for k, v in versions.items()}
     worse, better, note = _vision_limits(rs, versions["claimed"], versions["here"], tol)
-    found = compare(claim, measured, manifest.must_survive, tolerance=tol, worse=worse, better=better)
+    found = compare(claim, measured, manifest.must_survive, tolerance=tol, worse=worse, better=better,
+                    languages=B.primary_languages(manifest))
     out = {"platform": key, "tolerance": tol,
            "allowed": {"worse": worse, "better": None if math.isinf(better) else better}, "claimed": claim or None,
            "measured": {"metrics": measured.get("metrics"), "must": measured.get("must"),
                         "must_coverage": measured.get("must_coverage"),
+                        **({"by_language": measured["by_language"]} if measured.get("by_language") else {}),
                         "worst_page": measured.get("worst_page"), "seconds_per_page": measured.get("seconds_per_page")},
            "engine_versions": result.engine_versions, **found}
     if measured.get("vision"):
@@ -579,7 +630,7 @@ def _rebench(pack_dir: Path, manifest: "Manifest", raw: Mapping[str, Any], wroot
     if not claim:
         # Not a failure (a pack may not have been benched here yet), but never a silent pass: the
         # re-bench compared no number on this platform (kit trial es, item 18).
-        out["warning"] = (f"the pack claims no numbers for {key}, so only the must-survive floors were checked; "
+        out["warning"] = (f"the pack claims no numbers for {key}, so only the floors were checked; "
                           f"a `pdfintake kit bench {pack_id}` on {key} and a new `kit choose` give it numbers to compare")
         return out
     out["pages_down"], unpaged = _pages_down(pack_dir, raw, key, C.corpus_ref(corpus), measured)

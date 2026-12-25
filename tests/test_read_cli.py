@@ -494,6 +494,23 @@ def test_o_is_never_the_list_of_paths(env: Env, tmp_path: Path, untouched, opene
     assert opened == [] and looked == [] and env.records() == [] and sorted(folder.iterdir()) == before
 
 
+@pytest.mark.parametrize("command", ("run", *COMMANDS))
+def test_o_is_never_a_list_named_from_the_home_folder(env: Env, tmp_path: Path, untouched, opened: list[str],
+                                                      command: str, monkeypatch: pytest.MonkeyPatch,
+                                                      capsys: pytest.CaptureFixture[str]):
+    home = tmp_path / "home"
+    home.mkdir()
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(home))
+    scan = image_pdf(tmp_path / "Scan.pdf")
+    listed = list_file(home, scan)
+    untouched(scan, listed)
+    for out in ("~/paths.txt", listed):
+        code, printed, _ = call(capsys, command, "--paths-from", "~/paths.txt", "-o", out, "--overwrite", "--json")
+        assert code == EXIT_USAGE and json.loads(printed)["error"]["code"] == "output_is_input", out
+    assert opened == [] and listed.read_text(encoding="utf-8") == f"{scan}\n"
+
+
 def test_no_name_run_chooses_is_the_list_of_paths(env: Env, tmp_path: Path, untouched,
                                                   capsys: pytest.CaptureFixture[str]):
     # The name is known once pdfintake has seen what the file needs, so the refusal is in that input's record.

@@ -1411,6 +1411,9 @@ def test_a_code_only_a_close_group_lists_takes_its_pack(stub_ident):
     assert packs(forced) == ["gmq"] and forced.pages[0].languages == [LangCall("nb", 1.0, "forced", 0)]
     hinted = run([sig(0, SPARSE, windows=[])], index=index, installed=everything, lang=["nb"])
     assert packs(hinted) == ["gmq"] and hinted.pages[0].languages == [LangCall("nb", 1.0, "hint", 0)]
+    # Without the pack, the page's offer names a code the index lists, which `apply --lang` can take up.
+    offline = langplan.resolve_unsure(run([sig(0, FR)], index=index, installed={"en"}, fetch="never", force_lang=["nb"]), index)
+    assert [[(c.tag, c.pack) for c in o.options] for o in offline.offers] == [[("no", "gmq")]]
     for how in ("lang", "force_lang"):
         with pytest.raises(UsageError) as info:
             run([sig(0, EN)], index=index, **{how: ["xx"]})

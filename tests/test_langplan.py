@@ -454,12 +454,15 @@ def test_an_answer_about_one_page_leaves_a_page_of_shared_words_alone(stub_ident
 def test_an_answer_reaches_a_page_of_shared_words_that_lang_had_set(real_identifier):
     """``--lang no`` without the pack: English reads the page, and the offer to read it again is about that page."""
     index = with_shared(GMQ_ENTRY)
-    signals = [sig(0, NB_NOTES[:3])]
-    have = frozenset({"en"})
-    first = langplan.resolve_unsure(run(signals, index=index, installed=have, fetch="never", lang=["no"]), index)
-    assert packs(first) == ["en"] and [(o.kind, o.pages) for o in first.offers] == [("language", [0])]
-    p = answered(signals, index, first, "no", installed=have, fetch="never")
-    assert [(pp.pack, pp.composition) for pp in p.pages] == [("gmq", "hint")]
+    # The note alone, with the Hungarian pack there or not; then after a letter the identifier knows.
+    for have, signals, how in ((frozenset({"en"}), [sig(0, NB_NOTES[:3])], ["hint"]),
+                               (frozenset({"en", "hu"}), [sig(0, NB_NOTES[:3])], ["hint"]),
+                               (frozenset({"en"}), [sig(0, NB_NOTES), sig(1, NB_NOTES[:3])], ["language", "hint"])):
+        first = langplan.resolve_unsure(run(signals, index=index, installed=have, fetch="never", lang=["no"]), index)
+        assert packs(first) == ["en"] * len(signals)
+        assert [(o.kind, o.pages) for o in first.offers] == [("language", list(range(len(signals))))]
+        p = answered(signals, index, first, "no", installed=have, fetch="never")
+        assert [(pp.pack, pp.composition) for pp in p.pages] == [("gmq", h) for h in how]
 
 
 def test_one_word_of_its_own_among_many_shared_ones_is_enough(stub_ident):

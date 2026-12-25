@@ -993,8 +993,9 @@ def plan(signals: Sequence[PageSignals], index: "Index", *, lang: Sequence[str],
         for pos, pp in enumerate(pages):
             # --lang reaches only pages detection was unsure about (DESIGN §4.1), pages only shared
             # words decided, and pages whose pack a person declined; any other confident page keeps
-            # its pack.
-            if st.hint_ok[pos] or (st.shared[pos] and over_shared) or (pp.pack in declined and blocked(pp.pack)):
+            # its pack. A page of shared words whose own pack can't be fetched is one an offer named.
+            if (st.hint_ok[pos] or (st.shared[pos] and (over_shared or blocked(pp.pack)))
+                    or (pp.pack in declined and blocked(pp.pack))):
                 pages[pos] = _hinted_page(pp, hint)
 
     for pos, pp in enumerate(pages):

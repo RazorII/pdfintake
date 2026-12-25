@@ -471,6 +471,8 @@ def test_ci_ok_needs_every_other_job_and_always_runs():
     assert sorted(job["needs"]) == sorted(others)
     assert job["name"] == "ci-ok" and job["if"] == "always()"
     # The one check of that name: release.sh takes the newest ci-ok on the commit, whichever workflow made it.
+    # GitHub runs .yaml files too, and every workflow test reads *.yml, so there is no other kind.
+    assert sorted(p.name for p in WORKFLOWS.iterdir()) == sorted(p.name for p in WORKFLOWS.glob("*.yml"))
     jobs = [(path.name, k, j) for path in sorted(WORKFLOWS.glob("*.yml")) for k, j in _wf(path.name)["jobs"].items()]
     assert [(name, k) for name, k, j in jobs if "ci-ok" in (k, j.get("name"))] == [("test.yml", "ci-ok")]
     # Nothing else: no permissions of its own, no matrix (it would change the check's name), no

@@ -150,7 +150,7 @@ def test_a_bad_page_range_is_exit_2(tmp_path: Path, capsys: pytest.CaptureFixtur
     assert code == EXIT_USAGE and data["exit"] == EXIT_USAGE and data["error"]["code"] in ("bad_pages", "bad_arguments")
 
 
-def test_a_pdf_without_a_layer_gives_none_pages_and_points_at_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+def test_a_pdf_without_a_layer_gives_none_pages_and_points_at_read_and_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     pdf = scan_pdf(tmp_path / "Scan.pdf", pages=3)
     code, out, err = call(capsys, "text", str(pdf))
     assert code == EXIT_OK
@@ -158,8 +158,9 @@ def test_a_pdf_without_a_layer_gives_none_pages_and_points_at_run(tmp_path: Path
     assert [p["layer"] for p in pages] == ["none"] * 3 and all(p["text"] == "" for p in pages)
     assert all(p["flags"] == ["no_text_layer"] for p in pages)
     assert [w["code"] for w in header["warnings"]] == ["no_text_layer"]
-    assert "pdfintake run" in header["warnings"][0]["message"]
-    assert "warning no_text_layer" in err and "pdfintake run" in err
+    said = header["warnings"][0]["message"]
+    assert said.index("pdfintake read on it to get their words") < said.index("pdfintake run to make a searchable PDF")
+    assert "then pdfintake text" not in said and f"warning no_text_layer: {said}" in err
 
 
 def test_a_blank_pdf_has_nothing_for_run_to_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]):

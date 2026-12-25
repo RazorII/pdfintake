@@ -171,6 +171,14 @@ def _real(paths: Sequence[Path]) -> list[Path]:
     return out
 
 
+class _ReadExport(TextExport):
+    """``read``'s own export: its ``no_text_layer`` can't send anyone to ``read``, as ``text``'s does."""
+
+    def warning_messages(self) -> list[dict[str, Any]]:
+        return [{**w, "message": record.READ_NO_TEXT_LAYER} if w["code"] == "no_text_layer" else w
+                for w in super().warning_messages()]
+
+
 def _read(d: flow._Doc, options: ReadOptions, input_no: int) -> TextExport:
     reason: str | None = None                          # exception 3: why these are the file's own words
     b: flow._Built | None = None
@@ -214,12 +222,12 @@ def _read(d: flow._Doc, options: ReadOptions, input_no: int) -> TextExport:
     if not any(p.text for p in lines) and any("no_text_layer" in p.flags for p in lines):
         codes.add("no_text_layer")
     versions = d.rec.tool.get("engines") or {}
-    return TextExport(d.inputs[0], d.seal.sha256[0], len(lines), 1, len(lines), lines,
-                      [c for c in record.HEADER_WARNINGS if c in codes], None, d.seal, font_maps,
-                      input=input_no, route="ocr" if d.looked else "layer",
-                      engines={name: str(versions.get(name, "unknown")) for name in sorted(d.engines)},
-                      packs=[{"id": i, "version": v} for i, v in sorted(d.used_packs.items())],
-                      options=options.to_json(font_maps_repaired=mapped))
+    return _ReadExport(d.inputs[0], d.seal.sha256[0], len(lines), 1, len(lines), lines,
+                       [c for c in record.HEADER_WARNINGS if c in codes], None, d.seal, font_maps,
+                       input=input_no, route="ocr" if d.looked else "layer",
+                       engines={name: str(versions.get(name, "unknown")) for name in sorted(d.engines)},
+                       packs=[{"id": i, "version": v} for i, v in sorted(d.used_packs.items())],
+                       options=options.to_json(font_maps_repaired=mapped))
 
 
 # --------------------------------------------------------------------------- many inputs in one call

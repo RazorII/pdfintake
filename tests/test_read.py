@@ -583,6 +583,30 @@ def test_a_page_read_and_found_empty_says_so(env: Env, tmp_path: Path, untouched
         assert codes_of(got) == [] and got.route == "ocr"
 
 
+def test_reads_own_no_text_layer_message_fits_every_way_to_it(env: Env, tmp_path: Path, untouched,
+                                                              monkeypatch: pytest.MonkeyPatch):
+    # read is already the way to the words, so its sentence names the three reasons and never `run`.
+    said = record.READ_NO_TEXT_LAYER
+    assert "pdfintake run" not in said and "pdfintake text" not in said
+    scan, held = image_pdf(tmp_path / "Scan.pdf"), tmp_path / "Held.pdf"
+    held.write_bytes(_xfa(build.pdf_bytes([scan_page()])))
+    untouched(scan, held)
+    env.lines = {"*": ["Zxq 48"]}                      # too little to tell a language by, so `--lang none` counts
+    for option in ({"lang": ("none",)}, {"force_lang": ("none",)}):
+        (got,) = read_all(scan, **option)
+        assert got.header()["warnings"] == [{"code": "no_text_layer", "message": said, "page": None}], option
+        assert f"--{next(iter(option)).replace('_', '-')} none" in said
+    known = {w["code"]: w["message"] for w in read_one(held).header()["warnings"]}
+    assert set(known) == {"no_text_layer", "xfa"} and known["no_text_layer"] == said
+    assert "another warning says this is the text the file already has" in said
+    for code, reason in record.READ_REASONS.items():
+        assert "this is the text the file already has" in reason, code
+    monkeypatch.setattr(Env, "text", lambda self, lang, page: ["\u2603" * 5])
+    codes = {w["code"]: w["message"] for w in read_one(scan).header()["warnings"]}
+    assert codes["no_text_layer"] == said and "layer_dropped_chars" in codes
+    assert "words were found that couldn't be written" in said
+
+
 def test_a_page_no_reader_was_asked_about_isnt_called_empty(env: Env, tmp_path: Path, untouched):
     # With --force-lang none the page is recorded, but nobody read it: its words are only unread.
     src, photo = image_pdf(tmp_path / "Scan.pdf"), tmp_path / "Photo.png"

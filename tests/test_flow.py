@@ -479,22 +479,27 @@ def test_a_scan_whose_info_holds_null_values_is_written(env: Env, tmp_path: Path
     assert rec.output is not None and Path(rec.output["path"]).is_file()
 
 
-def test_a_compressible_pdf_gets_a_compact_copy(env: Env, tmp_path: Path, untouched):
-    import pikepdf
-
+def loose_pdf(path: Path) -> Path:
+    """A PDF ``run`` reads nothing on and makes much smaller."""
     import zlib
+
+    import pikepdf
 
     # Printed text (so nothing is read) and a small picture stored with no compression at all.
     raw = build.pdf_bytes([build.PageSpec(texts=tuple(build.TextSpec(f"Example line {i}", y=700 - 12 * i)
                                                       for i in range(40)),
                                           images=(build.ImageSpec(smooth_photo(400, 300), x=300, y=40,
                                                                   w=200, h=150),))])
-    src = tmp_path / "Loose.pdf"
     with pikepdf.open(io.BytesIO(raw)) as pdf:
         for obj in pdf.objects:
             if isinstance(obj, pikepdf.Stream) and obj.get("/Subtype") == pikepdf.Name.Image:
                 obj.write(zlib.compress(obj.read_bytes(), 0), filter=pikepdf.Name.FlateDecode)
-        pdf.save(src, compress_streams=False, object_stream_mode=pikepdf.ObjectStreamMode.disable)
+        pdf.save(path, compress_streams=False, object_stream_mode=pikepdf.ObjectStreamMode.disable)
+    return path
+
+
+def test_a_compressible_pdf_gets_a_compact_copy(env: Env, tmp_path: Path, untouched):
+    src = loose_pdf(tmp_path / "Loose.pdf")
     untouched(src)
     rec = flow.run([src])[0]
     assert_record_ok(rec)

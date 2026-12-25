@@ -15,7 +15,10 @@ record, the commit and the offers are ``run``'s alone.
 2. An old invisible layer was taken out and the new read is worse: the old words stay on that page
    when the new read found nothing, or has under 80% of their characters (``flow.LAYER_SHRANK_RATIO``,
    the test behind ``run``'s ``layer_shrank``) while the page's language wasn't named or its pack
-   wasn't there (``_keeps_old_words``). A garbled old layer never beats a read that wrote something.
+   wasn't there (``_keeps_old_words``). A language the page only took from the document's other pages
+   isn't named: only detection on the page itself, ``--lang`` or ``--force-lang`` names one
+   (``_inherited``). Detection's best guess (``language_uncertain``) does name one. A garbled old
+   layer never beats a read that wrote something.
 3. A PDF ``run`` won't rewrite but ``text`` reads (``record.READ_REASONS``: an XFA form, unreadable
    XMP, disagreeing signature detectors, an old layer that can't be taken out, a failed check of the
    new text): the words ``text`` gives, with the reason's code in the header's ``warnings``. When a
@@ -99,20 +102,21 @@ def _codes(given: Sequence[str]) -> list[str]:
 
 
 @contextlib.contextmanager
-def reading(options: ReadOptions, inputs: Sequence[Path]) -> Iterator[flow._Batch]:
+def reading(options: ReadOptions, inputs: Sequence[Path], lists: Sequence[Path] = ()) -> Iterator[flow._Batch]:
     """Everything one call of ``read`` holds while it works through its inputs: no other program can
     start, SIGTERM and SIGHUP unwind (so the work folder goes), and the passwords, the index and the
     packs are loaded once. ``inputs`` are all of the call's inputs: the sweep of killed calls' work
-    folders removes the partial files those noted, and must never take an input for one. UsageError
+    folders removes the partial files those noted, and must never take an input for one, nor one of
+    ``lists``, the files the input paths came from. UsageError
     for an option outside its values, a language no pack reads included, before any input is opened."""
     from .ocr import engines
 
     opts = options.run_options()
     flow._check_options(opts)
-    paths = [_absolute(p) for p in inputs]
+    paths = [fsutil.user_path(p) for p in inputs]
     engines.warm_up()
     with integrity.no_subprocess(), flow._stop_signals_unwind():
-        flow._prune_cache(_real(paths))
+        flow._prune_cache(_real([*paths, *lists]))
         batch = flow._Batch(opts, paths)
         _check_languages(opts, batch)
         yield batch
@@ -140,7 +144,7 @@ def read_document(path: Path, options: ReadOptions, batch: flow._Batch, *, input
     Raises only PdfIntakeError: UsageError for an input that can't be read, Refused ``encrypted`` or
     ``damaged``, VerifyFailed when a check of the new text failed and the file has no words of its
     own, InputChanged when the input changed while it was read, and whatever stops a ``run``."""
-    path = _absolute(path)
+    path = fsutil.user_path(path)
     kind, problem = flow._input_kind(path)
     if problem is not None:
         raise problem
@@ -153,20 +157,6 @@ def read_document(path: Path, options: ReadOptions, batch: flow._Batch, *, input
     finally:
         flow._end_work(d)
     raise error
-
-
-def _absolute(path: Path) -> Path:
-    """``path`` from the root, with ``~`` or ``~user`` in front replaced by that home folder. Where there is
-    no such folder the ``~`` belongs to the name, as in ``~draft.pdf``: ``Path.expanduser`` raises there."""
-    path = Path(path)
-    if path.parts and path.parts[0].startswith("~"):
-        try:
-            home = Path(os.path.expanduser(path.parts[0]))
-            if home.is_dir():
-                path = home.joinpath(*path.parts[1:])
-        except ValueError:                             # a NUL in it: no user's name
-            pass
-    return Path(os.path.abspath(path))
 
 
 def _real(paths: Sequence[Path]) -> list[Path]:
@@ -182,6 +172,14 @@ def _real(paths: Sequence[Path]) -> list[Path]:
         if "\x00" not in str(p):
             out.append(p)
     return out
+
+
+class _ReadExport(TextExport):
+    """``read``'s own export: its ``no_text_layer`` can't send anyone to ``read``, as ``text``'s does."""
+
+    def warning_messages(self) -> list[dict[str, Any]]:
+        return [{**w, "message": record.READ_NO_TEXT_LAYER} if w["code"] == "no_text_layer" else w
+                for w in super().warning_messages()]
 
 
 def _read(d: flow._Doc, options: ReadOptions, input_no: int) -> TextExport:
@@ -227,12 +225,12 @@ def _read(d: flow._Doc, options: ReadOptions, input_no: int) -> TextExport:
     if not any(p.text for p in lines) and any("no_text_layer" in p.flags for p in lines):
         codes.add("no_text_layer")
     versions = d.rec.tool.get("engines") or {}
-    return TextExport(d.inputs[0], d.seal.sha256[0], len(lines), 1, len(lines), lines,
-                      [c for c in record.HEADER_WARNINGS if c in codes], None, d.seal, font_maps,
-                      input=input_no, route="ocr" if d.looked else "layer",
-                      engines={name: str(versions.get(name, "unknown")) for name in sorted(d.engines)},
-                      packs=[{"id": i, "version": v} for i, v in sorted(d.used_packs.items())],
-                      options=options.to_json(font_maps_repaired=mapped))
+    return _ReadExport(d.inputs[0], d.seal.sha256[0], len(lines), 1, len(lines), lines,
+                       [c for c in record.HEADER_WARNINGS if c in codes], None, d.seal, font_maps,
+                       input=input_no, route="ocr" if d.looked else "layer",
+                       engines={name: str(versions.get(name, "unknown")) for name in sorted(d.engines)},
+                       packs=[{"id": i, "version": v} for i, v in sorted(d.used_packs.items())],
+                       options=options.to_json(font_maps_repaired=mapped))
 
 
 # --------------------------------------------------------------------------- many inputs in one call
@@ -358,9 +356,9 @@ def _json_line(value: Mapping[str, Any]) -> str:
 
 
 @contextlib.contextmanager
-def reads(paths: Sequence[Path], options: ReadOptions, *, folder: bool) -> Iterator[Call]:
+def reads(paths: Sequence[Path], options: ReadOptions, *, folder: bool, lists: Sequence[Path] = ()) -> Iterator[Call]:
     """A call of ``read``: ``reading``, with a folder of the call's own when ``folder`` says it builds a file."""
-    with reading(options, paths) as batch, _stops_kept() as check_stop, _call_folder(folder, folder) as (work, lock):
+    with reading(options, paths, lists) as batch, _stops_kept() as check_stop, _call_folder(folder, folder) as (work, lock):
         def read(path: Path, n: int) -> TextExport:
             try:
                 return read_document(path, options, batch, input_no=n)
@@ -372,12 +370,12 @@ def reads(paths: Sequence[Path], options: ReadOptions, *, folder: bool) -> Itera
 
 @contextlib.contextmanager
 def layers(paths: Sequence[Path], *, pages: tuple[int, int] | None = None, record_id: str | None = None,
-           folder: bool) -> Iterator[Call]:
+           folder: bool, lists: Sequence[Path] = ()) -> Iterator[Call]:
     """A call of ``text`` with several inputs or a list: ``layertext.read`` on each, under the guards
     ``reading`` holds. The font check works in the call's folder; a cache that can't hold one only
     matters when ``folder`` says the call builds a file."""
     with integrity.no_subprocess(), flow._stop_signals_unwind(), _stops_kept() as check_stop:
-        flow._prune_cache(_real(paths))
+        flow._prune_cache(_real([*paths, *lists]))
         with _call_folder(True, folder) as (work, lock):
             def read(path: Path, n: int) -> TextExport:
                 try:
@@ -535,10 +533,11 @@ def _new_words(d: flow._Doc, b: flow._Built, new: TextExport, call: Mapping[int,
     looked, lost = _looked(d), _lost(b)
     shrunk = [i for i in b.stripped if "layer_shrank" in _flags(call, i)]
     old = {p.page - 1: p for p in _own_words(d).lines} if shrunk else {}
+    inherited = _inherited(d) if shrunk else set()
     out: list[PageText] = []
     for p in new.lines:
         i = p.page - 1
-        if i in shrunk and i in old and _keeps_old_words(b, i, old[i].text, call.get(i, {})):
+        if i in shrunk and i in old and _keeps_old_words(b, i, old[i].text, call.get(i, {}), i in inherited):
             out.append(_own_page(old[i], call, looked=looked, lost=lost))
             continue
         flags = set(p.flags)
@@ -553,18 +552,29 @@ def _new_words(d: flow._Doc, b: flow._Built, new: TextExport, call: Mapping[int,
     return out
 
 
-def _keeps_old_words(b: flow._Built, i: int, old: str, said: Mapping[str, Any]) -> bool:
+def _inherited(d: flow._Doc) -> set[int]:
+    """The pages (0-based) whose language or script only the document's other pages gave (``langplan``'s
+    document rule and its script vote). A language ``--lang`` names too is the caller's own."""
+    index = d.batch.index()
+    asked = _codes(d.opts.lang)
+    named = {*asked, *(e.id for code in asked for e in index.for_language(code)[:1])}
+    return {int(e["page"]) - 1 for e in d.rec.pages if e["languages"] and e["pack"] not in named and
+            (e["languages"][0]["by"] == "document"
+             or (e["languages"][0]["by"] == "pack_script" and e["script"]["by"] == "vote"))}
+
+
+def _keeps_old_words(b: flow._Built, i: int, old: str, said: Mapping[str, Any], inherited: bool) -> bool:
     """Exception 2, for a page whose old layer was taken out and whose new text is shorter by
     ``run``'s test (its ``layer_shrank``): the old words stay when nothing was written in their place,
-    or when the page was read without knowing its language or without its pack, unless the old layer
-    is garbled."""
+    or when the page was read without knowing its language (one it only ``inherited`` isn't known, one
+    detection guessed on the page is) or without its pack, unless the old layer is garbled."""
     from .pdf import classify
 
     if not old:
         return False
     if i not in b.expected:
         return True
-    unsure = not said.get("lang") or bool(_NO_PACK & set(said.get("flags", ())))
+    unsure = not said.get("lang") or inherited or bool(_NO_PACK & set(said.get("flags", ())))
     return unsure and classify.garble_ratio(old) < classify.GARBLE_LIMIT
 
 

@@ -74,7 +74,7 @@ class Recorder:
         self.records = records or []
         self.raises = raises
 
-    def run(self, inputs: Any, opts: flow.RunOptions) -> list[record.Record]:
+    def run(self, inputs: Any, opts: flow.RunOptions, *, lists: Any = ()) -> list[record.Record]:
         self.calls.append((list(inputs), opts))
         if self.raises is not None:
             raise self.raises

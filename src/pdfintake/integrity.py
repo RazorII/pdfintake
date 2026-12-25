@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import fsutil
 from .errors import InputChanged, IntegrityError, StaleRecord, UsageError
 
 # The one process-start module src/ may import, and only to wrap it (see no_subprocess below):
@@ -118,7 +119,7 @@ class InputSeal:
         """Seal the inputs. InputChanged if one changes while it is being hashed."""
         seal = cls([], [], [], [])
         for p in paths:
-            path = Path(os.path.abspath(Path(p).expanduser()))
+            path = fsutil.user_path(p)
             before = _stat_input(path)
             try:
                 digest = sha256_file(path)

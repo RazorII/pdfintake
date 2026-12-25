@@ -109,7 +109,8 @@ def run_text(path: Path, **options: Any) -> tuple[record.Record, TextExport, set
 
 def _keeps_old_words(rec: record.Record, page: int, wrote: set[int], own: str) -> bool:
     """The second exception, worked out from ``run``'s own record: an old layer was taken out of this
-    page, and the new read is empty, or shorter by ``run``'s test in a language or pack nobody could name."""
+    page, and the new read is empty, or shorter by ``run``'s test in a language or pack nobody could name.
+    A language the page took from the document's other pages isn't named, unless ``--lang`` names it."""
     from pdfintake.pdf import classify
 
     said = {w.code for w in rec.warnings if w.page == page}
@@ -117,7 +118,11 @@ def _keeps_old_words(rec: record.Record, page: int, wrote: set[int], own: str) -
         return False
     if page not in wrote:
         return True
-    named = any(e["languages"] for e in rec.pages if e["page"] == page)
+    (entry,) = [e for e in rec.pages if e["page"] == page]
+    first = entry["languages"][0] if entry["languages"] else None
+    taken = first is not None and (first["by"] == "document"
+                                   or (first["by"] == "pack_script" and entry["script"]["by"] == "vote"))
+    named = first is not None and (not taken or first["tag"] in rec.options["lang"])
     return ("layer_shrank" in said and (not named or bool(said & NO_PACK))
             and classify.garble_ratio(own) < classify.GARBLE_LIMIT)
 
@@ -376,6 +381,73 @@ def test_an_old_layer_beats_a_shorter_read_in_a_language_nobody_could_name(env: 
     assert got.lines[0].text == layertext.read(src).lines[0].text and "zq" not in got.lines[0].text
 
 
+def test_an_old_layer_beats_a_shorter_read_in_a_language_the_page_only_inherited(
+        env: Env, tmp_path: Path, untouched, monkeypatch: pytest.MonkeyPatch):
+    # Page 1 is plainly English; on the faded page 2 a reader finds two scraps that say nothing.
+    monkeypatch.setattr(Env, "text", lambda self, lang, page: list(EN_LINES) if page == 0 else ["zq 12"])
+    src = build.write_pdf(tmp_path / "Two.pdf", [scan_page(), old_layer_page()])
+    untouched(src)
+    for options in ({}, {"lang": ("hu",), "fetch": "never"}):   # the document's English is firm: --lang hu leaves it
+        got = assert_read_equals_run(src, env, old_words={2}, **options)
+        assert got.lines[1].text == layertext.read(src).lines[1].text and "zq" not in got.lines[1].text
+        assert got.lines[0].lang == ["en"] and not NO_PACK & set(got.lines[1].flags)
+    rec = run_text(src)[0]
+    assert [e["languages"][0]["by"] for e in rec.pages] == ["langid", "document"]
+    for options in ({"lang": ("en",)}, {"lang": (" EN ",)}, {"force_lang": ("en",)}):      # the caller named it
+        got = assert_read_equals_run(src, env, **options) if options != {"lang": (" EN ",)} else read_one(src, **options)
+        assert (got.lines[1].text, got.lines[1].lang) == ("zq 12", ["en"]), options
+        assert "layer_shrank" in got.lines[1].flags
+
+
+def test_a_shorter_read_in_a_language_told_on_the_page_wins_beside_another_page(
+        env: Env, tmp_path: Path, untouched):
+    src = build.write_pdf(tmp_path / "Two.pdf", [scan_page(), old_layer_page()])
+    untouched(src)
+    got = assert_read_equals_run(src, env)
+    assert run_text(src)[0].pages[1]["languages"][0]["by"] != "document"
+    assert "4521" in got.lines[1].text and "layer_shrank" in got.lines[1].flags
+
+
+def test_a_shorter_read_in_the_likeliest_language_wins_as_the_docs_say(env: Env, tmp_path: Path, untouched):
+    unsure = ["Das Haus und le livre sont in der Stadt avec les amis", "total net brut taxe montant konto betrag summe"]
+    for last, kept in (("the garden and the table of the house", False), ("Der Garten und der Tisch", True)):
+        env.lines = {"*": [*unsure, last]}             # English is the likeliest, or German, which has no pack here
+        src = build.write_pdf(tmp_path / f"Mixed{kept}.pdf", [old_layer_page((*OLD_LINES, last))])
+        untouched(src)
+        got = assert_read_equals_run(src, env, old_words={1} if kept else ())
+        flags = set(got.lines[0].flags)
+        assert "language_uncertain" in flags and ("layer_shrank" in flags) is not kept
+        assert ("no_pack_for_language" in flags) is kept and (OLD_LINES[0] in got.lines[0].text) is kept
+    doc = (REPO / "docs" / "text-output.md").read_text(encoding="utf-8")
+    (rule,) = [ln for ln in doc.splitlines() if ln.startswith("2. **The new read of an old text layer is worse.**")]
+    assert "so does the likeliest one on a page flagged `language_uncertain`" in rule
+
+
+def test_codes_given_as_one_name_the_language_as_separate_ones_do(env: Env, tmp_path: Path, untouched,
+                                                                  monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(Env, "text", lambda self, lang, page: list(HU_LINES) if page == 0 else ["zq 12"])
+    src = build.write_pdf(tmp_path / "Two.pdf", [scan_page(), old_layer_page()])
+    untouched(src)
+    apart, joined = (read_one(src, lang=lang) for lang in (("hu", "en"), ("hu, EN",)))
+    assert apart.options == joined.options and texts(apart) == texts(joined)
+    assert joined.lines[1].text == "zq 12" and "layer_shrank" in joined.lines[1].flags
+
+
+def test_a_script_only_the_documents_vote_gave_isnt_a_named_language():
+    from types import SimpleNamespace as NS
+
+    def page(n: int, by: str, script: str, pack: str = "th") -> dict[str, Any]:
+        return {"page": n, "pack": pack, "languages": [{"tag": pack, "by": by}], "script": {"by": script}}
+
+    index = NS(for_language=lambda code: [NS(id="th")] if code == "tha" else [])
+    pages = [page(1, "pack_script", "osd"), page(2, "pack_script", "vote"), page(3, "langid", "vote", "en"),
+             page(4, "document", "osd", "en"), page(5, "forced", "vote"), page(6, "hint", "vote"),
+             {"page": 7, "pack": "en", "languages": [], "script": {"by": "none"}}]
+    for lang, want in (((), {1, 3}), (("tha",), {3}), (("th",), {3}), (("en",), {1}), (("none",), {1, 3})):
+        d: Any = NS(rec=NS(pages=pages), opts=NS(lang=lang), batch=NS(index=lambda: index))
+        assert ocrtext._inherited(d) == want, lang
+
+
 def test_a_shorter_read_in_a_named_language_wins_and_says_so(env: Env, tmp_path: Path, untouched):
     src = build.write_pdf(tmp_path / "Long.pdf", [old_layer_page()])
     untouched(src)
@@ -581,6 +653,30 @@ def test_a_page_read_and_found_empty_says_so(env: Env, tmp_path: Path, untouched
         assert [(p.text, p.layer) for p in got.lines] == [("", "none")]
         assert "no_text_found" in got.lines[0].flags and "no_text_layer" not in got.lines[0].flags
         assert codes_of(got) == [] and got.route == "ocr"
+
+
+def test_reads_own_no_text_layer_message_fits_every_way_to_it(env: Env, tmp_path: Path, untouched,
+                                                              monkeypatch: pytest.MonkeyPatch):
+    # read is already the way to the words, so its sentence names the three reasons and never `run`.
+    said = record.READ_NO_TEXT_LAYER
+    assert "pdfintake run" not in said and "pdfintake text" not in said
+    scan, held = image_pdf(tmp_path / "Scan.pdf"), tmp_path / "Held.pdf"
+    held.write_bytes(_xfa(build.pdf_bytes([scan_page()])))
+    untouched(scan, held)
+    env.lines = {"*": ["Zxq 48"]}                      # too little to tell a language by, so `--lang none` counts
+    for option in ({"lang": ("none",)}, {"force_lang": ("none",)}):
+        (got,) = read_all(scan, **option)
+        assert got.header()["warnings"] == [{"code": "no_text_layer", "message": said, "page": None}], option
+        assert f"--{next(iter(option)).replace('_', '-')} none" in said
+    known = {w["code"]: w["message"] for w in read_one(held).header()["warnings"]}
+    assert set(known) == {"no_text_layer", "xfa"} and known["no_text_layer"] == said
+    assert "another warning says this is the text the file already has" in said
+    for code, reason in record.READ_REASONS.items():
+        assert "this is the text the file already has" in reason, code
+    monkeypatch.setattr(Env, "text", lambda self, lang, page: ["\u2603" * 5])
+    codes = {w["code"]: w["message"] for w in read_one(scan).header()["warnings"]}
+    assert codes["no_text_layer"] == said and "layer_dropped_chars" in codes
+    assert "words were found that couldn't be written" in said
 
 
 def test_a_page_no_reader_was_asked_about_isnt_called_empty(env: Env, tmp_path: Path, untouched):

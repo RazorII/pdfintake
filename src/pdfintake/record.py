@@ -121,9 +121,9 @@ WARNING_GROUPS: Mapping[str, tuple[str, ...]] = {
     "input": ("input_repaired", "contains_jbig2", "revisions_dropped", "objects_dropped", "render_capped",
               "metadata_format_limit"),
     "export": ("exporting_a_copy",),                    # §11.1: export only, an export made from a searchable copy
-    # `pdfintake text` and `read` only (DESIGN §16): the PDF's pages have pictures but no text layer, so `run`
-    # it first. The other two are `read`'s: a page it looked at has no text, and an old text layer couldn't be
-    # taken out. Neither command writes a record, so none of these codes reaches one.
+    # `pdfintake text` and `read` only (DESIGN §16): the PDF's pages have pictures but no text layer, so
+    # `read` or `run` is next. The other two are `read`'s: a page it looked at has no text, and an old text
+    # layer couldn't be taken out. Neither command writes a record, so none of these codes reaches one.
     "text": ("no_text_layer", "no_text_found", "old_layer_not_removed"),
 }
 WARNING_CODES: frozenset[str] = frozenset(code for group in WARNING_GROUPS.values() for code in group)
@@ -197,11 +197,17 @@ WARNING_MESSAGES: Mapping[str, str] = {
     "metadata_format_limit": "Some metadata couldn't be carried over exactly in the new file's format.",
     "exporting_a_copy": "This export was made from a searchable copy, not from the original. For evidence, the original is what goes out.",
     "no_text_layer": ("This PDF has pages with pictures but no text layer, so they have no text to give. Run "
-                      "pdfintake run on it to make a searchable PDF, then pdfintake text on that PDF."),
+                      "pdfintake read on it to get their words, or pdfintake run to make a searchable PDF."),
     "no_text_found": "pdfintake looked for text on this page and found none.",
     "old_layer_not_removed": ("This PDF has an old text layer that can't be taken out safely, so this is the text the "
                               "file already has."),
 }
+# `no_text_layer` from `pdfintake read`, which is itself the way to the words. It holds the three reasons there
+# are (docs/text-output.md, *Flags*): no language, one of READ_REASONS, or words the layer's fonts can't carry.
+READ_NO_TEXT_LAYER = ("No page of this file has text to give, and at least one holds pictures. If you passed "
+                      "--lang none or --force-lang none, leave that option out. If another warning says this is the "
+                      "text the file already has, run pdfintake read on a picture of the page, such as a screenshot. "
+                      "Otherwise words were found that couldn't be written, so look at the page yourself.")
 # Why `pdfintake read` gives the text a file already has instead of reading its pages, by the refusal's or the
 # failed check's own code. Kept apart from WARNING_CODES (all but the last): a run's record never warns with them.
 READ_REASONS: Mapping[str, str] = {

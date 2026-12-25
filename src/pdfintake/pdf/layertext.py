@@ -26,8 +26,9 @@ classify's garble ratio alone).
 
 **It never reads a page with OCR, never changes or writes a PDF, and writes no record** (decided
 2026-11-17). A PDF without a text layer gives every page ``layer: "none"`` and the warning
-``no_text_layer``, which points at ``pdfintake run``. An image is refused (``unsupported_input``,
-exit 2): pdfintake reads only documents, and an image becomes a PDF with ``run``.
+``no_text_layer``, which points at ``pdfintake read`` for the words and at ``run`` for a searchable
+PDF. An image is refused (``unsupported_input``, exit 2): pdfintake reads only documents, and an
+image becomes a PDF with ``run``.
 
 ``--record ID`` names the ``run`` that wrote this PDF. Its ``output.sha256`` must be the PDF's
 (StaleRecord ``record_mismatch``, exit 5, otherwise); the record's tool, packs and each OCR'd

@@ -404,9 +404,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             # Inputs may come before and after options (`run a.pdf --smaller b.pdf`), which plain
             # parse_args refuses for a "*" positional; the command's own parser can parse intermixed.
             given, named = args_list[1:], []
-            if args_list[0] != "run" and "--" in given:
+            if "--" in given:
                 # Everything after "--" is an input. Python 3.11's parse_intermixed_args refuses a name
-                # with a leading dash there, which `text -- -a.pdf` has always taken.
+                # with a leading dash there, which every later one takes.
                 at = given.index("--")
                 given, named = given[:at], given[at + 1:]
             args = parser.get_default(f"_{args_list[0]}_parser").parse_intermixed_args(given)
@@ -597,10 +597,19 @@ def _read_paths_from(path: Path) -> list[Path]:
 
 def _inputs_of(args: argparse.Namespace) -> list[Path]:
     """The call's inputs: the arguments, then each ``--paths-from`` list, in order."""
+    from . import fsutil
+
     inputs = [Path(p) for p in args.inputs]
     for listed in args.paths_from:
-        inputs.extend(_read_paths_from(Path(listed)))
+        inputs.extend(_read_paths_from(fsutil.expand_home(listed)))
     return inputs
+
+
+def _lists_of(args: argparse.Namespace) -> list[Path]:
+    """The call's ``--paths-from`` lists, from the root: no output may replace one."""
+    from . import fsutil
+
+    return [fsutil.user_path(p) for p in args.paths_from]
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
@@ -626,7 +635,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             passwords_file=Path(args.passwords_file) if args.passwords_file is not None else None,
             thorough=args.thorough,
         )
-        records = flow.run(inputs, opts)
+        records = flow.run(inputs, opts, lists=_lists_of(args))
         return _report_records(args, records)           # inside the try: a bad record is still one JSON object
     except PdfIntakeError as exc:
         return _fail(args, exc, records=True)
@@ -872,8 +881,8 @@ def _cmd_export(args: argparse.Namespace) -> int:
         from . import flow, fsutil, integrity
         from .pdf import export
 
-        src = Path(os.path.abspath(Path(args.input).expanduser()))
-        dest = Path(os.path.abspath(Path(args.out).expanduser()))
+        src = fsutil.user_path(args.input)
+        dest = fsutil.user_path(args.out)
         fsutil.guard_output([src], dest, overwrite=bool(args.overwrite))   # exit 2 before any work
         seal = integrity.InputSeal.take([src])
         staging = fsutil.work_dir("staging", f"export-{secrets.token_hex(6)}")
@@ -937,8 +946,8 @@ def _cmd_text_one(args: argparse.Namespace) -> int:
         from . import flow, fsutil, integrity
         from .pdf import layertext
 
-        src = Path(os.path.abspath(Path(args.inputs[0]).expanduser()))
-        dest = None if to_stdout else Path(os.path.abspath(Path(args.out).expanduser()))
+        src = fsutil.user_path(args.inputs[0])
+        dest = None if to_stdout else fsutil.user_path(args.out)
         pages = layertext.parse_pages(args.pages)
         if dest is not None:
             fsutil.guard_output([src], dest, overwrite=bool(args.overwrite))   # exit 2 before any work
@@ -997,7 +1006,8 @@ def _cmd_text_many(args: argparse.Namespace) -> int:
         from . import ocrtext
         from .pdf import layertext
 
-        return ocrtext.layers(paths, pages=layertext.parse_pages(args.pages), record_id=args.record, folder=to_file)
+        return ocrtext.layers(paths, pages=layertext.parse_pages(args.pages), record_id=args.record, folder=to_file,
+                              lists=_lists_of(args))
 
     return _text_of_inputs(args, start)
 
@@ -1018,7 +1028,7 @@ def _cmd_read(args: argparse.Namespace) -> int:
             workers=args.workers,
             passwords_file=Path(args.passwords_file) if args.passwords_file is not None else None,
         )
-        return ocrtext.reads(paths, options, folder=to_file)
+        return ocrtext.reads(paths, options, folder=to_file, lists=_lists_of(args))
 
     return _text_of_inputs(args, start)
 
@@ -1062,8 +1072,8 @@ def _text_of_inputs(args: argparse.Namespace, start: Callable[[list[Path], bool]
         from . import flow, fsutil, ocrtext
         from .pdf import layertext
 
-        paths = [ocrtext._absolute(p) for p in _inputs_of(args)]
-        dest = None if args.out is None or args.out == "-" else ocrtext._absolute(Path(args.out))
+        paths = [fsutil.user_path(p) for p in _inputs_of(args)]
+        dest = None if args.out is None or args.out == "-" else fsutil.user_path(args.out)
         if not paths:
             raise UsageError("no_inputs", "No input files were given.")
         if len(paths) > 1:
@@ -1072,9 +1082,9 @@ def _text_of_inputs(args: argparse.Namespace, start: Callable[[list[Path], bool]
                 if given:
                     raise UsageError("one_input_only",
                                      f"{flag} works with one input only, and {len(paths)} were given.")
-        real = ocrtext._real(paths)
+        real, lists = ocrtext._real(paths), _lists_of(args)
         if dest is not None:
-            fsutil.guard_output(real, dest, overwrite=bool(args.overwrite))
+            fsutil.guard_output(real, dest, overwrite=bool(args.overwrite), lists=lists)
         with start(paths, dest is not None) as call:
             if dest is None:
                 _unix_line_ends()
@@ -1100,7 +1110,7 @@ def _text_of_inputs(args: argparse.Namespace, start: Callable[[list[Path], bool]
                     done = ocrtext.export_all(paths, call.read, fh.writelines)
             call.check_stop()
             ref = flow.commit(Path(fh.name), dest, done.seal, None, "ordinary", adds_layer=False, inputs=real,
-                              overwrite=bool(args.overwrite), journal=call.lock)
+                              overwrite=bool(args.overwrite), journal=call.lock, lists=lists)
     except _OutputGone as exc:
         if not exc.closed:
             _err("standard output can't be written, so the text isn't complete.")

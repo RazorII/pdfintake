@@ -385,12 +385,13 @@ class _Batch:
     passwords file that isn't private, a broken base pack) is found once and named in each record.
     """
 
-    def __init__(self, opts: RunOptions, inputs: Sequence[Path] = ()) -> None:
+    def __init__(self, opts: RunOptions, inputs: Sequence[Path] = (), lists: Sequence[Path] = ()) -> None:
         self.opts = opts
         self.reserved: set[str] = set()
         # Every input of the invocation: no document's output may land on any of them (decided
         # 2026-11-05). A path no file can have (a NUL in it) can't be hit, and can't be compared.
         self.all_inputs: list[Path] = [Path(p) for p in inputs if "\x00" not in str(p)]
+        self.lists: list[Path] = list(lists)           # and none on a list the inputs came from
         self.record_platform = _record_platform()
         # Packs this call couldn't use. Only ``read`` keeps them, so an unreachable pack is tried once per
         # call; ``run`` tries again for every document.
@@ -453,26 +454,32 @@ def _fresh(exc: PdfIntakeError) -> PdfIntakeError:
 
 # --------------------------------------------------------------------------- run
 
-def run(inputs: Sequence[Path], opts: RunOptions | None = None) -> list[Record]:
+def run(inputs: Sequence[Path], opts: RunOptions | None = None, *, lists: Sequence[Path] = ()) -> list[Record]:
     """Process ``inputs`` and return one record per output document, each already saved.
 
     PDFs are never merged; images become one PDF (one each with ``separate``). Nothing is asked,
     and no record ever carries exit 10 (DESIGN §12). UsageError only for an invocation that can't
-    run at all; every per-file problem is that file's record.
+    run at all; every per-file problem is that file's record. ``lists`` are the files the caller read
+    ``inputs`` from: no output may replace one, and the sweep of killed runs' leftovers keeps them.
     """
     opts = opts if opts is not None else RunOptions()
     _check_options(opts)
-    paths = [Path(os.path.abspath(Path(p).expanduser())) for p in inputs]
+    paths = [fsutil.user_path(p) for p in inputs]
     if not paths:
         raise UsageError("no_inputs", "No input files were given.")
+    lists = [fsutil.user_path(p) for p in lists]
+    if lists and opts.out is not None:                 # the name is known before any input is opened
+        # A name that can't be looked up (a link to itself, a NUL) goes on: it fails in the input's record.
+        with contextlib.suppress(OSError, RuntimeError, ValueError):
+            fsutil.guard_lists(lists, fsutil.user_path(opts.out))
     from .ocr import engines
 
     engines.warm_up()
     with integrity.no_subprocess(), _stop_signals_unwind():
         docs = _documents(paths, opts)
         _assign_slots(docs, opts)
-        _prune_cache(paths)
-        batch = _Batch(opts, paths)
+        _prune_cache([*paths, *lists])
+        batch = _Batch(opts, paths, lists)
         return [_run_document(doc, opts, batch) for doc in docs]
 
 
@@ -652,7 +659,7 @@ def _slot_key(first: Path, opts: RunOptions) -> str | None:
 def _prune_cache(keep: Sequence[Path] = ()) -> None:
     """Remove work and staging folders untouched for 14 days (DESIGN §3.5), and every work folder
     a run that was killed left behind, whatever its age; never fails a run. ``keep`` is this
-    invocation's inputs, which the orphan sweep never touches."""
+    invocation's inputs and the lists they came from, which the orphan sweep never touches."""
     _sweep_orphans(keep)
     root = platforms.cache_root()
     for kind in fsutil.PRUNABLE_KINDS:
@@ -1213,7 +1220,8 @@ def _finish(d: _Doc, b: _Built) -> None:
     d.step = "commit"
     dest = _dest_for(d, suffix)
     ref = commit(final, dest, d.seal, d.reports or None, d.opts.provenance, adds_layer=b.adds_layer or b.mapped,
-                 inputs=_all_inputs(d), overwrite=d.opts.overwrite, replaces=d.replaces, journal=d.lock)
+                 inputs=_all_inputs(d), overwrite=d.opts.overwrite, replaces=d.replaces, journal=d.lock,
+                 lists=d.batch.lists)
     d.batch.reserved.add(_fold(ref.path))
     if b.copy:
         d.rec.output = record.output_entry(ref.path, ref.sha256, ref.bytes, original=d.inputs[0],
@@ -2263,7 +2271,7 @@ def _numbered(suffix: str, n: int) -> str:
 
 
 def _out_folder(first: Path, opts: RunOptions) -> Path:
-    return Path(os.path.abspath(Path(opts.outdir).expanduser())) if opts.outdir is not None else first.parent
+    return fsutil.user_path(opts.outdir) if opts.outdir is not None else first.parent
 
 
 _JOINERS = frozenset({0x200C, 0x200D, 0x034F})     # ZWNJ, ZWJ, the combining grapheme joiner
@@ -2314,7 +2322,7 @@ def _dest_for(d: _Doc, suffix: str) -> Path:
     if d.replaces is not None:
         return d.replaces.path
     if d.opts.out is not None:
-        return Path(os.path.abspath(Path(d.opts.out).expanduser()))
+        return fsutil.user_path(d.opts.out)
     first = d.inputs[0]
     folder = _out_folder(first, d.opts)
     stem = _fit_stem(first.stem)
@@ -2337,21 +2345,22 @@ def _guard_dest(d: _Doc, dest: Path, copy: bool) -> None:
         return
     if copy and d.opts.overwrite and os.path.lexists(dest):
         raise record.usage_error("copy_never_overwrites")      # a copy never replaces a file
-    fsutil.guard_output(_all_inputs(d), dest, overwrite=d.opts.overwrite and not copy)
+    fsutil.guard_output(_all_inputs(d), dest, overwrite=d.opts.overwrite and not copy, lists=d.batch.lists)
 
 
 # --------------------------------------------------------------------------- commit: the one writer
 
 def commit(built: Path, dest: Path, seal: InputSeal, report: RefusalReport | Sequence[RefusalReport] | None,
            provenance: str, *, adds_layer: bool, inputs: Sequence[Path], overwrite: bool,
-           replaces: FileRef | None = None, journal: int | None = None) -> FileRef:
+           replaces: FileRef | None = None, journal: int | None = None, lists: Sequence[Path] = ()) -> FileRef:
     """Write ``built`` to ``dest`` in the user's folder: the only writer besides ``apply``.
 
     In order: the refusal re-check (a hard code in any report refuses, exit 4; with copy reasons,
     ``overwrite`` is the usage error ``copy_never_overwrites`` when a file is already at ``dest``,
     and otherwise ignored, since a copy never replaces a file; decided 2026-12-09), the seal check (InputChanged, exit
-    5), ``fsutil.guard_output`` (the output is never an input, never in the cache, never an existing
-    file without ``overwrite``), then ``fsutil.atomic_write`` and a hash check of what landed.
+    5), ``fsutil.guard_output`` (the output is never an input or one of ``lists``, the files the input
+    paths came from, never in the cache, never an existing file without ``overwrite``), then
+    ``fsutil.atomic_write`` and a hash check of what landed.
     ``atomic_write`` gets the same ``overwrite``, so without it a file that takes the name after the
     guard is kept and this raises UsageError ``output_exists`` (exit 2; decided 2026-11-06).
 
@@ -2392,9 +2401,9 @@ def commit(built: Path, dest: Path, seal: InputSeal, report: RefusalReport | Seq
         if current != replaces.sha256:
             raise StaleRecord("output_changed", f"The output {dest} changed since the record was written; run again.",
                               path=str(dest))
-        fsutil.guard_output(inputs, dest, overwrite=True)
+        fsutil.guard_output(inputs, dest, overwrite=True, lists=lists)
     else:
-        fsutil.guard_output(inputs, dest, overwrite=overwrite)
+        fsutil.guard_output(inputs, dest, overwrite=overwrite, lists=lists)
     digest = integrity.sha256_file(built)
     size = os.stat(built).st_size
     with _write_journal(journal) as lock:
@@ -2449,7 +2458,7 @@ def _smaller(d: _Doc, final: Path, ref: FileRef, adds_layer: bool) -> None:
         if d.opts.smaller:
             beside = fsutil.beside_path(ref.path)
             written = commit(cand, beside, d.seal, d.reports or None, d.opts.provenance, adds_layer=adds_layer,
-                             inputs=_all_inputs(d), overwrite=False, journal=d.lock)
+                             inputs=_all_inputs(d), overwrite=False, journal=d.lock, lists=d.batch.lists)
             d.rec.smaller.update({"applied": True, "written": str(written.path)})
             _step(d, "smaller", "changed", saving_pct=pct, written=True)
             return

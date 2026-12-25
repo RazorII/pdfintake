@@ -179,24 +179,29 @@ def _pack_bench_step(job: str, holds: str) -> dict[str, Any]:
     return step
 
 
-def _packs_to_bench(changed: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """What the ``changed`` job answers for these changed files, with only git's answer made up."""
+def _run_changed_job(repo: Path, base: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What the ``changed`` job answers in ``repo`` for a pull request onto the commit ``base``."""
     code = _inline_python(_pack_bench_step("changed", "GITHUB_OUTPUT")["run"])
     out = tmp_path / "github-output"
     out.write_text("", encoding="utf-8")
-
-    def fake_git(argv: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
-        assert argv == ["git", "diff", "--name-only", "abc123...HEAD"]
-        return subprocess.CompletedProcess(argv, 0, "\n".join(changed) + "\n", "")
-
     with monkeypatch.context() as m:
-        m.setattr(subprocess, "run", fake_git)
-        m.setenv("BASE_SHA", "abc123")
+        m.setenv("BASE_SHA", base)
         m.setenv("GITHUB_OUTPUT", str(out))
-        m.chdir(ROOT)
+        m.chdir(repo)
         exec(compile(code, "pack-bench.yml", "exec"), {"__name__": "__main__"})
     (line,) = out.read_text(encoding="utf-8").splitlines()
     return json.loads(line.removeprefix("packs="))
+
+
+def _packs_to_bench(changed: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What the ``changed`` job answers for these changed files, with only git's answer made up."""
+    def fake_git(argv: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
+        assert argv == ["git", "diff", "--name-only", "--no-renames", "-z", "abc123...HEAD"]
+        return subprocess.CompletedProcess(argv, 0, "".join(f"{f}\0" for f in changed), "")
+
+    with monkeypatch.context() as m:
+        m.setattr(subprocess, "run", fake_git)
+        return _run_changed_job(ROOT, "abc123", tmp_path, monkeypatch)
 
 
 ALL_PACKS = sorted(p.parent.name for p in (ROOT / "packs").glob("*/manifest.json"))
@@ -211,6 +216,42 @@ def test_pack_bench_picks_the_packs_a_change_touches(changed: list[str], packs: 
     assert _packs_to_bench(changed, tmp_path, monkeypatch) == packs
 
 
+@pytest.mark.parametrize(("old", "new", "packs"), [
+    ("src/pdfintake/kit/score.py", "src/pdfintake/moved.py", ["de", "fr"]),
+    ("packs/de/corpus.json", "packs/fr/corpus-de.json", ["de", "fr"]),
+    ("packs/de/corpus.json", "docs/corpus.json", ["de"]),
+    (None, "src/pdfintake/kit/\u00e9.py", ["de", "fr"]), (None, "packs/de/\u00e9 \u0e01.txt", ["de"]),
+    ("README.md", "docs/README.md", [])])
+def test_pack_bench_sees_a_moved_file_and_any_file_name(old: str | None, new: str, packs: list[str], tmp_path: Path,
+                                                        monkeypatch: pytest.MonkeyPatch):
+    """With the real git, which by default names a moved file only where it is now and quotes other letters."""
+    repo = tmp_path / "repo"
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-c", "user.name=Jane Doe", "-c", "user.email=jane@example.com", *args],
+                              cwd=repo, check=True, capture_output=True, encoding="utf-8").stdout.strip()
+
+    def commit(*parent: str) -> str:
+        git("add", "-A")
+        sha = git("commit-tree", git("write-tree"), "-m", "an example", *parent)
+        git("update-ref", "HEAD", sha)
+        return sha
+
+    for name in ("packs/de/manifest.json", "packs/de/corpus.json", "packs/fr/manifest.json",
+                 "src/pdfintake/kit/score.py", "README.md"):
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(f"an example of {name}\n" * 20, encoding="utf-8")
+    git("init", "-q")
+    base = commit()
+    (repo / new).parent.mkdir(parents=True, exist_ok=True)
+    if old is None:
+        (repo / new).write_text("another example\n", encoding="utf-8")
+    else:
+        (repo / old).rename(repo / new)
+    commit("-p", base)
+    assert _run_changed_job(repo, base, tmp_path, monkeypatch) == packs
+
+
 def test_pack_bench_starts_for_the_folders_that_mean_every_pack_and_only_those(tmp_path: Path,
                                                                               monkeypatch: pytest.MonkeyPatch):
     """A folder only in ``paths`` starts the workflow with no pack to bench; one only in the job never starts it."""
@@ -223,27 +264,40 @@ def test_pack_bench_starts_for_the_folders_that_mean_every_pack_and_only_those(t
         assert _packs_to_bench([f"{folder}example.py"], tmp_path, monkeypatch) == ALL_PACKS
 
 
-def test_pack_bench_prints_the_report_into_the_log_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                                       capsys: pytest.CaptureFixture[str]):
+def _print_report(result: dict[str, Any], rc: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Run the bench job's report block on ``result``; the summary it wrote."""
     code = _inline_python(_pack_bench_step("bench", "kit verify")["run"])
     (tmp_path / "packs" / "de").mkdir(parents=True)
     (tmp_path / "packs" / "de" / "manifest.json").write_text(json.dumps({"bench": {"platforms": {
         "linux-x86_64": {"selection": {"override_reason": "an example reason"}}}}}), encoding="utf-8")
-    (tmp_path / "verify.json").write_text(json.dumps({
-        "ok": False, "problems": ["rebench: words small: claimed 0.9, measured 0.8"],
-        "warnings": ["an example warning"],
-        "rebench": {"platform": "linux-x86_64", "allowed": {"worse": 0.01, "better": 0.01}}}), encoding="utf-8")
+    (tmp_path / "verify.json").write_text(json.dumps(result), encoding="utf-8")
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     monkeypatch.setenv("RUNNER_OS", "Linux")
-    monkeypatch.setattr(sys, "argv", ["-", "de", "verify.json", "7"])
+    monkeypatch.setattr(sys, "argv", ["-", "de", "verify.json", str(rc)])
     monkeypatch.chdir(tmp_path)
     exec(compile(code, "pack-bench.yml", "exec"), {"__name__": "__main__"})
-    text = summary.read_text(encoding="utf-8")
+    return summary.read_text(encoding="utf-8")
+
+
+def test_pack_bench_prints_the_report_into_the_log_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                       capsys: pytest.CaptureFixture[str]):
+    text = _print_report({
+        "ok": False, "problems": ["rebench: words small: claimed 0.9, measured 0.8"],
+        "warnings": ["an example warning"],
+        "rebench": {"platform": "linux-x86_64", "allowed": {"worse": 0.01, "better": 0.01}}}, 7, tmp_path, monkeypatch)
     assert "kit verify exit 7" in text and "measured 0.8" in text and "an example warning" in text
     assert '"worse": 0.01' in text and "an example reason" in text
     log = capsys.readouterr().out
     assert log.endswith(text) and log.startswith("::warning title=needs-review::de linux-x86_64")
+
+
+def test_pack_bench_says_why_kit_verify_stopped_without_a_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                 capsys: pytest.CaptureFixture[str]):
+    text = _print_report({"ok": False, "command": "kit verify", "error": {
+        "code": "kit_internal", "message": "KeyError: 'words'"}}, 1, tmp_path, monkeypatch)
+    assert "- kit_internal: KeyError: 'words'" in text.splitlines()
+    assert capsys.readouterr().out.endswith(text)
 
 
 def test_pack_bench_keeps_the_report_as_a_file():
@@ -252,7 +306,8 @@ def test_pack_bench_keeps_the_report_as_a_file():
     (verify,) = [i for i, s in enumerate(steps) if "kit verify" in str(s.get("run", ""))]
     step = steps[at]
     run = steps[verify]["run"]
-    assert at > verify and "> verify.json" in run and run.rstrip().endswith('exit "$rc"')
+    assert at > verify and run.rstrip().endswith('exit "$rc"')
+    assert re.search(r"> verify\.json \|\| rc=\$\?$", run, re.M), "bash -e would stop at a red bench, before its report"
     assert step.get("if") == "always()", "a red bench is the one whose report is wanted"
     assert step["with"]["path"] == "verify.json" and step["with"]["retention-days"] == 30
     assert "${{ matrix.pack }}" in step["with"]["name"] and "${{ matrix.os }}" in step["with"]["name"]

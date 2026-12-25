@@ -49,8 +49,10 @@ jobs:
           python3 - <<'PY'
           import json, os, re, subprocess
           from pathlib import Path
-          changed = subprocess.run(["git", "diff", "--name-only", f"{os.environ['BASE_SHA']}...HEAD"],
-                                   check=True, capture_output=True, text=True).stdout.split()
+          # --no-renames: a moved file counts where it was and where it is. -z: git quotes no name.
+          changed = subprocess.run(["git", "diff", "--name-only", "--no-renames", "-z",
+                                    f"{os.environ['BASE_SHA']}...HEAD"],
+                                   check=True, capture_output=True, encoding="utf-8").stdout.split("\0")
           ids = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{2,8})?$")
           launch = sorted(p.parent.name for p in Path("packs").glob("*/manifest.json") if ids.match(p.parent.name))
           if any(f.startswith(("src/pdfintake/ocr/", "src/pdfintake/kit/")) for f in changed):
@@ -113,6 +115,9 @@ jobs:
                        for sel in [row.get("selection", {})] if sel.get("override_reason")}
           lines = [f"## {pack} on {os.environ.get('RUNNER_OS', '?')}", "",
                    f"kit verify exit {rc}, ok: {result.get('ok')}", ""]
+          error = result.get("error")
+          if error:
+              lines.append(f"- {error.get('code')}: {error.get('message')}")
           lines += [f"- {p}" for p in result.get("problems", [])]
           warnings = result.get("warnings", [])
           if warnings:

@@ -402,6 +402,66 @@ def test_a_short_page_with_a_word_of_its_own_keeps_hungarian_against_lang(real_i
     assert packs(planned(lines, with_shared(GMQ_ENTRY), lang=["no"])) == ["hu"]
 
 
+def test_lang_also_reaches_the_pages_that_took_their_language_from_shared_words_alone(real_identifier):
+    note = [NB_NOTES[:3], ["Ring meg i morgen.", "Husk nøkkelen til hytta."], ["Takk for maten!"]]
+    index = with_shared(GMQ_ENTRY)
+
+    def of(pages, lang=()):
+        p = langplan.resolve_unsure(run([sig(i, lines) for i, lines in enumerate(pages)], index=index, lang=lang,
+                                        installed=frozenset(e.id for e in index.entries)), index)
+        check_codes(p)
+        return [(pp.pack, pp.composition) for pp in p.pages]
+
+    assert of(note) == [("hu", "language"), ("hu", "document"), ("hu", "document")]
+    assert of(note, ["no"]) == [("gmq", "hint")] * 3
+    assert of(note, ["en"]) == [("en", "hint")] * 3
+    assert of(note, ["none"]) == [(None, "none")] * 3
+    # One page that is Hungarian by a word of its own, and the pages after it are as sure as it is.
+    own = ["Ezt a levelet nem kaptam meg.", "Nem értem a kérdést.", "Kérem, küldje meg a számlát."]
+    assert of([own, *note[1:]], ["no"]) == [("hu", "language"), ("hu", "document"), ("hu", "document")]
+    assert of([own, *note], ["no"]) == [("hu", "language"), ("gmq", "hint"), ("hu", "document"), ("hu", "document")]
+
+
+HU_SHORT = ["Nem értem a kérdést.", "A csomag nem érkezett meg.", "Nem volt időm írni."]
+
+
+def answered(signals: Sequence[PageSignals], index: FakeIndex, first: LanguagePlan, code: str, *, installed,
+             fetch: str = "auto") -> LanguagePlan:
+    """The plan of ``apply --lang CODE`` on ``first``'s offers, with the arguments ``flow`` gives it."""
+    options = {c.tag: c.pack for o in first.offers for c in o.options}
+    p = plan(signals, index, lang=[code], force_lang=(), installed=installed, fetch=fetch,
+             approved=frozenset({options[code]}), declined=frozenset(options.values()) - {options[code]})
+    return langplan.resolve_unsure(p, index)
+
+
+def test_an_answer_about_one_page_leaves_a_page_of_shared_words_alone(stub_ident):
+    stub_ident({"*": [("es", 0.55), ("de", 0.45)]})
+    index = with_shared()
+    have = frozenset(e.id for e in index.entries)
+    # an unsure page, a short note with shared words only, and a page that takes its language from the note
+    unsure = ["the and with " + "exemplo " * 15]          # too few words to count as a text page of the document
+    signals = [sig(0, unsure), sig(1, HU_SHORT), sig(2, ["Kati"])]
+    assert langplan._only_shared(signals[1].checker_read, HU_SHARED_ENTRY)
+    first = langplan.resolve_unsure(run(signals, index=index, installed=have), index)
+    assert packs(first) == ["es", "hu", "hu"] and [o.pages for o in first.offers] == [[0]]
+    for code in ("de", "en"):
+        p = answered(signals, index, first, code, installed=have)
+        assert [(pp.pack, pp.composition) for pp in p.pages] == [(code, "hint"), ("hu", "language"), ("hu", "document")]
+    # --lang in a run of its own does reach them
+    assert packs(run(signals, index=index, installed=have, lang=["de"])) == ["de", "de", "de"]
+
+
+def test_an_answer_reaches_a_page_of_shared_words_that_lang_had_set(real_identifier):
+    """``--lang no`` without the pack: English reads the page, and the offer to read it again is about that page."""
+    index = with_shared(GMQ_ENTRY)
+    signals = [sig(0, NB_NOTES[:3])]
+    have = frozenset({"en"})
+    first = langplan.resolve_unsure(run(signals, index=index, installed=have, fetch="never", lang=["no"]), index)
+    assert packs(first) == ["en"] and [(o.kind, o.pages) for o in first.offers] == [("language", [0])]
+    p = answered(signals, index, first, "no", installed=have, fetch="never")
+    assert [(pp.pack, pp.composition) for pp in p.pages] == [("gmq", "hint")]
+
+
 def test_one_word_of_its_own_among_many_shared_ones_is_enough(stub_ident):
     """Only a page with nothing but shared words goes to the identifier, whatever that would say."""
     stub_ident({"*": [("no", 0.99)]})
@@ -418,6 +478,9 @@ def test_shared_words_are_compared_as_the_page_score_compares_them():
     e = entry("hu", detect_block={"osd_scripts": ["Latin"], "function_words": fw})
     assert langplan._only_shared(build.engine_read("rapidocr", ["Még még"]), e)
     assert not langplan._only_shared(build.engine_read("rapidocr", ["Még hogy"]), e)
+    dotted = entry("tr", detect_block={"osd_scripts": ["Latin"], "function_words": {
+        "words": ["bir", "çok"], "shared": ["B\u0130R"]}})                               # a dotted capital I is an i
+    assert langplan._only_shared(build.engine_read("rapidocr", ["bir bir bir"]), dotted)
     plain = entry("hu", detect_block={"osd_scripts": ["Latin"], "function_words": {"words": ["még"]}})
     assert not langplan._only_shared(build.engine_read("rapidocr", ["még"]), plain)          # nothing marked
 

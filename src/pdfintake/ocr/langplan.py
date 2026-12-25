@@ -24,7 +24,8 @@ of every page. ``resolve_unsure`` then settles the pages it wasn't sure of. The 
    (``hits >= ratio * rival_hits - 1e-9``; the exact third ships as 0.3333333333333333). A pack
    marks the words of its list that other languages have too as ``shared``. When a page's only
    hits are shared words, the words don't decide a page with at least one full window of
-   ``LANGID_WINDOW`` characters; on a page with less text they do, but ``--lang`` wins over them.
+   ``LANGID_WINDOW`` characters; on a page with less text they do, but ``--lang`` wins over them,
+   there and on the pages that took the document's language from such pages alone.
    Otherwise py3langid decides: probability of at least ``LANGID_MIN_PROB`` on the page and
    ``DOC_AGREE`` of its 120-character windows agreeing. When the top language belongs to a close
    group (``CLOSE_GROUPS``), the group is judged as one: its members' summed probability and the
@@ -63,16 +64,19 @@ composition ``plan`` gave it in ``via`` (``hint``, ``forced``, ``undecided`` …
 still say the page came from ``--lang`` or ``--force-lang``.
 
 ``--force-lang`` sets every page (detection only confirms the script), and ``--lang`` never
-overrides it. ``--lang`` sets the pages detection was unsure about: undecided pages, pages read by the
-base pack for lack of text, and short pages that only shared function words decided; other confident
-pages keep their pack, even one that can't be fetched under ``--fetch never``. ``none`` gives those pages no layer. With several codes the first names
-the reader pack and the rest are listed as the page's languages.
+overrides it. ``--lang`` sets the pages detection was unsure about: undecided pages, pages read by
+the base pack for lack of text, and pages only shared function words decided (short ones, and those
+that took the document's language from them); other confident pages keep their pack, even one that
+can't be fetched under ``--fetch never``. ``none`` gives those pages no layer. With several codes the
+first names the reader pack and the rest are listed as the page's languages.
 
 A later ``pdfintake apply <record-id> --lang <tag>`` (a person acting on an offer, never a question
 the run asked) re-plans with two additive keywords of ``plan``: ``approved`` holds the pack that
 request names, which may then be fetched even under ``--fetch never`` (the request is the person's
 yes to that one download); ``declined`` holds packs the request turned away from, whose pages
-``--lang`` then reaches as if detection had been unsure of them.
+``--lang`` then reaches as if detection had been unsure of them. Such an answer is about the pages
+its offer named, so it leaves alone the pages only shared function words decided, unless the offer
+can only have come from a run that had ``--lang`` itself (``_hint_reaches_shared``).
 
 Every word in a reason or evidence string is core's; pack data reaches them only as ids and codes
 the index has already pattern-checked.
@@ -369,7 +373,7 @@ def _function_words(entry: "IndexEntry") -> _FW | None:
     if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or not (0.0 <= ratio <= 1.0):
         ratio = FW_RATIO_DEFAULT
     return _FW(frozenset(str(w).lower() for w in words), frozenset(str(w).lower() for w in rivals),
-               int(min_hits), float(ratio), frozenset(str(w).lower() for w in shared))
+               int(min_hits), float(ratio), frozenset(detect._fold(w) for w in shared))
 
 
 def _only_shared(read: EngineRead, entry: "IndexEntry") -> bool:
@@ -628,11 +632,12 @@ class _State:
     ev: list[list[_Ev]]
     unknown: list[tuple[float, str] | None]
     unsure: list[str | None]
+    shared: list[bool]                 # only shared function words decided the page: --lang wins over them
 
 
 def _detect_pages(sigs: Sequence[PageSignals], index: "Index", base: "IndexEntry") -> _State:
     n = len(sigs)
-    st = _State([None] * n, [False] * n, [[] for _ in range(n)], [None] * n, [None] * n)
+    st = _State([None] * n, [False] * n, [[] for _ in range(n)], [None] * n, [None] * n, [False] * n)
     names, calls = _resolve_scripts(sigs)
     latin: list[int] = []
     routed: list[int] = []
@@ -693,7 +698,7 @@ def _latin_languages(sigs: Sequence[PageSignals], latin: Sequence[int], routed: 
         if fired:
             fired.sort(key=lambda t: (-t[0].hits, t[1].id))
             s, e = fired[0]
-            st.hint_ok[pos] = _only_shared(reads[k], e)      # too little text: --lang wins over shared words
+            st.shared[pos] = _only_shared(reads[k], e)
             code = _lang_of(e)
             prob = s.hits / (s.hits + s.rival_hits) if s.hits + s.rival_hits else 0.0
             decided[pos] = (e, LangCall(code, prob, "function_words", _agree(windows, code)),
@@ -759,6 +764,9 @@ def _latin_languages(sigs: Sequence[PageSignals], latin: Sequence[int], routed: 
         if pp is not None and pp.pack is not None:
             chosen[sigs[pos].index] = pp.pack
     inherit = document_rule(doc_sigs, fw_all, chosen)
+    # Packs some page chose by more than shared words. A page that inherits any other pack is as open to
+    # --lang as the pages it got it from.
+    firm = {chosen[sigs[pos].index] for pos in doc if sigs[pos].index in chosen and not st.shared[pos]}
 
     for pos in latin:
         sig = sigs[pos]
@@ -788,6 +796,7 @@ def _latin_languages(sigs: Sequence[PageSignals], latin: Sequence[int], routed: 
             st.pages[pos] = PagePlan(sig.index, pid, "document", [LangCall(code, share, "document", len(windows))],
                                      True, f"took the document's language ({code})", script=sc,
                                      warnings=warns, notes=notes)
+            st.shared[pos] = pid not in firm
         elif not windows or names[pos] is None:
             why = ("too little text to tell the language, so the base pack reads it" if not windows
                    else "neither the script nor the language is clear, so the base pack reads it")
@@ -864,6 +873,21 @@ def _hinted_page(pp: PagePlan, hint: Any) -> PagePlan:
         why += f"; the page looks like {_safe_script(s) or 'another'} script, which pack {e.id} doesn't read"
     return PagePlan(pp.index, e.id, "hint", langs, True, why, script=pp.script,
                     warnings=keep_w, notes=list(pp.notes))
+
+
+def _hint_reaches_shared(hint: Any, st: _State, pages: Sequence[PagePlan], base: "IndexEntry", answer: bool) -> bool:
+    """Whether ``--lang`` reaches the pages only shared function words decided.
+
+    In a run it does. An answer to an offer (``apply --lang``) reads the pages the offer named, and those
+    pages were read without a doubt, so no offer named them. The exception is a run that had ``--lang``
+    itself and couldn't use its pack: that offer names them. It shows when nothing detection found on
+    any page could have offered the answer's pack; in doubt the pages keep theirs.
+    """
+    if not answer or hint == "none":
+        return True
+    offered = {base.id} | {pp.pack for pp in pages}
+    offered |= {ev.pack for pos, evs in enumerate(st.ev) if st.unsure[pos] is not None for ev in evs}
+    return hint[0][1].id not in offered
 
 
 # --------------------------------------------------------------------------- plan
@@ -955,7 +979,7 @@ def plan(signals: Sequence[PageSignals], index: "Index", *, lang: Sequence[str],
 
     if forced is not None:
         st = _State([_forced_page(s, forced) for s in sigs], [False] * len(sigs),
-                    [[] for _ in sigs], [None] * len(sigs), [None] * len(sigs))
+                    [[] for _ in sigs], [None] * len(sigs), [None] * len(sigs), [False] * len(sigs))
     else:
         st = _detect_pages(sigs, index, base)
     pages: list[PagePlan] = [p for p in st.pages if p is not None]
@@ -965,11 +989,12 @@ def plan(signals: Sequence[PageSignals], index: "Index", *, lang: Sequence[str],
         return pack is not None and pack in unavailable
 
     if hint is not None:
+        over_shared = _hint_reaches_shared(hint, st, pages, base, bool(approved or declined))
         for pos, pp in enumerate(pages):
-            # --lang reaches only pages detection was unsure about (DESIGN §4.1), short pages only
-            # shared words decided, and pages whose pack a person declined; any other confident page
-            # keeps its pack.
-            if st.hint_ok[pos] or (pp.pack in declined and blocked(pp.pack)):
+            # --lang reaches only pages detection was unsure about (DESIGN §4.1), pages only shared
+            # words decided, and pages whose pack a person declined; any other confident page keeps
+            # its pack.
+            if st.hint_ok[pos] or (st.shared[pos] and over_shared) or (pp.pack in declined and blocked(pp.pack)):
                 pages[pos] = _hinted_page(pp, hint)
 
     for pos, pp in enumerate(pages):

@@ -76,7 +76,7 @@ pytestmark = [
 ]
 
 REPO = Path(__file__).resolve().parents[2]
-REQUIRED = ("de", "es", "fr", "hu", "it", "pl", "pt", "th", "vi")   # every launch pack but the built-in en
+REQUIRED = ("de", "es", "fr", "hu", "it", "nor", "pl", "pt", "sv", "th", "vi")   # every launch pack but the built-in en
 PENDING: frozenset[str] = frozenset()   # required, but not built yet: skips while the index lacks it
 WHEELS_ENV = "PDFINTAKE_PACK_WHEELS"
 
@@ -108,6 +108,16 @@ ENGLISH = ["Rivers carry water from the hills down to the sea,",
 # One page of made-up lines per pack, on the same neutral topic, each carrying every character
 # group the pack's manifest says must survive. Thai and Hungarian reuse the lines above.
 PAGES: dict[str, list[str]] = {
+    "nor": ["Når våren kommer, smelter snøen på fjellet, og vannet",      # Bokmål, then Danish
+            "følger elva gjennom skogen og ut til den blå fjorden.",
+            "Blåbær og bjørk vokser langs stien, og været er mildt.",
+            "Om efteråret bliver dagene kortere, og træerne på øen",
+            "får røde blade, før vinden blæser dem ned på jorden."],
+    "sv": ["När våren kommer smälter snön på fjället, och vattnet",
+           "följer ån genom skogen och ut till den blåa sjön.",
+           "Blåbär och björkar växer längs stigen, och vädret är milt.",
+           "På hösten blir dagarna kortare, och träden på ön får",
+           "röda löv innan vinden blåser ner dem på marken."],
     "de": ["Das Wasser fließt von den Bergen hinunter ins Meer,",
            "und die Sonne wärmt es, bis es als Dampf aufsteigt.",
            "Über dem Land kühlt der Dampf ab und bildet Wolken,",

@@ -439,7 +439,7 @@ def test_doctor_exit_follows_blocking(capsys: pytest.CaptureFixture[str], monkey
 
 
 def test_doctor_names_a_pack_for_several_languages_by_its_title(monkeypatch: pytest.MonkeyPatch):
-    """A pack whose id is a language's code is named by it, as it always was; "gmq" says nothing to a reader."""
+    """A pack whose id is a language's code is named by it, as it always was; "nor" says nothing to a reader."""
     from types import SimpleNamespace
 
     from pdfintake import doctor
@@ -448,18 +448,16 @@ def test_doctor_names_a_pack_for_several_languages_by_its_title(monkeypatch: pyt
     def pack(pid: str, title: str) -> SimpleNamespace:
         return SimpleNamespace(manifest=SimpleNamespace(id=pid, version="1.0.0", title=title))
 
-    shipped = [(e.id, e.title) for e in index.load().entries if e.id != "gmq"]
-    have = {pid: pack(pid, title) for pid, title in (*shipped, ("gmq", "Scandinavian"))}
+    have = {e.id: pack(e.id, e.title) for e in sorted(index.load().entries, key=lambda e: e.id)}
     monkeypatch.setattr(index, "load", lambda: None)
     monkeypatch.setattr(store, "base", lambda: have["en"])
     monkeypatch.setattr(store, "verify", lambda: [])
     monkeypatch.setattr(store, "installed", lambda: have)
     monkeypatch.setattr(doctor, "_canaries", lambda *a: ([], dict.fromkeys(have, "failed its self-check")))
     problems = doctor.report(canary=True)["problems"]
-    assert [p for p in problems if "self-check" in p] == [
-        "The English base pack failed its self-check",
-        *(f"The {pid} language pack failed its self-check" for pid in ("de", "es", "fr", "hu", "it", "pl", "pt", "th", "vi")),
-        "The Scandinavian language pack failed its self-check"]
+    named = ("de", "es", "fr", "hu", "it", "Norwegian and Danish", "pl", "pt", "sv", "th", "vi")
+    assert sorted(p for p in problems if "self-check" in p) == sorted([
+        "The English base pack failed its self-check", *(f"The {n} language pack failed its self-check" for n in named)])
 
 
 def test_packs_list_show_and_unknown(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch):

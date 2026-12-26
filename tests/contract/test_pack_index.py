@@ -151,7 +151,7 @@ def test_fetch_hosts_allowed(published: dict[str, Any]) -> None:
 
 PACK_SOURCES = sorted((REPO / "packs").glob("*/manifest.json"))
 # The packs that shipped at launch: each was built with the kit, verified, and is in the index.
-LAUNCH_PACKS = {"en", "th", "hu", "de", "es", "fr", "it", "pt", "pl", "vi"}
+LAUNCH_PACKS = {"en", "th", "hu", "de", "es", "fr", "it", "nor", "pt", "pl", "sv", "vi"}
 
 # The docs that name the languages, each in the same sentence (language_sentence).
 LANGUAGE_DOCS = (
@@ -388,8 +388,7 @@ def test_no_letter_in_a_language_we_know_goes_to_a_pack_by_shared_words_alone() 
     idx = _real_index()
     hu = idx.get("hu")
     assert hu is not None
-    if not hu.detect["function_words"].get("shared"):
-        pytest.skip("the hu pack declares no shared words yet")
+    assert hu.detect["function_words"].get("shared")
     for code, lines in SHARED_WORD_NOTES.items():
         eng = build.engine_read("tesseract", lines)
         page = detect.PageSignals(index=0, osd=None, script=ScriptCall("Latin", 30.0, "osd", 85.0), eng_read=eng,

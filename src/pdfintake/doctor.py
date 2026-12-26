@@ -303,7 +303,7 @@ def _report(*, canary: bool, check_network: bool) -> dict[str, Any]:
                 blocking = True
                 problems.append(f"The English base pack {happened}")
             else:
-                # An id that is a language's code is known by it; "gmq" isn't, so its pack goes by its title.
+                # An id that is a language's code is known by it; "nor" isn't, so its pack goes by its title.
                 name = pid if pid in LANGUAGE_NAMES else installed[pid].manifest.title
                 problems.append(f"The {name} language pack {happened}")
     rep["network"] = _network() if check_network else None

@@ -50,6 +50,7 @@ from ..types import Role
 
 SCHEMA_VERSIONS: tuple[int, ...] = (1,)       # the manifest schemas this core reads
 SCANS_SINCE = (0, 6, 0)                       # the first core whose schema has a claim's ``scans``
+SHARED_SINCE = (0, 6, 0)                      # the first core whose schema has ``function_words.shared``
 BASE_PACK_ID = "en"                            # the base pack, shipped with the install
 BASE_PREFIX = "en:"                            # a model reference into the base pack
 MAX_MANIFEST_BYTES = 1 << 20
@@ -653,6 +654,10 @@ class _Semantic:
         if need is not None and need < SCANS_SINCE and any("scans" in (_obj(c) or {}) for c in plats.values()):
             self.add("$.requires_core", "a manifest with figures for scanned pages (bench.platforms.*.scans) needs "
                                         f">={'.'.join(map(str, SCANS_SINCE))} here: an older core refuses it")
+        fw = _obj((_obj(d.get("detect")) or {}).get("function_words")) or {}
+        if need is not None and need < SHARED_SINCE and "shared" in fw:
+            self.add("$.requires_core", "a manifest that marks shared words (detect.function_words.shared) needs "
+                                        f">={'.'.join(map(str, SHARED_SINCE))} here: an older core refuses it")
         if need is not None and have is not None and need > have:
             self.add("$.requires_core", f"this pack needs pdfintake {'.'.join(map(str, need))} or newer; "
                                         f"this is {self.core_version}")

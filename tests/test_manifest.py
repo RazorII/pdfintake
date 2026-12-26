@@ -421,15 +421,31 @@ def test_a_shared_word_must_be_one_of_the_packs_words(en: manifest.Manifest) -> 
     d = raw("hu")
     words = d["detect"]["function_words"]["words"]
     assert parse(to_bytes(d), base=en).detect.shared == frozenset()          # optional
+    d["requires_core"] = ">=0.6.0"
     d["detect"]["function_words"]["shared"] = [words[0], "zzz"]
-    assert has(problems(d, en), "$.detect.function_words.shared[1]", "'zzz'", "isn't in words")
-    assert not has(problems(d, en), "$.detect.function_words.shared[0]")
+    assert has(problems(d, en, core_version="0.6.0"), "$.detect.function_words.shared[1]", "'zzz'", "isn't in words")
+    assert not has(problems(d, en, core_version="0.6.0"), "$.detect.function_words.shared[0]")
     with pytest.raises(PackError) as e:
-        parse(to_bytes(d), base=en)
+        parse(to_bytes(d), base=en, core_version="0.6.0")
     assert e.value.code == "invalid_manifest"
     # the same word in another form or in capitals, as the page score compares them
     d["detect"]["function_words"]["shared"] = [unicodedata.normalize("NFD", "ÉS")]
-    assert "és" in words and problems(d, en) == []
+    assert "és" in words and problems(d, en, core_version="0.6.0") == []
+
+
+@pytest.mark.parametrize("requires", [">=0.0.0", ">=0.5.9"])
+@pytest.mark.parametrize("shared", [["és"], []])
+def test_a_pack_with_shared_words_needs_a_core_that_knows_them(requires: str, shared: list[str],
+                                                               en: manifest.Manifest) -> None:
+    """An older core refuses the field even when it is empty."""
+    d = raw("hu")
+    d["requires_core"] = requires
+    assert problems(d, en, core_version="0.6.0") == []
+    d["detect"]["function_words"]["shared"] = shared
+    [found] = problems(d, en, core_version="0.6.0")
+    assert has([found], "$.requires_core", ">=0.6.0", "shared")
+    d["requires_core"] = ">=0.6.0"
+    assert problems(d, en, core_version="0.6.0") == []
 
 
 def test_the_kit_writes_shared_words_back_and_adds_nothing_without_them() -> None:
@@ -441,16 +457,17 @@ def test_the_kit_writes_shared_words_back_and_adds_nothing_without_them() -> Non
     d = json.loads((packs / "hu" / "manifest.json").read_text(encoding="utf-8"))
     fw = d["detect"]["function_words"]
     fw.pop("shared", None)
-    plain = manifest_json(parse(to_bytes(d), base=base))
+    d["requires_core"] = ">=0.6.0"
+    plain = manifest_json(parse(to_bytes(d), base=base, core_version="0.6.0"))
     assert plain["detect"]["function_words"] == {"words": sorted(fw["words"]), "rivals": sorted(fw["rivals"]),
                                                  "min_hits": fw["min_hits"], "ratio": fw["ratio"]}
     fw["shared"] = ["volt", "nem", "mint", "meg"]
-    marked = parse(to_bytes(d), base=base)
+    marked = parse(to_bytes(d), base=base, core_version="0.6.0")
     assert marked.detect.shared == {"meg", "mint", "nem", "volt"}
     out = manifest_json(marked)
     assert out["detect"]["function_words"].pop("shared") == ["meg", "mint", "nem", "volt"]
     assert to_bytes(out) == to_bytes(plain)                                  # nothing else changed
-    again = parse(to_bytes(manifest_json(marked)), base=base)
+    again = parse(to_bytes(manifest_json(marked)), base=base, core_version="0.6.0")
     assert again.detect == marked.detect
 
 
@@ -614,6 +631,14 @@ def _set(path: str, value: Any) -> Any:
     return op
 
 
+def _shared(function_words: dict[str, Any]) -> Any:
+    """Word lists with ``shared``, in a manifest that asks for a core that knows it."""
+    def op(d: dict[str, Any]) -> None:
+        d["detect"]["function_words"] = function_words
+        d["requires_core"] = ">=0.6.0"
+    return op
+
+
 _DEL = object()
 _BENCH_ROW = {"metrics": {"words": [0.9, 0.95, 1.0]}, "worst_page": 0.8, "seconds_per_page": 1.2,
               "selection": {"policy": "maximin-v1", "margin": 0.02}}
@@ -651,8 +676,8 @@ VALID = [
     _set("models.0.file", "so.traineddata"),
     _set("canary.must_find", ["4521", " x "]),
     _set("detect.function_words", {"words": ["ett", "to"]}),
-    _set("detect.function_words", {"words": ["ett", "to"], "shared": ["to"]}),
-    _set("detect.function_words", {"words": FORTY_ONE, "shared": FORTY_ONE[:40]}),
+    _shared({"words": ["ett", "to"], "shared": ["to"]}),
+    _shared({"words": FORTY_ONE, "shared": FORTY_ONE[:40]}),
 ]
 # Model file names: the six code suffixes the schema's noCodeSuffix names (any case), and names that
 # pass noCodeSuffix but fail the base file pattern. Blank must_find entries. (decided 2026-11-05)
@@ -683,9 +708,9 @@ INVALID = [
     _set("readers.default.engines.0.params.lang", None),
     _set("readers.default.fallback", "both"),
     _set("detect.function_words", {"words": ["x"], "min_hits": 0}),
-    _set("detect.function_words", {"words": FORTY_ONE, "shared": FORTY_ONE}),
-    _set("detect.function_words", {"words": ["x"], "shared": [""]}),
-    _set("detect.function_words", {"words": ["x"], "shared": "x"}),
+    _shared({"words": FORTY_ONE, "shared": FORTY_ONE}),
+    _shared({"words": ["x"], "shared": [""]}),
+    _shared({"words": ["x"], "shared": "x"}),
     _set("readers.Default", {"engines": [], "pick": {}, "fallback": "none"}),
     _set("bench.corpus", "public"),
     _set("detect.probe.min_conf", 1.5),
@@ -705,12 +730,12 @@ def test_hand_validator_agrees_with_jsonschema(en: manifest.Manifest) -> None:
         d = raw("th")
         op(d)
         js_ok = validator.is_valid(d)
-        hand = check(d, base=en)
+        hand = check(d, base=en, core_version="0.6.0")
         assert js_ok == expect_valid, f"case {i}: the generator meant {expect_valid}, jsonschema says {js_ok}"
         assert (hand == []) == js_ok, f"case {i}: jsonschema says {js_ok}, the loader says {hand}"
         assert (manifest._schema_problems(d) == []) == js_ok, f"case {i}"
         if js_ok:
-            parse(to_bytes(d), base=en)          # builds the frozen manifest too
+            parse(to_bytes(d), base=en, core_version="0.6.0")          # builds the frozen manifest too
 
 
 @pytest.mark.parametrize("name", BASE_PATTERN_MISSES)

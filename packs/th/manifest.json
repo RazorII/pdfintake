@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "th",
-  "version": "1.0.0",
-  "requires_core": ">=0.1.0",
+  "version": "1.0.1",
+  "requires_core": ">=0.5.6",
   "title": "Thai",
   "languages": [
     {
@@ -159,7 +159,7 @@
   "fills": [
     {
       "name": "numbers",
-      "version": 1
+      "version": 2
     },
     {
       "name": "ids",
@@ -215,34 +215,40 @@
     "kit": "1.1",
     "corpus": "public-v1@f47b1bffca2ec048e41892c6c3f0480e19ad61f8ba1ee0b13d123c4bfffd4537",
     "engine_versions": {
-      "rapidocr": "3.10.0",
-      "tesseract": "5.5.3 (tesserocr 2.12.0)",
-      "vision": "rev3 (macOS 27.2)"
+      "rapidocr": "3.10.1",
+      "tesseract": "5.5.4 (tesserocr 2.13.0)",
+      "vision": "rev3 (macOS 27.3)"
     },
     "platforms": {
       "darwin-arm64": {
         "metrics": {
           "trigrams": [
-            0.9909,
-            0.9482,
-            0.8957
+            0.9914,
+            0.9492,
+            0.8841
           ],
           "digits": [
             1.0,
             1.0,
             1.0
           ],
+          "words-second": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "must-tone-marks": [
-            0.967,
-            0.9522,
-            0.7808
+            0.9671,
+            0.9545,
+            0.7646
           ]
         },
-        "worst_page": 0.5062,
-        "seconds_per_page": 13.4839,
+        "worst_page": 0.3647,
+        "seconds_per_page": 14.721,
         "selection": {
           "policy": "maximin-v2",
-          "margin": -0.002
+          "margin": -0.007,
+          "override_reason": "the set that scored higher read 0.86 of the digits in small print, where the shipped set read all of them"
         }
       }
     }

@@ -904,6 +904,94 @@ def test_the_options_of_a_scan_say_so_without_one(tmp_path: Path, monkeypatch: p
         assert f"{flag} goes with --scan" in json.loads(capsys.readouterr().out)["error"]["message"]
 
 
+def _side(n: int) -> str:
+    return f"Side:Bok.pdf/{n}"
+
+
+def test_a_replaced_book_moves_with_all_its_pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                  capsys: pytest.CaptureFixture[str]):
+    """The bench says to pin the page again. That has to work for a book with several pages, whichever is taken."""
+    packs, work, other = fake_pack(tmp_path, monkeypatch, texts=["example 4521"])
+    web = ScanWeb(monkeypatch, {"Bok.pdf": scan_pdf(3), "Annen.pdf": scan_pdf(4)},
+                  {**{_side(n): scan_raw(f"Side {n}.") for n in (1, 2, 3)}, "Side:Annen.pdf/1": scan_raw("Annen.")}, other)
+    common = ("kit", "corpus", "en", "--packs", str(packs), "--work", str(work), "--json")
+    for title in web.pages:
+        assert cli.main([*common, "--scan", title, *SCAN]) == 0
+        assert "moved" not in json.loads(capsys.readouterr().out)
+    before = C.load(packs / "en" / "corpus.json").scans
+    for again, pages in ((2, 5), (1, 6)):
+        web.books["Bok.pdf"] = scan_pdf(pages)
+        bench = tmp_path / f"bench-{again}"
+        with pytest.raises(IntegrityError, match="pin the page again"):
+            C.fetch_scan(C.load(packs / "en" / "corpus.json").scans[0], place="page", cache=bench)
+        assert cli.main([*common, "--scan", _side(again), *SCAN]) == 0
+        out = json.loads(capsys.readouterr().out)
+        assert out["moved"] == [_side(n) for n in (1, 2, 3) if n != again]
+        after = C.load(packs / "en" / "corpus.json").scans
+        file = {"sha256": hashlib.sha256(web.books["Bok.pdf"]).hexdigest(), "bytes": len(web.books["Bok.pdf"])}
+        # Each page keeps its number, its text and its language, and the other book is left alone.
+        assert after == (*(dataclasses.replace(s, **file) for s in before[:3]), before[3])
+        assert C.fetch_scan(after[0], place="page", cache=bench).is_file()
+
+
+def test_pinning_more_pages_of_a_book_fetches_it_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    web = ScanWeb(monkeypatch, {"Bok.pdf": scan_pdf(3)}, {_side(n): scan_raw(f"Side {n}.") for n in (1, 2, 3)})
+
+    def pin(n: int) -> C.CorpusScan:
+        got = C.pin_scan(_side(n), wiki="no", lang="nb", file_licence="public-domain", cache=tmp_path)
+        assert got == web.scan(_side(n)) and [p.name for p in tmp_path.iterdir()] == [f"{got.sha256}.pdf"]
+        return got
+
+    book = tmp_path / f"{pin(1).sha256}.pdf"
+    pin(2)
+    assert len(web.files) == 1
+    # A file that isn't the one its name says, or not the one Commons has, is no reason to skip the download.
+    book.write_bytes(b"x" * book.stat().st_size)
+    pin(3)
+    assert len(web.files) == 2
+    other = web.books["Bok.pdf"][:-1] + b" "                        # as long, and another file
+    book.unlink()
+    for content, name in ((other, hashlib.sha256(other).hexdigest()), (web.books["Bok.pdf"], "0" * 64)):
+        (tmp_path / f"{name}.pdf").write_bytes(content)
+        web.files.clear()
+        assert C.pin_scan(_side(1), wiki="no", lang="nb", file_licence="public-domain", cache=tmp_path) == web.scan(_side(1))
+        assert len(web.files) == 1
+        book.unlink()
+
+
+def _pin(tmp_path: Path) -> C.CorpusScan:
+    return C.pin_scan(NO[0], wiki="no", lang="nb", file_licence="public-domain", cache=tmp_path / "cache")
+
+
+def test_a_download_cut_short_is_never_pinned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """The answer names no length, so only the size Commons gives shows it."""
+    web = scan_web(monkeypatch)
+    url, size = web.url("Bok 0.pdf"), len(web.books["Bok 0.pdf"])
+    web.answer[url] = lambda: web.reply(url, web.books["Bok 0.pdf"][:200])
+    with pytest.raises(PackError, match=f"arrived with 200 bytes, and Commons names {size}") as info:
+        _pin(tmp_path)
+    assert info.value.code == "kit_download" and not list((tmp_path / "cache").iterdir())
+
+
+def test_a_book_over_the_limit_isnt_asked_for(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    web = scan_web(monkeypatch)
+    web.commons = {"size": C.MAX_SCAN_BYTES + 1000000}
+    with pytest.raises(UsageError, match="has 61 MB, and a scan may have 60"):
+        _pin(tmp_path)
+    assert not web.files
+
+
+def test_a_file_commons_calls_otherwise_isnt_pinned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """The entry goes through the same checks as one read from corpus.json, before the book gets its name."""
+    web = scan_web(monkeypatch)
+    pdf = web.books["Bok 0.pdf"]
+    web.books["Annet navn.pdf"] = pdf
+    web.commons = {"url": web.url("Annet navn.pdf")}
+    with pytest.raises(UsageError, match="can't be pinned: .*names another file than the url"):
+        _pin(tmp_path)
+    assert len(web.files) == 1 and not list((tmp_path / "cache").iterdir())
+
+
 @pytest.mark.parametrize(("licence", "stated", "ok"), [
     ({"License": {"value": "cc-by-sa-4.0"}, "LicenseShortName": {"value": "CC BY-SA 4.0"}}, "public-domain", False),
     ({"LicenseShortName": {"value": "CC0"}}, "public-domain", False), ({"License": {"value": "pd"}}, "CC0-1.0", False),
@@ -1053,6 +1141,45 @@ def test_a_busy_wikimedia_is_waited_for_and_never_called_drift(code: int, waits:
     assert len(web.files) == 1
 
 
+@pytest.mark.parametrize("busy", ["no.wikisource.org/w/api.php", "commons.wikimedia.org/w/api.php", "action=raw",
+                                  "upload.wikimedia.org"])
+def test_pinning_waits_for_a_busy_wikimedia_at_every_step(busy: str, waits: list[float], tmp_path: Path,
+                                                          monkeypatch: pytest.MonkeyPatch):
+    web = scan_web(monkeypatch)
+    real, url = web.__call__, web.url("Bok 0.pdf")
+    refusals = [429, 503]
+
+    def get(address: str, *, cap: int) -> bytes:
+        if busy in address and refusals:
+            raise PackError("kit_download", "busy", url=address, status=refusals.pop(0), retry_after="7")
+        return real(address, cap=cap)
+
+    monkeypatch.setattr(C, "_http_get", get)
+    if busy in url:
+        web.answer[url] = lambda: (web.reply(url, code=refusals.pop(0), Retry_After="7") if refusals
+                                   else web.reply(url, web.books["Bok 0.pdf"]))
+    assert _pin(tmp_path) == web.scan(NO[0]) and waits == [7.0, 7.0] and not refusals
+
+
+@pytest.mark.parametrize("stop", [KeyboardInterrupt, SystemExit, OSError])
+def test_a_download_somebody_stops_leaves_nothing(stop: type[BaseException], tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    web = scan_web(monkeypatch)
+    url = web.url("Bok 0.pdf")
+    seen: list[int] = []
+
+    class Stopped:
+        def read(self, n: int = -1) -> bytes:
+            seen.append(len(list((tmp_path / "cache").iterdir())))
+            if len(seen) == 2:
+                raise stop
+            return b"%PDF" + b"x" * 1000
+
+    web.answer[url] = lambda: web.reply(url, Stopped())
+    with pytest.raises(PackError if stop is OSError else stop):
+        _fetch(web, tmp_path)
+    assert seen == [1, 1] and not list((tmp_path / "cache").iterdir())
+
+
 def test_a_page_s_text_waits_for_a_busy_wikimedia_too(waits: list[float], tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     real = C._http_get
     web = scan_web(monkeypatch)
@@ -1070,6 +1197,7 @@ def test_a_wait_may_be_named_as_a_date():
     soon = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=60))
     assert 50 < C._wait_s(soon) <= 60 and C._wait_s("Mon, 01 Jan 2001 00:00:00 GMT") == 0
     assert C._wait_s("soon") == C._wait_s(None) == C.BUSY_WAIT_S
+    assert C._wait_s("Fri, 01 Jan 2100 00:00:00 +99999999999999") == C.BUSY_WAIT_S
 
 
 def test_a_changed_text_is_drift_and_no_message_names_the_proofreader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -1095,7 +1223,15 @@ def test_a_changed_text_is_drift_and_no_message_names_the_proofreader(tmp_path: 
     ("en<br />to<section begin=a /> H<sub>2</sub>O", "en\nto H2O"),
     ("== Overskrift ==\n* ett\n4521", "Overskrift\nett\n4521"),
     ("== 12 ==\n* 7\n", "12\n7"),
-    ("fore\u00adtrekke bla\u030a", "foretrekke blå")])
+    ("fore\u00adtrekke bla\u030a", "foretrekke blå"),
+    ('ord<ref name="s. 3/4" /> mer tekst her<ref>note</ref> slutt', "ord mer tekst her slutt"),
+    ("ord<ref name=a>http://example.com/</ref> mer<ref name=a/> slutt", "ord mer slutt"),
+    # A centred line is a line of its own, like <center>.
+    ("{{sentrert|KAPITTEL II}}Det var en gang", "KAPITTEL II\nDet var en gang"),
+    ("Slutt{{midtstilt|I.}}{{midtstilt|1=Det var en gang}}", "Slutt\nI.\nDet var en gang"),
+    # The wiki keeps the spaces of an argument without a name, and drops those of one with it.
+    ("side{{mindre| 5}} og{{nowrap| Kr. }}7", "side 5 og Kr. 7"), ("side {{mindre|1= 5 }}. slutt", "side 5. slutt"),
+    ("se [[Oslo\n|byen]] | her", "se byen | her")])
 def test_a_proofread_page_keeps_the_words_the_scan_shows(raw: str, want: str):
     assert C.wikisource_page_text(scan_raw(raw), "page") == want
 
@@ -1116,6 +1252,25 @@ def test_a_page_the_kit_cant_compare_is_refused_without_its_words(raw: str, said
     message = info.value.message
     assert info.value.code == "kit_scan" and message.startswith(f"$.scans[4] of corpus.json: the page has {said}")
     assert "hemmelig" not in message and PROOFREADER not in message
+
+
+@pytest.mark.parametrize(("header", "body", "footer"), [
+    ('{| class="wikitable"', '|-\n|Olsen||12\n|- style="vertical-align:top"\n|Hansen|| align="right" | 14', "|}"),   # its middle
+    ("", "|-\n| Olsen || 12\n|}\nEtter tabellen", ""),                                                                # its end
+    ("", " | {{nowrap|Olsen}}", ""),
+    ('{| class="wikitable"', "! Navn !! Tall", "|}")])
+def test_a_page_from_the_middle_of_a_table_is_refused(header: str, body: str, footer: str):
+    """The table is opened in the page's header, which is dropped, and only its rows are left."""
+    raw = (f'<noinclude><pagequality level="3" user="{PROOFREADER}" />{header}\n</noinclude>{body}'
+           f"<noinclude>\n{footer}</noinclude>")
+    with pytest.raises(PackError, match="^page: the page has a table") as info:
+        C.wikisource_page_text(raw, "page")
+    assert "Olsen" not in info.value.message and PROOFREADER not in info.value.message
+
+
+def test_a_table_that_stays_in_the_header_is_dropped_with_it():
+    raw = f'<noinclude><pagequality level="3" user="{PROOFREADER}" />\n{{|\n| 117 || {{{{linje|}}}}\n|}}\n</noinclude>Et ord.'
+    assert C.wikisource_page_text(raw, "page") == "Et ord."
 
 
 @pytest.mark.parametrize("raw", ["", "<!-- bare en merknad -->", "* * *"])

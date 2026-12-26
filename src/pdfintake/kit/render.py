@@ -74,11 +74,11 @@ if TYPE_CHECKING:
     from .corpus import Bilingual, Corpus
 
 CONDITIONS: Mapping[str, float] = {"clean": 300.0, "scan": 200.0, "small": 110.0}
-# The one seed the kit renders with. `kit render` and `kit verify --rebench` both use it, so CI
-# re-renders exactly the pages the claimed numbers came from (decided 2026-11-05).
 SCAN_COND = "real"                       # a scanned page's one condition, outside ``CONDITIONS``: no older figure has it
 SCAN_DPI = 300.0
 MIN_SCAN_DPI = 200.0                     # a page so large that the render's pixel limit takes it below this is refused
+# The one seed the kit renders with. `kit render` and `kit verify --rebench` both use it, so CI
+# re-renders exactly the pages the claimed numbers came from (decided 2026-11-05).
 BENCH_SEED = 0
 MIN_FONTS_PER_SCRIPT = 2                 # DESIGN §3.6: at least two corpus fonts per script
 PAGES_FILE = "pages.json"

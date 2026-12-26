@@ -60,8 +60,8 @@ PAGE_KINDS: tuple[str, ...] = ("prose", "form", "microprint", "mixed_script")
 DEFAULT_PAGES: Mapping[str, int] = {"prose": 4, "form": 2, "microprint": 1, "mixed_script": 1}
 MAX_PAGES_PER_KIND = 50
 SWEEP_KIND = "mixed_sweep"               # the pages ``sweep_mixed`` asks for: ``kit bench --sweep`` alone reads them
-# The kinds of page that count in no average, worst page or time: each has figures of its own instead.
 SCAN_KIND = "scan"                       # the scanned book pages of ``scans``
+# The kinds of page that count in no average, worst page or time: each has figures of its own instead.
 KINDS_APART: tuple[str, ...] = ("bilingual", SWEEP_KIND, SCAN_KIND)
 MIN_BILINGUAL_PAGES = 8
 MAX_BILINGUAL_LETTERS = 40
@@ -258,7 +258,7 @@ def _wait_s(retry_after: Any) -> float:
         else:
             when = parsedate_to_datetime(str(retry_after))
             seconds = (when - datetime.now(timezone.utc)).total_seconds()
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return BUSY_WAIT_S
     return min(max(seconds, 0.0), MAX_BUSY_WAIT_S)
 
@@ -327,11 +327,10 @@ def _download_scan(url: str, dest: Path) -> tuple[str, int]:
         with dest.open("rb") as f:
             if f.read(4) != b"%PDF":
                 raise PackError("kit_scan", f"{url} isn't a PDF", url=url)
-    except PackError:
+    except BaseException as exc:                   # Ctrl-C too: half a book is up to 60 MB
         dest.unlink(missing_ok=True)
-        raise
-    except Exception as exc:
-        dest.unlink(missing_ok=True)
+        if isinstance(exc, PackError) or not isinstance(exc, Exception):
+            raise
         raise _download_error(url, exc) from None
     return digest.hexdigest(), size
 
@@ -427,9 +426,24 @@ def _commons_licence(info: Any) -> str | None:
     return re.sub(r"[^A-Za-z0-9 .-]", "", fields[-1])[:40] or "one the kit doesn't know"
 
 
+def _book_in(cache: Path, size: int, sha1: Any) -> str | None:
+    """The SHA-256 of the book in ``cache`` that has the size and the SHA-1 Commons names, or None."""
+    for path in sorted(Path(cache).glob("*.pdf")):
+        if path.stat().st_size != size:
+            continue
+        with path.open("rb") as f:
+            if hashlib.file_digest(f, lambda: hashlib.sha1(usedforsecurity=False)).hexdigest() != sha1:
+                continue
+            f.seek(0)
+            if hashlib.file_digest(f, "sha256").hexdigest() == path.stem:
+                return path.stem
+    return None
+
+
 def pin_scan(title: str, *, wiki: str, lang: str, file_licence: str, cache: Path) -> CorpusScan:
     """Pin one page of a scanned book, ``Side:Name.pdf/117``: the page's current revision on ``wiki``'s Wikisource
-    and the PDF on Commons, both downloaded and hashed (the PDF stays in ``cache`` for the bench).
+    and the PDF on Commons, both downloaded and hashed (the PDF stays in ``cache`` for the bench, and for the
+    book's next page as long as Commons still has the same file).
     ``file_licence`` is what the author read on the file's page on Commons; it is refused when Commons' own
     licence field says something else."""
     if wiki not in SCAN_WIKIS:
@@ -464,7 +478,7 @@ def pin_scan(title: str, *, wiki: str, lang: str, file_licence: str, cache: Path
         raise PackError("kit_scan", f"{wiki}.wikisource.org has no page {title!r}") from None
 
     q = urllib.parse.urlencode({"action": "query", "prop": "imageinfo", "titles": f"File:{name}",
-                                "iiprop": "url|size|extmetadata", "iiextmetadatafilter": "License|LicenseShortName",
+                                "iiprop": "url|size|sha1|extmetadata", "iiextmetadatafilter": "License|LicenseShortName",
                                 "format": "json", "formatversion": "2"})
     data = _politely(lambda: _get_json(f"https://commons.wikimedia.org/w/api.php?{q}"))
     try:
@@ -487,14 +501,20 @@ def pin_scan(title: str, *, wiki: str, lang: str, file_licence: str, cache: Path
         raise UsageError("kit_usage", f"{title!r} isn't proofread yet (level {quality}); take a page of level 3 or 4")
     wikisource_page_text(text, repr(title))                        # a page the kit can't use is refused here
     tmp = Path(cache) / f"scan-{revid}.pdf.tmp"
-    sha, size = _politely(lambda: _download_scan(url, tmp))
+    here = _book_in(cache, size, info.get("sha1"))
+    sha, got = (here, size) if here else _politely(lambda: _download_scan(url, tmp))
+    if got != size:
+        tmp.unlink(missing_ok=True)
+        raise PackError("kit_download", f"{name!r} arrived with {got} bytes, and Commons names {size}; try again later",
+                        url=url)
     scan = CorpusScan(lang, url, sha, size, file_licence, page, wiki, title, revid, hashlib.sha256(raw).hexdigest(),
                       SCAN_WIKIS[wiki], int(quality))
     problems = scans_problems([asdict(scan)])
     if problems:
         tmp.unlink(missing_ok=True)
         raise UsageError("kit_usage", f"{title!r} can't be pinned: {'; '.join(problems)}")
-    tmp.replace(Path(cache) / f"{sha}.pdf")
+    if not here:
+        tmp.replace(Path(cache) / f"{sha}.pdf")
     return scan
 
 
@@ -901,10 +921,19 @@ _BREAK_TAGS = frozenset({"br", "hr", "p", "div", "center", "blockquote", "poem"}
 _KNOWN_TAGS = frozenset({"table", "tr", "td", "th", "math", "chem", "ce", "score", "gallery", "timeline", "hiero", "code",
                          "pre", "nowiki", "syntaxhighlight", "s", "del", "ins", "includeonly", "onlyinclude",
                          "pagequality", "ref"})
+# ``_REF`` takes ``<ref name="s. 3/4" />`` for an opening tag, because of the slash in the name, and everything up
+# to the next note's end with it. It stays as it is for the articles; a scanned page has this one.
+_PAGE_REF = re.compile(r"<ref\b[^>]*/>|<ref\b[^>]*>.*?</ref\s*>", re.S | re.I)
+# A table that runs over several pages is opened in the page's header; its rows are what is left in the body.
+_TABLE_OPENS = re.compile(r"(?<!\{)\{\|")
+_TABLE_ENDS = re.compile(r"\|\}(?!\})")
+_TABLE_ROW = re.compile(r"^\s*\|", re.M)
 _ANY_TAG = re.compile(r"</?([A-Za-z][A-Za-z0-9]*)\b[^<>]*>")
-# The templates a scanned page may use: those that show their one argument in place, and those that show no words.
+# The templates a scanned page may use: those that show their one argument, in place or centred on a line of its
+# own, and those that show no words.
 # One that corrects the print, or marks a word cut by the end of the page, never belongs here.
-_PAGE_TEXT_TEMPLATES = frozenset({"sentrert", "midtstilt", "nowrap", "mindre"})
+_PAGE_TEXT_TEMPLATES = frozenset({"nowrap", "mindre"})
+_PAGE_BLOCK_TEMPLATES = frozenset({"sentrert", "midtstilt"})
 _PAGE_SPACE_TEMPLATES = frozenset({"blank linje", "tomrad", "linje"})
 _CATEGORIES = frozenset({"category", "kategori", "kategória", "หมวดหมู่", "thể loại"})
 _PICTURE = re.compile(r"\.(?:jpe?g|png|gif|svg|tiff?|webp|xcf|pdf|djvu)\s*$", re.I)
@@ -930,8 +959,13 @@ def wikisource_page_text(raw: str, place: str) -> str:
         return PackError("kit_scan", f"{place}: the page has {what}, so its text can't be compared with the scan; "
                                      "take another page")
 
-    t = _NOINCLUDE.sub("", raw.replace("\r\n", "\n"))
-    t = _REF.sub("", _COMMENT.sub("", t))
+    def outside(m: re.Match[str]) -> str:
+        if len(_TABLE_OPENS.findall(m.group(0))) > len(_TABLE_ENDS.findall(m.group(0))):
+            raise refuse("a table")
+        return ""
+
+    t = _NOINCLUDE.sub(outside, raw.replace("\r\n", "\n"))
+    t = _PAGE_REF.sub("", _COMMENT.sub("", t))
     t = re.sub(r"<nowiki\s*/>", "", t, flags=re.I)
 
     def tag(m: re.Match[str]) -> str:
@@ -948,11 +982,15 @@ def wikisource_page_text(raw: str, place: str) -> str:
         name, pos, named = _template_args(m.group(0)[2:-2])
         if name in _PAGE_SPACE_TEMPLATES:
             return "\n"
-        if name not in _PAGE_TEXT_TEMPLATES:
+        if name not in _PAGE_TEXT_TEMPLATES | _PAGE_BLOCK_TEMPLATES:
             raise refuse(f"the template {{{{{name[:40]}}}}}")
         if named or len(pos) != 1:
             raise refuse(f"the template {{{{{name}}}}} with more than its text")
-        return pos[0]
+        if name in _PAGE_BLOCK_TEMPLATES:
+            return f"\n{pos[0]}\n"
+        # The wiki keeps the spaces around an argument without a name, and one may be all that parts two words.
+        shown = m.group(0)[2:-2].partition("|")[2]
+        return shown if shown.strip() == pos[0] else pos[0]
 
     t = _strip_nested(_TEMPLATE, t, template)
 
@@ -971,6 +1009,8 @@ def wikisource_page_text(raw: str, place: str) -> str:
     t = _EXT_LINK.sub(lambda m: m.group(1) or "", t)
     if any(mark in t for mark in ("{{", "}}", "[[", "]]")):
         raise refuse("markup the kit can't read")
+    if _TABLE_ROW.search(t):
+        raise refuse("a table")
     t = re.sub(r"__[A-Z]+__|^-{4,}", "", t, flags=re.M)
     t = _HEADING.sub(lambda m: m.group(1), t.replace("'''", "").replace("''", ""))
     t = html.unescape(_LIST_MARK.sub("", t)).replace("\u00ad", "")

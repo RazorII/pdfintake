@@ -127,6 +127,7 @@ class ScanWeb:
 
         self.books, self.pages, self.other = books, pages, other
         self.licence: dict[str, Any] = {"LicenseShortName": {"value": "Public domain"}}
+        self.commons: dict[str, Any] = {}                # what Commons says otherwise about every file
         self.namespace = "Side"
         self.asked: list[str] = []                       # every address, in order
         self.files: list[str] = []                       # those of files
@@ -202,7 +203,9 @@ class ScanWeb:
             name = q["titles"].partition(":")[2]
             if name not in self.books:
                 return json.dumps({"query": {"pages": [{"missing": True}]}}).encode()
-            info = {"url": self.url(name) + "?utm_source=example", "size": len(self.books[name]), "extmetadata": self.licence}
+            pdf = self.books[name]
+            info = {"url": self.url(name) + "?utm_source=example", "size": len(pdf), "sha1": hashlib.sha1(pdf).hexdigest(),
+                    "extmetadata": self.licence, **self.commons}
             return json.dumps({"query": {"pages": [{"imageinfo": [info]}]}}).encode()
         if q.get("action") == "raw":
             return self.pages[list(self.pages)[int(q["oldid"]) - 9000]].encode("utf-8")

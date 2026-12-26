@@ -528,6 +528,7 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
     # A former font of the sweep's pages would draw the pack's own pages if it stayed.
     fonts = [f for f in c.fonts if f is not unneeded]
     added: list[str] = []
+    moved: list[str] = []
     if args.scan:
         s = C.pin_scan(args.scan, wiki=args.wiki, lang=tag, file_licence=args.file_licence, cache=work / pack_id / "texts")
         at = next((i for i, x in enumerate(scans) if (x.wiki, x.title) == (s.wiki, s.title)), None)
@@ -537,6 +538,12 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
             scans[at] = s                               # the page again: its text or its scan may have changed
         if at is None or s != c.scans[at]:
             added.append(C.scan_text_url(s.wiki, s.revid))
+        # One book is one file: when it was replaced on Commons, its other pages are in the new one too.
+        book = {"sha256": s.sha256, "bytes": s.bytes, "file_licence": s.file_licence}
+        for i, x in enumerate(scans):
+            if x.url == s.url and dataclasses.replace(x, **book) != x:
+                scans[i] = dataclasses.replace(x, **book)
+                moved.append(x.title)
     if args.wikipedia:
         items = [x.strip() for x in args.wikipedia.split(",") if x.strip()]
         for t in C.pin_wikipedia(tag, items):
@@ -561,6 +568,8 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
                    both, sweep, tuple(scans))
     C.save(new, cfile)
     return {"corpus": str(cfile), "added": added, **({"removed": [unneeded["url"]]} if unneeded is not None else {}),
+            # The pages that now name the book's new file: the author looks whether each still shows its text.
+            **({"moved": moved} if moved else {}),
             "texts": len(texts), "fonts": len(fonts),
             "pages": dict(new.pages), **({"bilingual": C.bilingual_json(both)} if both is not None else {}),
             **({"sweep_mixed": dataclasses.asdict(sweep)} if sweep is not None else {}),

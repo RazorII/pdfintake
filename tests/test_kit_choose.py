@@ -1180,6 +1180,45 @@ def test_scanned_pages_must_come_from_three_books_and_hold_every_group(tmp_path:
         assert info.value.code == "kit_scans"
 
 
+def test_a_scanned_page_may_be_in_any_language_the_pack_names_and_is_read_in_its_own(tmp_path: Path):
+    """In a secondary one too. The readers get the page's language, not the pack's first."""
+    hu = M.parse((REAL_PACKS / "hu" / "manifest.json").read_bytes(), base=M.parse((REAL_PACKS / "en" / "manifest.json").read_bytes()))
+    m = dataclasses.replace(hu, languages=({"tag": "hu", "iso639_3": "hun", "role": "primary"},
+                                           {"tag": "sv", "iso639_3": "swe", "role": "primary"},
+                                           {"tag": "da", "iso639_3": "dan", "role": "secondary"}))
+    pages = [dataclasses.replace(p, languages=(tag,)) for p, tag in
+             zip(_scan_pages(tmp_path, ["ősz őrlő tűz gyűrű 4521"] * 3), ("da", "sv", "hu"))]
+    B.check_scans(pages, m)
+    assert [[c.tag for c in plan.languages] for plan in B._plans(pages, m)] == [["da"], ["sv"], ["hu"]]
+    with pytest.raises(PdfIntakeError, match="scanned pages in da, and the hu pack names hu, sv") as info:
+        B.check_scans(pages, dataclasses.replace(m, languages=m.languages[:2]))
+    assert info.value.code == "kit_scans"
+
+
+def test_scans_in_a_language_the_pack_doesnt_name_stop_render_and_verify(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                         capsys: pytest.CaptureFixture[str]):
+    """A corpus.json can be written by hand, or the manifest can lose a language after a page was pinned."""
+    from pdfintake.kit import corpus as C
+
+    packs, work, web = fake_pack(tmp_path, monkeypatch, texts=["example 4521"])
+    scans = scan_web(monkeypatch, other=web)
+    common = ("en", "--packs", str(packs), "--work", str(work), "--json")
+    assert _run(capsys, "kit", "corpus", *common, *LATIN_PAGES)[0] == 0
+    cfile = packs / "en" / "corpus.json"
+    said = "it has scanned pages in sv, and the pack names en"
+    for lang, wrong in (("en", False), ("sv", True)):
+        c = C.load(cfile)
+        C.save(dataclasses.replace(c, scans=tuple(scans.scan(t, lang) for t in scans.pages)), cfile)
+        problems = _run(capsys, "kit", "verify", *common)[1]["problems"]
+        assert any(said in p for p in problems) is wrong, problems
+        scans.files.clear()
+        code, out = _run(capsys, "kit", "render", *common)
+        if wrong:
+            assert code == 2 and said in out["error"]["message"] and not scans.files, out
+        else:
+            assert code == 0 and out["by_kind"]["scan"] == 3, out
+
+
 def test_every_kit_command_with_scanned_pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                               capsys: pytest.CaptureFixture[str], network_attempts: list[tuple[str, str]]):
     """From ``kit corpus --scan`` to the re-bench in CI, on a made-up engine and three made-up books."""
@@ -1372,9 +1411,11 @@ def test_the_sweep_counts_its_own_pages_per_script_and_leaves_bilingual_ones_out
         "prose": OWN_LINE, "mixed_script": f"{OWN_LINE}\nΈνα παράδειγμα",
         # A stray letter of another script in the prose doesn't make it the page's script.
         "mixed_sweep": f"{OWN_LINE} π\n{THAI_LINE}", "bilingual": f"{OWN_LINE}\n{GERMAN_LINE}"})
+    # A scanned page is on neither side, with a foreign line and without one.
+    pages += [p for truth in (OWN_LINE, f"{OWN_LINE}\n{THAI_LINE}") for p in _sweep_pages(tmp_path, {"scan": truth})]
     reads = [build.engine_read("eng", ["some line", "another line"], conf=0.3) for _ in pages]
     out = B.mixed_script_sweep(pages, None, platform_key=KEY, osd=_ThaiOsd(), eng_reads=reads)  # type: ignore[arg-type]
-    assert out["pages"] == {"mixed": 2, "latin": 1, "not_counted": 1, "mixed_by_script": {"Greek": 1, "Thai": 1}}
+    assert out["pages"] == {"mixed": 2, "latin": 1, "not_counted": 3, "mixed_by_script": {"Greek": 1, "Thai": 1}}
     assert {json.dumps(g["hits_by_script"]) for g in out["grid"]} == {'{"Greek": 0, "Thai": 1}'}
     assert {(g["recall"], g["false_positive_rate"]) for g in out["grid"]} == {(0.5, 1.0)}
     # Script names are keys, and no line of a page is in it.

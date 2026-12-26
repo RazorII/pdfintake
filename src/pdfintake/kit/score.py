@@ -43,6 +43,11 @@ floor doesn't apply there, and ``bench.json`` keeps its counts.
 exactly right in what the readers picked (``bilingual_words``). The fills are left out: they write a word the
 pick got wrong once more, right, and a figure over both would hide that the page's own line is still wrong.
 
+**A scanned page** (``render``) is print, and print splits words over two lines, while the proofread text it is
+compared with has them whole. So the read's split words are put together first (``join_line_ends``), and every
+figure is taken from that one text; the truth stays as it is. ``scan_counts`` holds its words and digit runs as
+counts, because the bench adds the pages up. No other kind of page is touched.
+
 **The second script's words** count for a pack that names two scripts, on its mixed pages only. The
 page's main figure looks at the first script alone, so a reader that writes every English line of a
 Thai page in Thai letters would lose nothing by it. A word here is a run of two or more letters of the
@@ -56,7 +61,7 @@ import difflib
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -70,6 +75,7 @@ if TYPE_CHECKING:
 
 _EDGE = re.compile(r"^[\W_]+|[\W_]+$")
 _DIGITS = re.compile(r"[0-9]+")
+_LINE_HYPHENS = "-\u2010\u00ad"           # what a print's line may end with inside a word; the last is a soft hyphen
 
 MIN_MEASURABLE = 20     # read characters a condition needs before a group's figure is measured there
 MIN_SPAN = 4            # matching skeleton clusters in a row that make a span an engine read (trigram, char)
@@ -96,6 +102,8 @@ class PageScore:
     words_second: float | None = None
     # A bilingual page's words with one of the second language's letters: [exactly right, in the truth].
     bilingual_counts: list[int] | None = None
+    # A scanned page's words and digit runs: [found in the read, in the truth] each.
+    scan_counts: dict[str, list[int]] | None = None
 
 
 def primary_metric(script: str) -> str:
@@ -262,6 +270,44 @@ def bilingual_words(truth: str, text: str, letters: str) -> tuple[int, int]:
     return sum(1 for i, _j in _in_order(want, have) if i in counted), len(counted)
 
 
+def join_line_ends(read: str, truth_words: Collection[str]) -> str:
+    """``read`` with the words put together that the print splits over two lines. ``truth_words`` are the truth's
+    (``_word_counts``).
+
+    A split is a line that ends in a letter and a hyphen before a line that starts with a letter; empty lines
+    between them don't count. Of its three forms, joined, joined with the hyphen (``nord-norsk``) and left as it
+    is, the first one that the truth holds is taken, and joined when it holds none. No letter is changed, so a
+    half that was misread stays misread."""
+    def held(word: str) -> bool:
+        return _EDGE.sub("", _norm(word)).casefold() in truth_words
+
+    out: list[str] = []
+    for line in (ln.strip() for ln in read.splitlines()):
+        if not line:
+            continue
+        last = out[-1] if out else ""
+        if not (len(last) > 1 and last[-1] in _LINE_HYPHENS and last[-2].isalpha() and line[0].isalpha()):
+            out.append(line)
+            continue
+        first, *rest = line.split(None, 1)
+        half = last[:-1].rsplit(None, 1)[-1]
+        joint = ""
+        if not held(half + first):
+            hyphen = next((h for h in "-\u2010\u2011" if held(f"{half}{h}{first}")), None)
+            if hyphen is not None:
+                joint = hyphen
+            elif held(half) and held(first):
+                out.append(line)
+                continue
+        out[-1] = f"{last[:-1]}{joint}{first}"
+        out += rest
+    return "\n".join(out)
+
+
+def _found(truth: Counter[str], read: Counter[str]) -> list[int]:
+    return [sum(min(n, read.get(k, 0)) for k, n in truth.items()), sum(truth.values())]
+
+
 def _word_counts_for(truth: str, read: str, chars: frozenset[str]) -> tuple[int, int, int]:
     tw, rw = _edged(_prep(truth)), _edged(_prep(read))
     total = sum(sum(_kept(w, chars).values()) for w in tw)
@@ -340,6 +386,11 @@ def score_page(page: "BenchPage", ocr: "PageOCR", fills: bool, must: Sequence["M
     script; its words are looked for on a mixed page, when it is a script written with spaces."""
     text = read_text(ocr, fills)
     truth = page.truth
+    scan: dict[str, list[int]] | None = None
+    if page.kind == "scan":
+        text = join_line_ends(text, _word_counts(truth))
+        scan = {"words": _found(_word_counts(truth), _word_counts(text)) if script in WORD_SCRIPTS else [0, 0],
+                "digits": _found(_digit_runs(truth), _digit_runs(text))}
     words = word_recall(truth, text, script) if script in WORD_SCRIPTS and _word_counts(truth) else None
     tri = trigram_recall(truth, text, script) if _trigram_counts(truth, script) else None
     digits = digit_run_recall(truth, text) if _digit_runs(truth) else None
@@ -352,4 +403,4 @@ def score_page(page: "BenchPage", ocr: "PageOCR", fills: bool, must: Sequence["M
         found = [n, got] if n else None
     both = list(bilingual_words(truth, read_text(ocr, False), page.letters)) if page.letters else None
     return PageScore(page.id, page.cond, words, tri, digits, figures, round(seconds, 4), counts, found,
-                     found[1] / found[0] if found else None, both)
+                     found[1] / found[0] if found else None, both, scan)

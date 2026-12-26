@@ -140,3 +140,41 @@ def test_a_bilingual_page_is_counted_before_the_fills(tmp_path: Path):
     got = S.score_page(page, ocr, True, [], "Latin")
     assert got.bilingual_counts == [0, 1] and got.words == 1.0
     assert S.score_page(_bench_page(tmp_path, "prose", truth), ocr, True, [], "Latin").bilingual_counts is None
+
+
+# --------------------------------------------------------------------------- words split over two lines on a scan
+
+@pytest.mark.parametrize(("read", "truth", "want"), [
+    ("Vi fore-\ntrekker det", "Vi foretrekker det", "Vi foretrekker\ndet"),
+    ("Vi fore\u2010\n\n  trekker det", "Vi foretrekker det", "Vi foretrekker\ndet"),
+    ("Vi fore\u00ad\ntrekker, det", "Vi foretrekker, det", "Vi foretrekker,\ndet"),
+    ("en nord-\nnorsk by", "en nord-norsk by", "en nord-norsk\nby"),
+    ("en nord\u2010\nnorsk by", "en nord-norsk by", "en nord-norsk\nby"),
+    ("nord-\nog sørover", "nord- og sørover", "nord-\nog sørover"),
+    ("Fore-\nTrekker", "foretrekker", "ForeTrekker"),                        # compared as the words are, any case
+    ("Vi fere-\ntrekker det", "Vi foretrekker det", "Vi feretrekker\ndet"),   # a misread half stays misread
+    ("mellom-\nliggen-\nde", "mellomliggende", "mellomliggende"),
+    ("Hun kom -\nog gikk", "Hun kom - og gikk", "Hun kom -\nog gikk"),
+    ("Hun kom \u2013\nog gikk", "Hun kom \u2013 og gikk", "Hun kom \u2013\nog gikk"),
+    ("side 1914-\n1918", "side 1914-1918", "side 1914-\n1918"),
+    ("del A-\n12", "del A-12", "del A-\n12"),
+    ("slutt-", "slutt-", "slutt-"), ("", "x", "")])
+def test_a_word_split_over_two_lines_takes_the_form_the_truth_has(read: str, truth: str, want: str):
+    assert S.join_line_ends(read, S._word_counts(truth)) == want
+
+
+def test_every_figure_of_a_scan_sees_the_joined_text(tmp_path: Path):
+    ring = MustSurvive("a-ring", "åÅ", "word", 0.9)
+    page = dataclasses.replace(_bench_page(tmp_path, "scan", "Vi går bortover mot gården 4521 meter"), cond="real")
+    s = S.score_page(page, _ocr(["Vi går bort-", "over mot går-", "den 4521 meter"]), True, [ring], "Latin")
+    assert s.scan_counts == {"words": [7, 7], "digits": [1, 1]} and s.words == s.digits == 1.0
+    assert s.must_counts == {"a-ring": [2, 2, 2]}
+    # A letter that was misread before the hyphen is still lost, and the word with it.
+    lost = S.score_page(page, _ocr(["Vi går bort-", "over mot gar-", "den 4521 meter"]), True, [ring], "Latin")
+    assert lost.scan_counts == {"words": [6, 7], "digits": [1, 1]} and lost.must_counts == {"a-ring": [2, 2, 1]}
+
+
+@pytest.mark.parametrize("kind", ["prose", "form", "microprint", "mixed_script", "bilingual", "mixed_sweep"])
+def test_a_hyphen_at_a_line_end_stays_on_every_other_page(kind: str, tmp_path: Path):
+    s = S.score_page(_bench_page(tmp_path, kind, "Vi foretrekker det"), _ocr(["Vi fore-", "trekker det"]), True, [], "Latin")
+    assert s.words == pytest.approx(2 / 3) and s.scan_counts is None

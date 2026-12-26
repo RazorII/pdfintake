@@ -715,9 +715,13 @@ def test_the_sweeps_font_is_none_of_the_packs_two(tmp_path: Path):
     every = latin_chars() + "".join(map(chr, sorted(scripts.SCRIPTS["Thai"].required)))
     _without, asked, texts, fonts = sweep_corpus(tmp_path, ["hu"], foreign=every)
     asked = dataclasses.replace(asked, fonts=asked.fonts[:2])
-    with pytest.raises(PdfIntakeError, match="Latin: 1 corpus font covers it") as info:
+    with pytest.raises(PdfIntakeError, match="Latin: 1 corpus font covers it.*; ExampleThai isn't counted") as info:
         R.render_pages(asked, fonts[:2], tmp_path / "pages", texts=texts, scripts=["Latin"])
     assert info.value.code == "kit_fonts_too_few"
+    # Without Thai it is the wrong font: another Latin one wouldn't help.
+    fonts[0].write_bytes(build.box_font(latin_chars(), family="Example Thai"))
+    with pytest.raises(PdfIntakeError, match=r"ExampleThai-Regular\.ttf \(ExampleThai\) can't draw the Thai lines"):
+        R.render_pages(asked, fonts[:2], tmp_path / "pages", texts=texts, scripts=["Latin"])
 
 
 def test_a_page_for_the_sweep_is_prose_with_thai_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

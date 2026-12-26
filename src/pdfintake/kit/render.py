@@ -445,7 +445,10 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
     if scripts:
         problems = font_coverage_problems(fonts, scripts)
         if problems:
-            raise PdfIntakeError("kit_fonts_too_few", "corpus.json pins too few fonts: " + "; ".join(problems)
+            if sweep_font is not None and fonts:
+                _sweep_font(corpus, sweep_font, _load_fonts(fonts), scripts)       # a wrong font there comes first
+            note = f"; {sweep.font} isn't counted, it draws only the pages for the mixed-script sweep" if sweep else ""
+            raise PdfIntakeError("kit_fonts_too_few", "corpus.json pins too few fonts: " + "; ".join(problems) + note
                             + " (pin more with `pdfintake kit corpus --font URL`)", problems=problems)
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)

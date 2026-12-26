@@ -427,13 +427,20 @@ def _bilingual(args: argparse.Namespace, current: Any) -> Any:
     return C.Bilingual(new["lang"], new["pages"], new.get("letters"), new.get("floor"))
 
 
-def _sweep_mixed(args: argparse.Namespace, current: Any) -> Any:
-    """The corpus's pages for the mixed-script sweep after ``--sweep-mixed``. Their font is the call's one
-    ``--font``; without one it stays, while the script stays."""
+def _sweep_mixed(args: argparse.Namespace, corpus: Any) -> tuple[Any, dict[str, Any] | None]:
+    """The corpus's pages for the mixed-script sweep after ``--sweep-mixed``, and the font they no longer need.
+    Their font is the call's one ``--font``; without one it stays, while the script stays. A font of the pack's
+    own is refused: the older pages would come out without it."""
     from . import corpus as C
 
+    current = corpus.sweep_mixed
+    held = next((f for f in corpus.fonts if f["family"] == current.font), None) if current is not None else None
     if not args.sweep_mixed:
-        return current
+        if held is not None and any(C.font_family(u) == held["family"] and u != held["url"] for u in args.font or ()):
+            raise UsageError("kit_usage", f"{held['family']} is the font of the pages for the mixed-script sweep; to "
+                                          "pin another file of it, give --sweep-mixed "
+                                          f"{current.script}={current.pages} in the same call")
+        return current, None
     script, _, pages = args.sweep_mixed.partition("=")
     script = script.strip()
     if not script or not pages.strip().isdecimal():
@@ -443,6 +450,8 @@ def _sweep_mixed(args: argparse.Namespace, current: Any) -> Any:
                                       "pin the pack's own fonts in a call of their own")
     if args.font:
         family = C.font_family(args.font[0])
+        if held is not None and held["url"] == args.font[0]:
+            family, held = held["family"], None                      # the same font again: nothing to take out
     elif current is not None and current.script == script:
         family = current.font
     else:
@@ -452,7 +461,13 @@ def _sweep_mixed(args: argparse.Namespace, current: Any) -> Any:
     if problems:
         raise UsageError("kit_usage", "the pages for the mixed-script sweep can't be asked for like this: "
                                       f"{'; '.join(problems)}")
-    return C.SweepMixed(**new)
+    own = [f for f in corpus.fonts if current is None or f["family"] != current.font]
+    if args.font and any(f["url"] == args.font[0] or f["family"] == family for f in own):
+        raise UsageError("kit_usage", f"the corpus already lists the font {family} for the pack's own pages, and the "
+                                      f"font of the {script} lines draws no other page; give --font a font that has "
+                                      f"{script} and that the pack doesn't use. If {family} was pinned only for these "
+                                      "pages, take it out of the fonts in corpus.json first")
+    return C.SweepMixed(**new), held if args.font else None
 
 
 def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
@@ -468,7 +483,7 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
     c = C.load(cfile) if cfile.is_file() else C.empty()
     # The second language of the bilingual pages is the one language beside them that may have texts.
     both = _bilingual(args, c.bilingual)
-    sweep = _sweep_mixed(args, c.sweep_mixed)
+    sweep, unneeded = _sweep_mixed(args, c)
     planned = C.Corpus(c.corpus_id, c.texts, c.fonts, c.pages, both, sweep)
     asked = C.pack_problem(planned, named) or C.sweep_problem(planned, m.scripts)
     if asked:
@@ -488,7 +503,8 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
             raise UsageError("kit_usage", f"the corpus has no text in the pack's own language ({', '.join(named)}) "
                                           "yet; pin one first, then ask for the bilingual pages")
     texts = list(c.texts)
-    fonts = list(c.fonts)
+    # A former font of the sweep's pages would draw the pack's own pages if it stayed.
+    fonts = [f for f in c.fonts if f is not unneeded]
     added: list[str] = []
     if args.wikipedia:
         items = [x.strip() for x in args.wikipedia.split(",") if x.strip()]
@@ -513,7 +529,8 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
     new = C.Corpus(args.corpus_id or c.corpus_id, tuple(texts), tuple(fonts), _pages(args.pages, dict(c.pages)),
                    both, sweep)
     C.save(new, cfile)
-    return {"corpus": str(cfile), "added": added, "texts": len(texts), "fonts": len(fonts),
+    return {"corpus": str(cfile), "added": added, **({"removed": [unneeded["url"]]} if unneeded is not None else {}),
+            "texts": len(texts), "fonts": len(fonts),
             "pages": dict(new.pages), **({"bilingual": C.bilingual_json(both)} if both is not None else {}),
             **({"sweep_mixed": dataclasses.asdict(sweep)} if sweep is not None else {}),
             "ref": C.corpus_ref(new),
@@ -1180,8 +1197,8 @@ def register(subparsers: "argparse._SubParsersAction") -> None:
                    help="the share of those words a reader set must get right in every condition")
     p.add_argument("--sweep-mixed", metavar="SCRIPT=PAGES",
                    help="also render pages (1 to 50) of a Latin pack with lines in SCRIPT, drawn with the call's one "
-                        "--font, which no other page uses; only `kit bench --sweep` reads them. To take them back, "
-                        "delete the sweep_mixed key from corpus.json")
+                        "--font, which no other page uses; only `kit bench --sweep` reads them. Another --font replaces "
+                        "it. To take the pages back, delete the sweep_mixed key and its font from corpus.json")
     p.add_argument("--corpus-id", help="the corpus id (default public-v1)")
 
     p = sub.add_parser("render", help="render the bench pages into the work folder")

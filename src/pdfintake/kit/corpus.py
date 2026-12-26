@@ -116,7 +116,7 @@ class Bilingual:
 class SweepMixed:
     """The pages with lines in ``script`` that a corpus asks for, for the mixed-script sweep alone. ``font`` is the
     family of the corpus font that draws those lines; no other page is drawn with it, so asking for these
-    pages changes none of the others."""
+    pages changes none of the others. ``kit corpus`` refuses a font that the pack's own pages already use."""
 
     script: str
     pages: int
@@ -783,7 +783,9 @@ def _problems(data: Any) -> list[str]:
             n = sum(isinstance(f, dict) and f.get("family") == family for f in fonts)
             if n != 1:
                 out.append(f"$.sweep_mixed.font: it must name one of the fonts, and {n or 'none'} of them "
-                           f"{'are' if n else 'is'} of the family {family!r}")
+                           f"{'are' if n else 'is'} of the family {family!r}; "
+                           + ("leave only the one that draws the sweep's lines" if n else
+                              "put its font back, or delete the sweep_mixed key too"))
     return out
 
 

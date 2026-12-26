@@ -18,7 +18,7 @@ from pdfintake.errors import IntegrityError, PackError, UsageError
 from pdfintake.kit import cli
 from pdfintake.kit import corpus as C
 from pdfintake.langpacks import manifest as M
-from test_kit_render import FONT_URL, THAI_FONT_URL, WIKITEXT, FakeWeb, latin_font, thai_font
+from test_kit_render import FONT2_URL, FONT_URL, THAI_FONT_URL, WIKITEXT, FakeWeb, latin_font, latin_font2, thai_font
 
 FIXTURE_PACKS = Path(__file__).resolve().parent / "fixtures" / "packs"
 PACKS = Path(__file__).resolve().parent.parent / "packs"
@@ -634,8 +634,8 @@ def test_the_sweep_key_is_read_and_written_as_it_stands(tmp_path: Path):
     ((), {"pages": 51}, ".pages: a whole number from 1 to 50"),
     ((), {"pages": True}, ".pages: a whole number"),
     ((), {"font": 7}, ".font: the family of one of the fonts"),
-    ((), {"font": "ExampleSerif"}, "none of them is of the family 'ExampleSerif'"),
-    ((THAI_FONT_URL, THAI_FONT_URL.replace("Regular", "Bold")), {}, "2 of them are of the family 'ExampleThai'"),
+    ((), {"font": "ExampleSerif"}, "none of them is of the family 'ExampleSerif'; put its font back, or delete"),
+    ((THAI_FONT_URL, THAI_FONT_URL.replace("Regular", "Bold")), {}, "2 of them are of the family 'ExampleThai'; leave only the one"),
 ])
 def test_the_sweep_key_is_checked_strictly(urls: tuple[str, ...], change: dict, said: str):
     with pytest.raises(PackError) as exc:
@@ -691,3 +691,71 @@ def test_kit_corpus_asks_for_the_sweeps_pages(tmp_path: Path, monkeypatch: pytes
     assert code == 0 and out["sweep_mixed"] == {**SWEEP, "pages": 3}, out
     code, out = run("--sweep-mixed", "Greek=1")
     assert code == 2 and "a font that has Greek" in out["error"]["message"], out
+
+
+def test_kit_corpus_keeps_the_sweeps_font_and_the_packs_own_apart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                  capsys: pytest.CaptureFixture[str]):
+    """A font of the pack's own that drew the sweep's lines would be missing on the older pages, and a former font
+    of the sweep that stayed in the corpus would draw them."""
+    thai2 = THAI_FONT_URL.replace("Regular", "Bold")
+    release2 = FONT_URL.replace("ExampleSans-Regular", "ExampleSans-Bold")
+    packs = _packs(tmp_path)
+    web = FakeWeb({FONT_URL: latin_font(), FONT2_URL: latin_font2(), THAI_FONT_URL: thai_font(), thai2: thai_font(),
+                   release2: latin_font()})
+    monkeypatch.setattr(C, "_http_get", web)
+    cfile = packs / "hu" / "corpus.json"
+
+    def run(*argv: str) -> tuple[int, dict]:
+        code = cli.main(["kit", "corpus", "hu", "--packs", str(packs), *argv])
+        return code, json.loads(capsys.readouterr().out)
+
+    def refused(said: str, *argv: str) -> None:
+        before, asked = cfile.read_bytes(), len(web.calls)
+        code, out = run(*argv)
+        assert code == 2 and said in out["error"]["message"], out
+        assert cfile.read_bytes() == before and len(web.calls) == asked       # before anything is fetched
+
+    def fonts() -> list[str]:
+        return [f["url"] for f in C.load(cfile).fonts]
+
+    code, plain = run("--wikipedia", "Q1", "--font", FONT_URL, "--font", FONT2_URL)
+    assert code == 0, plain
+    # Neither the pinned file nor another one of its family.
+    for url in (FONT_URL, release2):
+        refused("already lists the font ExampleSans for the pack's own pages", "--sweep-mixed", "Thai=2", "--font", url)
+
+    code, out = run("--sweep-mixed", "Thai=2", "--font", THAI_FONT_URL)
+    assert code == 0 and "removed" not in out and fonts() == [FONT_URL, FONT2_URL, THAI_FONT_URL], out
+    asked = C.load(cfile)
+    code, out = run("--sweep-mixed", "Thai=2", "--font", THAI_FONT_URL)                      # the same call again
+    assert code == 0 and out["added"] == [] and "removed" not in out and C.load(cfile) == asked, out
+    refused("already lists the font ExampleSerif", "--sweep-mixed", "Thai=2", "--font", FONT2_URL)
+    refused("give --sweep-mixed Thai=2 in the same call", "--font", thai2)
+
+    # Another file of the same family takes the first one's place.
+    code, out = run("--sweep-mixed", "Thai=3", "--font", thai2)
+    assert code == 0 and out["added"] == [thai2] and out["removed"] == [THAI_FONT_URL], out
+    assert fonts() == [FONT_URL, FONT2_URL, thai2] and C.load(cfile).sweep_mixed == C.SweepMixed("Thai", 3, "ExampleThai")
+
+    # Taking the pages back as the help says gives the corpus there was before.
+    data = json.loads(cfile.read_text(encoding="utf-8"))
+    del data["sweep_mixed"]
+    data["fonts"] = [f for f in data["fonts"] if f["family"] != "ExampleThai"]
+    assert C.corpus_ref(C.from_json(data)) == plain["ref"]
+    assert cli.main(["kit", "corpus", "--help"]) == 0
+    assert "delete the sweep_mixed key and its font from corpus.json" in " ".join(capsys.readouterr().out.split())
+
+
+def test_a_wrong_font_for_the_sweep_leaves_the_corpus_with_the_right_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                         capsys: pytest.CaptureFixture[str]):
+    packs = _packs(tmp_path)
+    monkeypatch.setattr(C, "_http_get", FakeWeb({FONT_URL: latin_font(), FONT2_URL: latin_font2(), THAI_FONT_URL: thai_font()}))
+    cfile = packs / "hu" / "corpus.json"
+    refs = []
+    for name, first in (("wrong", [FONT2_URL, THAI_FONT_URL]), ("right", [THAI_FONT_URL])):
+        cfile.unlink(missing_ok=True)
+        for argv in (["--wikipedia", "Q1", "--font", FONT_URL], *(["--sweep-mixed", "Thai=2", "--font", u] for u in first)):
+            assert cli.main(["kit", "corpus", "hu", "--packs", str(packs), *argv]) == 0, name
+            capsys.readouterr()
+        refs.append(C.corpus_ref(C.load(cfile)))
+    assert refs[0] == refs[1]

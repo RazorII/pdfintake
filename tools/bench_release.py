@@ -15,7 +15,8 @@
 ``small``) into DIR, and writes ``inputs.json``: the SHA-256 of every page image, the corpus pin of
 every pack, and the dataset revision those pins make. The page truth is corpus text, so DIR stays
 outside the repo. Every version is then read from the same bytes: ``run`` checks each page against
-``inputs.json`` before it reads anything.
+``inputs.json`` before it reads anything. The pages for the mixed-script sweep and the scanned book pages
+aren't part of this benchmark: they are neither copied nor read, and neither is their text.
 
 **run** measures one release:
 
@@ -31,9 +32,9 @@ outside the repo. Every version is then read from the same bytes: ``run`` checks
    (``--fetch auto``) and sets the cache up. Then the measured cache gets a copy of ``packs/``,
    ``tessdata/``, ``canary/`` (and ``thorough/``) and an empty ``work/``, so no page is read from a cache.
 4. Every page runs alone, one ``pdfintake run`` at a time (``python -I -m pdfintake``,
-   ``ORT_DISABLE_TELEMETRY=1``, a scratch ``HOME``), with ``--force-lang <pack> --fetch never`` and
+   ``ORT_DISABLE_TELEMETRY=1``, a scratch ``HOME``), with ``--force-lang <language> --fetch never`` and
    ``--no-thorough`` (``--thorough`` for the thorough variant). Its wall time is the time to the end of
-   that process.
+   that process. The language is the page's own (``page_lang``): the pack's id for a pack of one language.
 5. The output's text layer (pdfium, here, the same for every version) is scored against the page's
    truth: character accuracy is 1 - CER (Levenshtein distance over the truth's length, whitespace runs
    folded to one space, NFC), digit accuracy the same over the digits alone (any script's digits as
@@ -49,15 +50,20 @@ outside the repo. Every version is then read from the same bytes: ``run`` checks
    A run file under ``docs/benchmarks`` is published, so it keeps a reduced block (``public_conditions``):
    the start date with no time of day, other busy processes as a count, no failure messages and no room
    temperature. ``run`` writes it reduced there, and ``record`` reduces one that isn't.
+   Without ``--date`` the run is dated the day those conditions start on, which is after the wait.
 
 Per pack, the figures are pooled over its pages (errors over characters; mean seconds and KB). The
 release's figures, the ones ``history.json`` gets, are the plain mean of the per-pack figures, so
 each pack counts the same whatever its page count. The run file (``docs/benchmarks/<name>.json``)
 keeps every pack's figures by condition and by page kind, and each page's scores; never any text.
+Bilingual pages count in none of these figures or page counts: they get a block of their own per pack,
+``bilingual``, so adding them moves no average.
 
 **record** adds a run to ``docs/benchmarks/history.json`` (then run ``scripts/bench_history.py render``).
-It refuses a run that didn't read every pack the inputs pin. **no-run** adds a release that has no run,
-with the reason. **table** redraws the per-pack table in ``docs/benchmarks.md`` (between
+It refuses a run that didn't read every pack in ``packs/``, unless it read an older set of pages in full:
+its dataset is in the history already, and it read the packs of that entry's run. So a release can be
+recorded twice, on its own pages and on the ones before them, and the older line on the chart goes on.
+**no-run** adds a release that has no run, with the reason. **table** redraws the per-pack table in ``docs/benchmarks.md`` (between
 ``<!-- bench-packs:start -->`` and ``<!-- bench-packs:end -->``) from the newest release's runs in
 ``history.json``; ``--check`` only says whether it is current.
 
@@ -93,6 +99,10 @@ VARIANTS = ("standard", "thorough")
 DEPS = ("release-day", "today")
 CONDITIONS = ("clean", "scan", "small")
 KINDS = ("prose", "form", "microprint", "mixed_script")
+# The kinds of page that count in no average (the kit's KINDS_APART). Bilingual pages are read and get figures of
+# their own; the other two aren't part of this benchmark, so neither the pages nor their text are used.
+KINDS_APART = ("bilingual", "mixed_sweep", "scan")
+KINDS_UNREAD = tuple(k for k in KINDS_APART if k != "bilingual")
 CACHE_PARTS = ("packs", "tessdata", "canary")
 RUN_TIMEOUT_S = 1800.0
 INPUTS_FILE = "inputs.json"
@@ -215,20 +225,24 @@ def _mean(values: Iterable[float | None]) -> float | None:
 
 def summarize(pages: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Per pack (overall, by condition, by page kind), and the release's figures: the plain mean of
-    the per-pack figures, so every pack counts the same."""
+    the per-pack figures, so every pack counts the same. The kinds in KINDS_APART are in none of these;
+    a pack's bilingual pages are pooled in its own block, ``bilingual``."""
     packs: dict[str, Any] = {}
-    for pid in sorted({p["pack"] for p in pages}):
-        mine = [p for p in pages if p["pack"] == pid]
+    counted = [p for p in pages if p["kind"] not in KINDS_APART]
+    for pid in sorted({p["pack"] for p in pages if p["kind"] not in KINDS_UNREAD}):
+        mine = [p for p in counted if p["pack"] == pid]
+        both = [p for p in pages if p["pack"] == pid and p["kind"] == "bilingual"]
         packs[pid] = {
             "summary": pooled(mine),
             "by_condition": {c: pooled([p for p in mine if p["cond"] == c])
                              for c in CONDITIONS if any(p["cond"] == c for p in mine)},
             "by_kind": {k: pooled([p for p in mine if p["kind"] == k])
                         for k in KINDS if any(p["kind"] == k for p in mine)},
+            **({"bilingual": pooled(both)} if both else {}),
         }
     overall: dict[str, Any] = {name: _mean(packs[p]["summary"][name] for p in packs) for name in METRICS}
-    overall["pages"] = len(pages)
-    overall["failed"] = sum(1 for p in pages if not p.get("ok"))
+    overall["pages"] = len(counted)
+    overall["failed"] = sum(1 for p in counted if not p.get("ok"))
     overall["packs"] = sorted(packs)
     overall["aggregation"] = "mean of the per-pack figures; within a pack, pooled over its pages"
     return {"summary": overall, "packs": packs}
@@ -296,12 +310,14 @@ def cmd_render(args: argparse.Namespace) -> int:
             shutil.rmtree(dest)
         dest.mkdir(parents=True)
         index = json.loads((src / "pages.json").read_text(encoding="utf-8"))
+        index["pages"] = [p for p in index["pages"] if p["kind"] not in KINDS_UNREAD]
         for p in index["pages"]:
             shutil.copy2(src / p["png"], dest / p["png"])
             pages.append({"pack": pid, "id": p["id"], "cond": p["cond"], "kind": p["kind"],
                           "png": f"{pid}/{p['png']}", "sha256": file_sha256(dest / p["png"]),
-                          "truth_sha256": hashlib.sha256(p["truth"].encode("utf-8")).hexdigest()})
-        shutil.copy2(src / "pages.json", dest / "pages.json")
+                          "truth_sha256": hashlib.sha256(p["truth"].encode("utf-8")).hexdigest(),
+                          **({"languages": list(p["languages"])} if p.get("languages") else {})})
+        (dest / "pages.json").write_text(json.dumps(index, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         kit_version = kit_version or _kit_version()
     data = {"schema": 1, "dataset": dataset_pin(all_refs), "corpora": all_refs, "packs": ids,
             "kit": kit_version, "seed": 0, "digest": inputs_digest(pages), "pages": pages}
@@ -309,7 +325,17 @@ def cmd_render(args: argparse.Namespace) -> int:
     shutil.rmtree(work, ignore_errors=True)
     print(f"{len(pages)} pages of {len(ids)} pack(s) in {out}; dataset {data['dataset']['id']}"
           f"@{data['dataset']['revision']}, inputs {data['digest'][:16]}")
+    print(page_counts(pages))
     return 0
+
+
+def page_counts(pages: Sequence[Mapping[str, Any]]) -> str:
+    """How many pages each pack has, the bilingual ones apart, in one line."""
+    def said(some: Sequence[Mapping[str, Any]]) -> str:
+        both = sum(p["kind"] == "bilingual" for p in some)
+        return f"{len(some) - both}" + (f" and {both} bilingual" if both else "")
+    each = [f"{pid} {said([p for p in pages if p['pack'] == pid])}" for pid in dict.fromkeys(p["pack"] for p in pages)]
+    return f"pages per pack: {', '.join(each)}; in all {said(pages)}"
 
 
 def _kit_version() -> str | None:
@@ -323,7 +349,8 @@ def _kit_version() -> str | None:
 
 
 def load_inputs(folder: Path, packs: Sequence[str] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """inputs.json and the pages to read, each checked against its hash, with its truth."""
+    """inputs.json and the pages to read, each checked against its hash, with its truth. An entry names the page's
+    ``languages`` when its pack has several, or the page is bilingual."""
     data = json.loads((folder / INPUTS_FILE).read_text(encoding="utf-8"))
     want = list(packs or data["packs"])
     missing = sorted(set(want) - set(data["packs"]))
@@ -335,7 +362,7 @@ def load_inputs(folder: Path, packs: Sequence[str] | None) -> tuple[dict[str, An
         truths[pid] = {p["id"]: p["truth"] for p in index["pages"]}
     pages = []
     for p in data["pages"]:
-        if p["pack"] not in want:
+        if p["pack"] not in want or p["kind"] in KINDS_UNREAD:
             continue
         png = folder / p["png"]
         if file_sha256(png) != p["sha256"]:
@@ -447,8 +474,17 @@ def unfair_reason(flags: set[str], variant: str) -> str | None:
     return None
 
 
-def page_command(py: str, png: Path, out: Path, pack: str, variant: str, flags: set[str], *, fetch: str) -> list[str]:
-    cmd = [py, "-I", "-m", "pdfintake", "run", str(png), "-o", str(out), "--force-lang", pack, "--fetch", fetch]
+def page_lang(page: Mapping[str, Any]) -> str:
+    """What ``--force-lang`` gets for a page: its own languages (``sv``; ``hu,de`` for a bilingual page, the pack's
+    first, which picks the pack), or the pack's id where the inputs name none. An id that is no language would pick
+    the pack too, but leave the page's language to detection, and ``hu`` alone would leave out the repair a
+    bilingual page is there for. A release before 0.6.0 refuses ``nb``; it is measured only on the pages used until
+    0.5.9, which name no languages."""
+    return ",".join(page.get("languages") or ()) or str(page["pack"])
+
+
+def page_command(py: str, png: Path, out: Path, lang: str, variant: str, flags: set[str], *, fetch: str) -> list[str]:
+    cmd = [py, "-I", "-m", "pdfintake", "run", str(png), "-o", str(out), "--force-lang", lang, "--fetch", fetch]
     if variant == "thorough":
         cmd.append("--thorough")
     elif "--no-thorough" in flags:
@@ -553,10 +589,14 @@ def prepare(version: str, inputs: Mapping[str, Any], pages: Sequence[Mapping[str
             date: str | None = None, resume: bool = False, candidate: Path | None = None,
             log: Callable[[str], None] = print) -> dict[str, Any]:
     """Install ``version``, read its flags and set its cache up (untimed): the version's set-up, also
-    written to ``<root>/setup.json``. With ``resume``, a set-up that finished before is used as it is."""
+    written to ``<root>/setup.json``. With ``resume``, a set-up that finished before is used as it is; one made
+    for other pages is refused, because the pages scored so far go by their names and would be mixed up."""
     saved = r.root / "setup.json"
     if resume and saved.is_file():
         setup = json.loads(saved.read_text(encoding="utf-8"))
+        if (setup.get("inputs") or {}).get("digest") != inputs["digest"]:
+            raise BenchError(f"the scratch folder holds a run of v{version} on other pages; give this one another "
+                             "folder with --scratch")
         if setup.get("ready") and setup.get("version") == version and (
                 "no_run" in setup or Path(r.py).exists()):
             return setup
@@ -614,8 +654,8 @@ def prepare(version: str, inputs: Mapping[str, Any], pages: Sequence[Mapping[str
     for pid in packs:
         first = next(p for p in pages if p["pack"] == pid)
         log(f"v{version}: setting up {pid}")
-        rc, out, err, _ = r.read(page_command(r.py, first["path"], warm / f"{pid}.pdf", pid, variant, flags,
-                                              fetch="auto"), env_setup)
+        rc, out, err, _ = r.read(page_command(r.py, first["path"], warm / f"{pid}.pdf", page_lang(first), variant,
+                                              flags, fetch="auto"), env_setup)
         if rc != 0:
             raise BenchError(f"v{version}: the set-up run for {pid} failed (exit {rc}): {(err or out).strip()[-600:]}")
     shutil.rmtree(warm, ignore_errors=True)
@@ -642,7 +682,7 @@ def read_page(r: Runner, setup: Mapping[str, Any], page: Mapping[str, Any], *,
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists():
         dest.unlink()
-    rc, out, _err, secs = r.read(page_command(r.py, page["path"], dest, page["pack"], variant, flags, fetch="never"),
+    rc, out, _err, secs = r.read(page_command(r.py, page["path"], dest, page_lang(page), variant, flags, fetch="never"),
                                  tool_env(r.home, cache))
     rec = _record(out)
     ok = rc == 0 and dest.is_file() and rec.get("status") in (None, "done")
@@ -663,7 +703,7 @@ def finish(setup: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], engines:
     flags = set(setup["flags"])
     switch = "--thorough" if setup["variant"] == "thorough" else "--no-thorough" if "--no-thorough" in flags else ""
     return {**base, "mac": {"description": mac}, "engines": dict(engines),
-            "method": {"command": " ".join(x for x in ("pdfintake run PAGE -o OUT --force-lang PACK --fetch never",
+            "method": {"command": " ".join(x for x in ("pdfintake run PAGE -o OUT --force-lang LANG --fetch never",
                                                          switch, "--json") if x),
                        "pages_at_once": 1, "fresh_cache": "per page",
                        "text": "pdfium text of the output, scored against the drawn lines", **method},
@@ -714,7 +754,16 @@ def measure(args: argparse.Namespace, *, runner: Runner | None = None,
     result = finish(setup, rows, engines, mac_description(), order="one version", **_wrap_note(r))
     if recorder is not None:
         result["conditions"] = recorder.result(work={"pages": len(rows)})
+        result["date"] = args.date or _started(result) or result["date"]
     return result
+
+
+def _started(run: Mapping[str, Any]) -> str | None:
+    """The day a run's conditions start on, from the full block or the published one; None when it has none."""
+    cond = run.get("conditions")
+    start = cond.get("start") if isinstance(cond, Mapping) else None
+    day = str(start.get("date") or start.get("time") or "")[:10] if isinstance(start, Mapping) else ""
+    return day or None
 
 
 # --------------------------------------------------------------------------- several versions, interleaved
@@ -827,7 +876,10 @@ def backfill(args: argparse.Namespace, *, runners: Mapping[str, Runner] | None =
         files[v] = finish(setups[v], rows, setups[v].get("engines", {}), mac,
                           order=f"interleaved with {', '.join(x for x in live if x != v) or 'nothing'}, page by page, "
                                 "the first version moving on by one each page", **_wrap_note(run[v]))
-        _write_json(out_dir / f"run-{v}-{args.variant}-{setups[v]['date']}.json", files[v])
+        name = out_dir / run_name(files[v])
+        if _of_other_pages(name, files[v]["dataset"]):
+            raise BenchError(f"{name} is a run on other pages; name another folder with --out-dir")
+        _write_json(name, files[v])
         progress["versions"][v]["state"] = "no run" if "no_run" in setups[v] else "done"
     progress.update(state="done", updated=_stamp(clock()), out_dir=str(out_dir))
     _write_json(progress_path, progress)
@@ -910,9 +962,35 @@ def _publishes(path: str | Path) -> bool:
     return (ROOT / "docs" / "benchmarks") in Path(path).resolve().parents
 
 
+def run_name(run: Mapping[str, Any]) -> str:
+    return f"run-{run['version']}-{run['variant']}-{run['date']}.json"
+
+
+def _of_other_pages(path: Path, dataset: Mapping[str, Any]) -> bool:
+    """Whether ``path`` is a run file already, of another dataset."""
+    try:
+        old = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(old, dict) and "dataset" in old and old["dataset"] != dict(dataset)
+
+
 def cmd_run(args: argparse.Namespace) -> int:
+    folder = ROOT / "docs" / "benchmarks"
+    # Asked before the install as well: a run takes hours, and its name is known but for a change of day.
+    plan = {"version": args.version.lstrip("v"), "variant": args.variant,
+            "date": args.date or _dt.date.today().isoformat()}
+    dataset = json.loads((Path(args.inputs) / INPUTS_FILE).read_text(encoding="utf-8"))["dataset"]
+    name = args.out or str(folder / run_name(plan))
+    if _of_other_pages(Path(name), dataset):
+        raise BenchError(f"{name} is a run on other pages; name another file with --out")
     result = measure(args, recorder=recorder_for(args))
-    name = args.out or str(ROOT / "docs" / "benchmarks" / f"run-{result['version']}-{result['variant']}-{result['date']}.json")
+    name = args.out or str(folder / run_name(result))
+    if _of_other_pages(Path(name), result["dataset"]):
+        kept = Path(args.scratch) / f"{result['dataset']['revision']}-{run_name(result)}"
+        kept.write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        raise BenchError(f"{name} is a run on other pages; this one is in {kept}: move it to a name of its own "
+                         "(--out names the file next time)")
     Path(name).parent.mkdir(parents=True, exist_ok=True)
     if _publishes(name) and isinstance(result.get("conditions"), Mapping):
         result["conditions"] = public_conditions(result["conditions"])
@@ -949,10 +1027,14 @@ def _load_history(path: Path) -> dict[str, Any]:
     return {"schema": 1, "tool": "pdfintake", "entries": []}
 
 
-def _save_history(path: Path, data: dict[str, Any]) -> None:
+def _check_history(path: Path, data: dict[str, Any]) -> None:
     bh = _bench_history()
     data["entries"].sort(key=lambda e: (bh.version_key(e["version"]), e.get("variant", ""), e.get("mac", {}).get("id", "")))
     bh.validate_data(data, str(path.parents[2]))        # <root>/docs/benchmarks/history.json; runs must exist
+
+
+def _save_history(path: Path, data: dict[str, Any]) -> None:
+    _check_history(path, data)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -978,11 +1060,7 @@ def history_entry(run: Mapping[str, Any], run_path: str, mac_id: str, mac_descri
 def cmd_record(args: argparse.Namespace) -> int:
     run_file = Path(args.run).resolve()
     run = json.loads(run_file.read_text(encoding="utf-8"))
-    if isinstance(run.get("conditions"), Mapping) and run["conditions"].get("published") != "reduced":
-        run["conditions"] = public_conditions(run["conditions"])     # the run file is published: reduce it first
-        run_file.write_text(json.dumps(run, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-        print(f"reduced the conditions block in {run_file} to what a published run shows")
-    started = ((run.get("conditions") or {}).get("start") or {}).get("date") if isinstance(run.get("conditions"), Mapping) else None
+    started = _started(run)
     if started and "no_run" not in run and run.get("date") != started:
         raise BenchError(f"the run file is dated {run.get('date')} but its conditions say it started on {started}; "
                          "a run is dated the day it ran (leave --date out of run)")
@@ -992,17 +1070,41 @@ def cmd_record(args: argparse.Namespace) -> int:
         rel = run_file.relative_to(root).as_posix()
     except ValueError:
         raise BenchError(f"{run_file} isn't under {root / 'docs' / 'benchmarks'}") from None
-    if "no_run" not in run and not args.partial and set(run["packs"]) != set(_all_packs()):
+    data = _load_history(history)
+    if ("no_run" not in run and not args.partial and set(run["packs"]) != set(_all_packs())
+            and not _older_pages_in_full(run, rel, data, root)):
         raise BenchError("the run read " + ", ".join(sorted(run["packs"])) + ", not every pack; a partial run "
                          "isn't a release figure (--partial records it anyway, for a scratch history)")
-    desc = args.mac_description or (run.get("mac") or {}).get("description") or mac_description()
+    known = next((e["mac"]["description"] for e in data["entries"] if e.get("mac", {}).get("id") == args.mac_id), None)
+    desc = args.mac_description or known or (run.get("mac") or {}).get("description") or mac_description()
     entry = history_entry(run, rel, args.mac_id, desc)
-    data = _load_history(history)
     data["entries"] = [e for e in data["entries"] if not _same_series(e, entry)]
     data["entries"].append(entry)
+    _check_history(history, data)
+    # Nothing is written before every check has passed: a refused run file stays as it is.
+    if isinstance(run.get("conditions"), Mapping) and run["conditions"].get("published") != "reduced":
+        run["conditions"] = public_conditions(run["conditions"])     # the run file is published: reduce it first
+        run_file.write_text(json.dumps(run, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"reduced the conditions block in {run_file} to what a published run shows")
     _save_history(history, data)
     print(f"recorded v{entry['version']} in {history}; now run scripts/bench_history.py render")
     return 0
+
+
+def _older_pages_in_full(run: Mapping[str, Any], rel: str, history: Mapping[str, Any], root: Path) -> bool:
+    """Whether ``run`` read a set of pages from before the newest pack in full: an entry has its dataset, and that
+    entry's run file has the same packs. The dataset alone doesn't say so, because a run on some of the packs
+    (``--pack``) names it too. An entry for this very file (``rel``) proves nothing."""
+    for e in history["entries"]:
+        if e.get("dataset") != run["dataset"] or e["run"] == rel:
+            continue
+        try:
+            before = json.loads((root / e["run"]).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if set(before.get("packs") or ()) == set(run["packs"]):
+            return True
+    return False
 
 
 def _all_packs() -> list[str]:
@@ -1041,18 +1143,44 @@ def _cell(v: float | None, unit: str) -> str:
     return f"{100 * v:.2f}" if unit == "%" else f"{v:.2f}" if unit == "s" else f"{v:.0f}"
 
 
+def _pages_named(runs: Sequence[Mapping[str, Any]], key: Callable[[str], Any]) -> list[tuple[Mapping[str, Any], str]]:
+    """Every dataset the runs read, the newest first, with words for its pages: the newest by the first version that
+    read it, an older one by the last version before the next dataset came. Two that came with one version get
+    their revision instead."""
+    versions: list[tuple[Mapping[str, Any], list[str]]] = []
+    for e in sorted(runs, key=lambda e: key(e["version"])):
+        mine = next((v for d, v in versions if d == e["dataset"]), None)
+        if mine is None:
+            mine = []
+            versions.append((e["dataset"], mine))
+        mine.append(e["version"])
+    named = []
+    for n, (dataset, mine) in enumerate(versions):
+        words = f"on the pages of {mine[0]}"
+        if n + 1 < len(versions):
+            before = [v for v in mine if key(v) < key(versions[n + 1][1][0])]
+            words = f"on the pages used until {before[-1]}" if before else f"on the pages `{dataset['revision'][:12]}`"
+        named.append((dataset, words))
+    return named[::-1]
+
+
 def packs_table(history: Mapping[str, Any], root: Path) -> str:
-    """The newest release's runs, one table per run (Mac, variant), a row per pack."""
+    """The newest release's runs, one table per run (pages, Mac, variant), a row per pack. The head says which
+    pages a run read when the release was measured on more than one dataset."""
     bh = _bench_history()
     runs = [e for e in history.get("entries", []) if "run" in e]
     if not runs:
         return "No release has been measured yet."
     newest = max(bh.version_key(e["version"]) for e in runs)
     blocks = []
-    for e in sorted((e for e in runs if bh.version_key(e["version"]) == newest),
-                    key=lambda e: (e["mac"]["id"], e.get("variant", ""))):
+    latest = [e for e in runs if bh.version_key(e["version"]) == newest]
+    named = _pages_named(runs, bh.version_key)
+    order = [d for d, _words in named]
+    several = any(e["dataset"] != latest[0]["dataset"] for e in latest)
+    for e in sorted(latest, key=lambda e: (order.index(e["dataset"]), e["mac"]["id"], e.get("variant", ""))):
         run = json.loads((root / e["run"]).read_text(encoding="utf-8"))
-        head = (f"{e['version']}, {e.get('variant', 'standard')} readers, on {e['mac']['description']} "
+        pages = f"{named[order.index(e['dataset'])][1]}, " if several else ""
+        head = (f"{e['version']}, {e.get('variant', 'standard')} readers, {pages}on {e['mac']['description']} "
                 f"(`{e['mac']['id']}`), {e['date']}:")
         rows = ["| Pack | Pages | Character accuracy (%) | Digit accuracy (%) | Seconds per page | KB per page |",
                 "|---|---:|---:|---:|---:|---:|"]
@@ -1111,8 +1239,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--variant", choices=VARIANTS, default="standard")
     p.add_argument("--deps", choices=DEPS, default="release-day")
     p.add_argument("--thorough-from", help="a cache holding a verified thorough/ folder, cloned in")
-    p.add_argument("--date", help="the run's date (default today)")
-    p.add_argument("--out", help="the run file (default docs/benchmarks/run-<version>-<variant>-<date>.json)")
+    p.add_argument("--date", help="the run's date (default the day it starts reading)")
+    p.add_argument("--out", help="the run file (default docs/benchmarks/run-<version>-<variant>-<date>.json); a second run of "
+                                 "a version on other pages needs a name of its own")
     p.add_argument("--candidate", action="append", metavar="WHEEL",
                    help="measure this unpublished release wheel (pdfintake-X.Y.Z-py3-none-any.whl) for its version")
     p.add_argument("--wrap", metavar="PREFIX",
@@ -1145,7 +1274,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p = sub.add_parser("record", help="add a run to history.json")
     p.add_argument("--run", required=True)
     p.add_argument("--mac-id", required=True, help="short and lowercase; one id always names the same Mac")
-    p.add_argument("--mac-description", help="default: the run's own")
+    p.add_argument("--mac-description", help="default: the history's for this Mac, else the run's own")
     p.add_argument("--history", default=str(HISTORY))
     p.add_argument("--partial", action="store_true", help="record a run that didn't read every pack")
     p.set_defaults(func=cmd_record)

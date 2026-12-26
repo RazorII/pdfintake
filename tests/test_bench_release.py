@@ -101,6 +101,25 @@ def test_a_pack_pools_its_pages_and_the_release_averages_the_packs():
     assert set(out["packs"]["xb"]["by_kind"]) == {"form"}
 
 
+def test_the_kinds_are_the_kits():
+    from pdfintake.kit import corpus as C
+
+    assert br.KINDS == C.PAGE_KINDS and br.KINDS_APART == C.KINDS_APART
+
+
+def test_bilingual_pages_count_in_no_average_and_have_a_block_of_their_own():
+    pages = [_page("xa", "clean", "prose", 100, 1, 10, 0, 2.0, 1024), _page("xa", "small", "form", 100, 3, 10, 1, 4.0, 3072),
+             _page("xb", "clean", "prose", 100, 5, 10, 0, 6.0, 2048)]
+    bad = [_page("xa", c, "bilingual", 200, 150, 20, 20, 90.0, 9216, ok=c != "scan") for c in br.CONDITIONS]
+    unread = [_page("xa", "clean", kind, 100, 100, 10, 10, 90.0, 9216, ok=False) for kind in ("mixed_sweep", "scan")]
+    without, out = br.summarize(pages), br.summarize([*pages, *bad, *unread])
+    both = out["packs"]["xa"].pop("bilingual")
+    assert out == without                                             # no average, no page count, no by_condition
+    assert "bilingual" not in out["packs"]["xb"]
+    assert both == br.pooled(bad) and both["pages"] == 3 and both["failed"] == 1
+    assert both["char_acc"] == pytest.approx(0.25) and both["digit_acc"] == 0.0
+
+
 def test_a_run_file_keeps_its_figures_rounded():
     pages = [_page("xa", "clean", "prose", 1000, 7, 30, 1, 1.00011, 68532),
              _page("xa", "scan", "prose", 997, 3, 0, 0, 2.0, 68529)]
@@ -226,6 +245,48 @@ def test_the_page_command_uses_only_flags_the_version_has(tmp_path: Path):
     assert "--thorough" in thorough and "--no-thorough" not in thorough
 
 
+def _forced(cmd: list[str]) -> str:
+    return cmd[cmd.index("--force-lang") + 1]
+
+
+def test_a_page_is_read_in_its_own_languages(tmp_path: Path, no_network):
+    """Through a whole run: the set-up read and the measured ones."""
+    inputs = _inputs(tmp_path / "inputs", "gmq", languages={"prose-0-clean": ["no"], "prose-0-scan": ["sv"],
+                                                            "form-0-clean": ["hu", "de"]})
+    runner = FakeRunner(tmp_path / "scratch", "9.8.7", "standard")
+    result = br.measure(_args(tmp_path, inputs), runner=runner, text_of=lambda p: TRUTHS[p.stem], log=lambda s: None)
+    read = [(Path(c[5]).stem, c[c.index("--fetch") + 1], _forced(c)) for c, _e in runner.calls if "-o" in c]
+    assert read == [("prose-0-clean", "auto", "no"), ("prose-0-clean", "never", "no"), ("prose-0-scan", "never", "sv"),
+                    ("form-0-clean", "never", "hu,de")]
+    assert "--force-lang LANG " in result["method"]["command"]
+
+
+def test_a_page_whose_inputs_name_no_language_is_read_with_its_packs_id(tmp_path: Path, no_network):
+    inputs = _inputs(tmp_path / "inputs", "de")
+    runner = FakeRunner(tmp_path / "scratch", "9.8.7", "standard")
+    br.measure(_args(tmp_path, inputs), runner=runner, text_of=lambda p: TRUTHS[p.stem], log=lambda s: None)
+    assert [_forced(c) for c, _e in runner.calls if "-o" in c] == ["de"] * 4
+    assert br.page_lang({"pack": "de", "languages": []}) == "de"
+
+
+def test_a_packs_id_picks_the_pack_but_not_the_pages_language():
+    """Why a page is read in its own language: ``gmq`` finds the pack, and then says nothing about the page."""
+    from test_langplan import FakeIndex, INDEX, entry, sig
+
+    from pdfintake.ocr.langplan import plan
+
+    gmq = entry("gmq", codes=("no", "nn", "da", "sv"),
+                detect_block={"osd_scripts": ["Latin"], "langid": {"codes": ["no", "nn", "da", "sv"]}})
+    index = FakeIndex(1, (*INDEX.entries, gmq))
+    have = frozenset(e.id for e in index.entries)
+    page = {}
+    for code in ("sv", "gmq"):
+        p = plan([sig(0, ["555-0100"], windows=[])], index, lang=(), force_lang=[code], installed=have, fetch="never")
+        page[code] = p.pages[0]
+    assert page["sv"].pack == page["gmq"].pack == "gmq"
+    assert [c.tag for c in page["sv"].languages] == ["sv"] and [c.tag for c in page["gmq"].languages] != ["sv"]
+
+
 def test_the_tool_runs_with_its_own_home_and_cache_and_no_telemetry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("PDFINTAKE_CACHE", "/somewhere/else")
     monkeypatch.setenv("PDFINTAKE_PASSWORDS", "/made/up")
@@ -243,7 +304,8 @@ TRUTHS = {"prose-0-clean": "Jane Doe lives at 12 Example Road.", "prose-0-scan":
           "form-0-clean": "Name: John Roe  Phone: 555-0199"}
 
 
-def _inputs(folder: Path, pack: str = "xa", truths: dict[str, str] = TRUTHS) -> Path:
+def _inputs(folder: Path, pack: str = "xa", truths: dict[str, str] = TRUTHS,
+            languages: dict[str, list[str]] | None = None) -> Path:
     (folder / pack).mkdir(parents=True)
     index, pages = {"seed": 0, "pages": []}, []
     for pid, truth in truths.items():
@@ -252,7 +314,8 @@ def _inputs(folder: Path, pack: str = "xa", truths: dict[str, str] = TRUTHS) -> 
         png.write_bytes(f"fake page {pid}".encode())
         index["pages"].append({"id": pid, "cond": cond, "kind": kind, "png": png.name, "dpi": 300, "truth": truth})
         pages.append({"pack": pack, "id": pid, "cond": cond, "kind": kind, "png": f"{pack}/{png.name}",
-                      "sha256": br.file_sha256(png), "truth_sha256": hashlib.sha256(truth.encode()).hexdigest()})
+                      "sha256": br.file_sha256(png), "truth_sha256": hashlib.sha256(truth.encode()).hexdigest(),
+                      **({"languages": languages[pid]} if languages else {})})
     (folder / pack / "pages.json").write_text(json.dumps(index), encoding="utf-8")
     refs = {pack: "public-v1@" + "c" * 64}
     data = {"schema": 1, "dataset": br.dataset_pin(refs), "corpora": refs, "packs": [pack], "kit": "1.1",
@@ -372,6 +435,50 @@ def test_a_page_that_changed_since_render_is_refused(tmp_path: Path, no_network)
         br.measure(_args(tmp_path, inputs), runner=FakeRunner(tmp_path / "s", "9.8.7", "standard"), log=lambda s: None)
 
 
+def _drawn(folder: Path, work: Path, corpus: str) -> str:
+    """What a faked ``kit render`` leaves: a page of each kind that matters here, and its JSON answer."""
+    folder.mkdir(parents=True)
+    pages = [("prose-0-clean", "clean", "prose", ["sv"]), ("form-0-clean", "clean", "form", None),
+             ("bilingual-0-clean", "clean", "bilingual", ["hu", "de"]),
+             ("mixed_sweep-0-clean", "clean", "mixed_sweep", ["sv"]), ("scan-0-real", "real", "scan", ["da"])]
+    index = {"seed": 0, "pages": [{"id": pid, "cond": cond, "kind": kind, "png": f"{pid}.png", "dpi": 300.0,
+                                   "truth": f"made-up text of {pid}", **({"languages": tags} if tags else {})}
+                                  for pid, cond, kind, tags in pages]}
+    for p in index["pages"]:
+        (folder / p["png"]).write_bytes(p["id"].encode())
+    (folder / "pages.json").write_text(json.dumps(index), encoding="utf-8")
+    return json.dumps({"ok": True, "corpus": corpus, "folder": str(folder)})
+
+
+def test_render_keeps_each_pages_languages_and_leaves_scans_and_sweep_pages_out(tmp_path: Path, monkeypatch, capsys):
+    refs = {"xa": "public-v1@" + "c" * 64}
+    monkeypatch.setattr(br, "corpus_refs", lambda packs_dir, ids=None: refs)
+
+    def kit_render(cmd, **kw):
+        work = Path(cmd[cmd.index("--work") + 1])
+        return argparse.Namespace(returncode=0, stdout=_drawn(work / "xa", work, refs["xa"]), stderr="")
+
+    monkeypatch.setattr(br.subprocess, "run", kit_render)
+    out = tmp_path / "inputs"
+    assert br.cmd_render(argparse.Namespace(out=str(out), packs_dir=str(tmp_path), pack=None)) == 0
+    pinned = json.loads((out / br.INPUTS_FILE).read_text(encoding="utf-8"))["pages"]
+    assert [(p["id"], p.get("languages")) for p in pinned] == [
+        ("prose-0-clean", ["sv"]), ("form-0-clean", None), ("bilingual-0-clean", ["hu", "de"])]
+    assert sorted(p.name for p in (out / "xa").iterdir()) == ["bilingual-0-clean.png", "form-0-clean.png", "pages.json",
+                                                              "prose-0-clean.png"]
+    for path in out.rglob("*"):
+        assert path.is_dir() or not re.search(rb"mixed_sweep|scan-0", path.read_bytes()), path.name
+    assert "pages per pack: xa 2 and 1 bilingual; in all 2 and 1 bilingual" in capsys.readouterr().out
+    _data, pages = br.load_inputs(out, None)
+    assert [br.page_lang(p) for p in pages] == ["sv", "xa", "hu,de"]
+
+
+def test_inputs_that_hold_scans_or_sweep_pages_are_read_without_them(tmp_path: Path):
+    truths = {"prose-0-clean": "Jane Doe", "mixed_sweep-0-clean": "Jane Doe", "scan-0-real": "Jane Doe"}
+    _data, pages = br.load_inputs(_inputs(tmp_path / "inputs", truths=truths), None)
+    assert [p["id"] for p in pages] == ["prose-0-clean"]
+
+
 def test_the_installed_version_must_be_the_one_asked_for(tmp_path: Path, no_network):
     inputs = _inputs(tmp_path / "inputs")
     runner = FakeRunner(tmp_path / "scratch", "9.8.6", "standard")
@@ -480,12 +587,31 @@ def test_backfill_refuses_repeated_or_malformed_versions(tmp_path: Path, no_netw
             br.backfill(_bf_args(tmp_path, inputs, vs), log=lambda s: None)
 
 
+def test_backfill_refuses_a_scratch_folder_that_read_other_pages(tmp_path: Path, no_network):
+    """The scored pages go by pack and name, so a second dataset would take the first one's scores."""
+    first = _inputs(tmp_path / "inputs")
+    other = _inputs(tmp_path / "other", truths={k: v + " Again." for k, v in TRUTHS.items()})
+    data = json.loads((other / br.INPUTS_FILE).read_text(encoding="utf-8"))
+    (other / br.INPUTS_FILE).write_text(json.dumps({**data, "digest": "d" * 64}), encoding="utf-8")
+    vs = ["9.8.7"]
+    br.backfill(_bf_args(tmp_path, first, vs), runners=_fleet(tmp_path, vs, []), text_of=lambda p: TRUTHS[p.stem],
+                log=lambda s: None)
+    order: list = []
+    with pytest.raises(br.BenchError, match="--scratch"):
+        br.backfill(_bf_args(tmp_path, other, vs), runners=_fleet(tmp_path, vs, order), text_of=lambda p: "",
+                    log=lambda s: None)
+    assert order == []
+
+
 # --------------------------------------------------------------------------- history.json
 
-def _run_file(root: Path, name: str, packs: list[str], version: str = "9.8.7") -> Path:
+OLD_PAGES, NEW_PAGES = "0123456789abcdef", "fedcba9876543210"
+
+
+def _run_file(root: Path, name: str, packs: list[str], version: str = "9.8.7", revision: str = OLD_PAGES) -> Path:
     pages = [_page(p, "clean", "prose", 100, i + 1, 10, i, 2.0 + i, 4096) for i, p in enumerate(packs)]
     run = {"version": version, "variant": "standard", "date": "2030-01-03",
-           "dataset": {"id": "public-v1", "revision": "0123456789abcdef"}, "mac": {"description": "Made-up Mac"},
+           "dataset": {"id": "public-v1", "revision": revision}, "mac": {"description": "Made-up Mac"},
            **br.summarize(pages), "pages": pages}
     path = root / "docs" / "benchmarks" / name
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -515,6 +641,70 @@ def test_record_refuses_a_run_that_missed_a_pack_unless_partial(tmp_path: Path):
     assert br.cmd_record(args) == 0 and len(json.loads(history.read_text())["entries"]) == 1   # a rerun replaces it
 
 
+def _rec(path: Path, **kw: Any) -> argparse.Namespace:
+    base = {"run": str(path), "mac_id": "test-mac", "mac_description": None, "partial": False,
+            "history": str(path.parent / "history.json")}
+    return argparse.Namespace(**{**base, **kw})
+
+
+def _entries(path: Path) -> list[tuple[str, str]]:
+    data = json.loads((path.parent / "history.json").read_text(encoding="utf-8"))
+    return [(e["version"], e["dataset"]["revision"]) for e in data["entries"]]
+
+
+TEN = [f"x{c}" for c in "abcdefghij"]
+
+
+def test_a_release_is_recorded_on_its_pages_and_once_more_on_the_old_ones(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(br, "_all_packs", lambda: TEN)
+    before = _run_file(tmp_path, "run-9.8.6.json", TEN, "9.8.6")
+    br.cmd_record(_rec(before))
+    monkeypatch.setattr(br, "_all_packs", lambda: [*TEN, "xk"])           # the next release brings a pack
+    new = _run_file(tmp_path, "run-9.8.7.json", [*TEN, "xk"], revision=NEW_PAGES)
+    assert len(json.loads(new.read_text(encoding="utf-8"))["summary"]["packs"]) == 11
+    br.cmd_record(_rec(new))
+    old = _run_file(tmp_path, "run-9.8.7-old-pages.json", TEN)
+    br.cmd_record(_rec(old))
+    want = [("9.8.6", OLD_PAGES), ("9.8.7", NEW_PAGES), ("9.8.7", OLD_PAGES)]
+    assert sorted(_entries(old)) == sorted(want)
+    data = json.loads((old.parent / "history.json").read_text(encoding="utf-8"))
+    bh.validate_data(data, str(tmp_path))
+    assert len(bh.build_model(data)["series"]) == 2                       # the old line goes on beside the new one
+    br.cmd_record(_rec(old))
+    assert sorted(_entries(old)) == sorted(want)                          # a rerun replaces its own entry only
+
+
+def test_an_incomplete_run_is_refused_on_the_new_pages_and_on_the_old_ones(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(br, "_all_packs", lambda: TEN)
+    br.cmd_record(_rec(_run_file(tmp_path, "run-9.8.6.json", TEN, "9.8.6")))
+    monkeypatch.setattr(br, "_all_packs", lambda: [*TEN, "xk"])
+    ten_of_eleven = _run_file(tmp_path, "run-new.json", TEN, revision=NEW_PAGES)
+    nine_of_ten = _run_file(tmp_path, "run-old.json", TEN[:9])
+    for path in (ten_of_eleven, nine_of_ten):
+        with pytest.raises(br.BenchError, match="not every pack"):
+            br.cmd_record(_rec(path))
+    assert _entries(nine_of_ten) == [("9.8.6", OLD_PAGES)]
+
+
+def test_an_incomplete_rerun_isnt_vouched_for_by_its_own_entry(tmp_path: Path, monkeypatch):
+    """The history names the run file, so a rerun written over it would find its own packs there."""
+    monkeypatch.setattr(br, "_all_packs", lambda: TEN)
+    path = _run_file(tmp_path, "run-9.8.7.json", TEN)
+    br.cmd_record(_rec(path))
+    _run_file(tmp_path, "run-9.8.7.json", TEN[:4])
+    with pytest.raises(br.BenchError, match="not every pack"):
+        br.cmd_record(_rec(path))
+
+
+def test_record_describes_a_known_mac_as_the_history_does(tmp_path: Path):
+    first = _run_file(tmp_path, "run-9.8.6.json", ["xa"], "9.8.6")
+    br.cmd_record(_rec(first, partial=True, mac_description="Made-up Mac, 1 GB"))
+    second = _run_file(tmp_path, "run-9.8.7.json", ["xa"])                # its own file says "Made-up Mac"
+    br.cmd_record(_rec(second, partial=True))
+    data = json.loads((second.parent / "history.json").read_text(encoding="utf-8"))
+    assert [e["mac"]["description"] for e in data["entries"]] == ["Made-up Mac, 1 GB"] * 2
+
+
 def test_no_run_records_the_reason(tmp_path: Path):
     history = tmp_path / "docs" / "benchmarks" / "history.json"
     br.cmd_no_run(argparse.Namespace(version="v9.8.6", date="2030-01-03", reason="made-up reason", history=str(history)))
@@ -531,6 +721,34 @@ def test_the_table_shows_the_newest_release_per_pack(tmp_path: Path):
     assert table.startswith("9.8.7, standard readers, on Made-up Mac (`test-mac`), 2030-01-03:")
     assert "| xa | 1 | 99.00 | 100.00 | 2.00 | 4 |" in table and "| xb | 1 | 98.00 | 90.00 | 3.00 | 4 |" in table
     assert br.packs_table({"entries": []}, tmp_path) == "No release has been measured yet."
+
+
+def _history(root: Path, *runs: tuple[str, str]) -> dict[str, Any]:
+    entries = []
+    for version, revision in runs:
+        name = f"run-{version}-{revision[:4]}.json"
+        path = _run_file(root, name, ["xa"], version, revision)
+        entries.append(br.history_entry(json.loads(path.read_text(encoding="utf-8")), f"docs/benchmarks/{name}",
+                                        "test-mac", "Made-up Mac"))
+    return {"schema": 1, "tool": "pdfintake", "entries": entries}
+
+
+def _heads(table: str) -> list[str]:
+    return [line for line in table.splitlines() if line.endswith(":")]
+
+
+def test_the_table_names_the_pages_when_a_release_was_measured_on_two_datasets(tmp_path: Path):
+    said = "{}, standard readers, {}on Made-up Mac (`test-mac`), 2030-01-03:"
+    runs = [("9.8.5", OLD_PAGES), ("9.8.6", OLD_PAGES), ("9.9.0", OLD_PAGES), ("9.9.0", NEW_PAGES)]
+    assert _heads(br.packs_table(_history(tmp_path, *runs), tmp_path)) == [
+        said.format("9.9.0", "on the pages of 9.9.0, "), said.format("9.9.0", "on the pages used until 9.8.6, ")]
+    # a later release on both still names the pages by the versions that brought and left them
+    later = [*runs, ("9.9.1", NEW_PAGES), ("9.9.1", OLD_PAGES)]
+    assert _heads(br.packs_table(_history(tmp_path, *later), tmp_path)) == [
+        said.format("9.9.1", "on the pages of 9.9.0, "), said.format("9.9.1", "on the pages used until 9.8.6, ")]
+    # measured on one dataset, the head is what it always was, whatever the history holds
+    one = [*runs, ("9.9.1", NEW_PAGES)]
+    assert _heads(br.packs_table(_history(tmp_path, *one), tmp_path)) == [said.format("9.9.1", "")]
 
 
 def test_the_committed_history_is_valid_and_the_page_is_current():
@@ -811,3 +1029,96 @@ def test_record_refuses_a_run_dated_another_day_than_it_started(tmp_path: Path):
     with pytest.raises(br.BenchError, match="dated 2030-01-03 but its conditions say it started on 2030-01-04"):
         br.cmd_record(args)
     assert not history.exists()
+
+
+def test_a_refused_record_leaves_the_run_file_as_it_was(tmp_path: Path):
+    path = _run_file(tmp_path, "run-9.8.7.json", ["xa"])
+    run = json.loads(path.read_text(encoding="utf-8"))
+    for started, message in (("2030-01-04", "dated 2030-01-03"), ("2030-01-03", "not every pack")):
+        run["conditions"] = _conditions(True)
+        run["conditions"]["start"]["time"] = started + "T04:05:06+09:30"
+        path.write_text(json.dumps(run), encoding="utf-8")
+        before = path.read_bytes()
+        with pytest.raises(br.BenchError, match=message):
+            br.cmd_record(_rec(path))
+        assert path.read_bytes() == before
+
+
+class NightRecorder(FakeRecorder):
+    """The Mac was cool only after midnight."""
+
+    def result(self, work: dict | None = None, extra: dict | None = None) -> dict:
+        block = _conditions(True)
+        block["start"]["time"] = "2030-01-04T00:09:00+09:30"
+        return block
+
+
+def _faked_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """``run`` as the command line calls it, with a fake runner and recorder, set up on 2030-01-03."""
+    class Day(br._dt.date):
+        @classmethod
+        def today(cls):
+            return cls(2030, 1, 3)
+
+    monkeypatch.setattr(br, "_dt", argparse.Namespace(date=Day, datetime=br._dt.datetime, timezone=br._dt.timezone))
+    monkeypatch.setattr(br, "ROOT", tmp_path)
+    monkeypatch.setattr(br, "Runner", FakeRunner)
+    monkeypatch.setattr(br, "page_text", lambda p: TRUTHS[p.stem])
+    monkeypatch.setattr(br, "recorder_for", lambda args: NightRecorder())
+    monkeypatch.setattr(br, "public_conditions", lambda c: dict(c))
+    real = br.measure
+    seen: dict[str, Any] = {"measured": 0}
+
+    def measure(args, **kw):
+        seen["measured"] += 1
+        return real(args, text_of=lambda p: TRUTHS[p.stem], log=lambda s: None, **kw)
+
+    monkeypatch.setattr(br, "measure", measure)
+    return seen
+
+
+def test_a_run_is_dated_the_day_it_started_reading(tmp_path: Path, monkeypatch, no_network):
+    _faked_run(tmp_path, monkeypatch)
+    inputs = _inputs(tmp_path / "inputs")
+    cli = ["run", "--version", "9.8.7", "--inputs", str(inputs), "--scratch", str(tmp_path / "scratch")]
+    assert br.main(cli) == 0
+    runs = tmp_path / "docs" / "benchmarks"
+    assert [p.name for p in runs.iterdir()] == ["run-9.8.7-standard-2030-01-04.json"]
+    assert json.loads((runs / "run-9.8.7-standard-2030-01-04.json").read_text(encoding="utf-8"))["date"] == "2030-01-04"
+    assert br.main([*cli, "--date", "2030-01-02"]) == 0                   # a date that was asked for stays
+    assert (runs / "run-9.8.7-standard-2030-01-02.json").is_file()
+
+
+def test_a_run_file_of_other_pages_is_never_overwritten(tmp_path: Path, monkeypatch, no_network, capsys):
+    seen = _faked_run(tmp_path, monkeypatch)
+    inputs = _inputs(tmp_path / "inputs")
+    cli = ["run", "--version", "9.8.7", "--inputs", str(inputs), "--scratch", str(tmp_path / "scratch")]
+    there = _run_file(tmp_path, "run-9.8.7-standard-2030-01-03.json", ["xa"])
+    kept = there.read_bytes()
+    # known before anything is installed
+    assert br.main(cli) == 1 and seen["measured"] == 0 and "--out" in capsys.readouterr().err
+    assert br.main([*cli, "--out", str(there)]) == 1 and seen["measured"] == 0
+    assert there.read_bytes() == kept
+    # known only once the run has its date: the file stays, and so does what was measured
+    after = there.rename(there.with_name("run-9.8.7-standard-2030-01-04.json"))
+    assert br.main(cli) == 1 and seen["measured"] == 1 and "--out" in capsys.readouterr().err
+    assert after.read_bytes() == kept
+    saved = list((tmp_path / "scratch").glob("*-run-9.8.7-standard-2030-01-04.json"))
+    assert len(saved) == 1 and json.loads(saved[0].read_text(encoding="utf-8"))["summary"]["pages"] == 3
+    # a name of its own is fine, and so is writing over a run on the same pages
+    own = after.with_name("run-9.8.7-standard-old-pages.json")
+    for _ in range(2):
+        assert br.main([*cli, "--out", str(own)]) == 0
+    assert after.read_bytes() == kept
+
+
+def test_backfill_never_overwrites_a_run_file_of_other_pages(tmp_path: Path, no_network):
+    inputs = _inputs(tmp_path / "inputs")
+    there = tmp_path / "runs" / "run-9.8.7-standard-2030-01-03.json"
+    there.parent.mkdir()
+    there.write_bytes(_run_file(tmp_path, "x.json", ["xa"]).read_bytes())
+    kept = there.read_bytes()
+    with pytest.raises(br.BenchError, match="--out-dir"):
+        br.backfill(_bf_args(tmp_path, inputs, ["9.8.7"]), runners=_fleet(tmp_path, ["9.8.7"], []),
+                    text_of=lambda p: TRUTHS[p.stem], log=lambda s: None)
+    assert there.read_bytes() == kept

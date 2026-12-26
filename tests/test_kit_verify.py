@@ -437,7 +437,10 @@ GOOD_STEPS = {"normalize": ["nfc"], "repairs": ["diacritic_word v2"], "fills": [
 
 @pytest.mark.parametrize("bad", [
     {"fills": ["numbers v2", "a sentence about a page"]}, {"repairs": ["diacritic_word"]}, {"normalize": ["Jane Doe"]},
-    {"sha256": "ab" * 31}, {"sha256": 5}, {"note": "a sentence"}, {"fills": "numbers v2"}, {"fills": [{"name": "x"}]}])
+    {"sha256": "ab" * 31}, {"sha256": 5}, {"note": "a sentence"}, {"fills": "numbers v2"}, {"fills": [{"name": "x"}]},
+    # A valid name with text after it.
+    {"fills": ["numbers v2 a sentence about a page"]}, {"repairs": ["diacritic_word v2 Jane Doe"]},
+    {"normalize": ["nfc Jane Doe"]}, {"sha256": "ab" * 32 + " Jane Doe"}])
 def test_bench_json_may_name_its_steps_and_nothing_more(bad: dict[str, Any]):
     assert V._bench_file_problems({"platforms": {MAC: {"steps": GOOD_STEPS, "sets": []}}}) == []
     (problem,) = V._bench_file_problems({"platforms": {MAC: {"steps": {**GOOD_STEPS, **bad}, "sets": []}}})
@@ -484,6 +487,17 @@ def test_kit_verify_names_a_claim_bench_json_has_no_figures_for(tmp_path: Path, 
     assert code == 0, out
     (line,) = [w for w in out["warnings"] if w.startswith("bench.json")]
     assert line.startswith("bench.json has no figures for linux-x86_64, but the manifest claims some")
+    # Without the platforms, or without the file, nothing speaks for any of the claims.
+    for data, start in (({}, "bench.json has"), ({"platforms": []}, "bench.json has"), ({"platforms": {}}, "bench.json has"),
+                        (None, "bench.json is missing, so there are")):
+        if data is None:
+            (pdir / "bench.json").unlink()
+        else:
+            (pdir / "bench.json").write_text(json.dumps({"kit": B.KIT_VERSION, "corpus": "none", **data}), encoding="utf-8")
+        code, out = _run(capsys, "kit", "verify", "hu", "--packs", str(pdir.parent), "--work", str(tmp_path / "w"))
+        assert code == 0, out
+        (line,) = [w for w in out["warnings"] if w.startswith("bench.json")]
+        assert line.startswith(f"{start} no figures for {MAC}, linux-x86_64, but the manifest claims some"), data
 
 
 @pytest.mark.parametrize("pack", sorted(p.parent.name for p in REAL_PACKS.glob("*/manifest.json")))

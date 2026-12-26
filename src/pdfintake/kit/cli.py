@@ -854,7 +854,20 @@ def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
                                                 f"{', '.join(language_name(t) for t in late)} among several primary "
                                                 f"languages, so it has no figures of their own; {first}`pdfintake kit "
                                                 f"bench {pack_id}` on {plat} again, then choose")
-        if second and ran and not any("second_counts" in p for s in ran for p in s.get("pages") or ()):
+        # The other way round: figures the manifest no longer asks for would go into its claims, and no
+        # re-bench measures them.
+        gone = sorted({t for s in ran for t in s.get("by_language") or {}} - set(languages))
+        if gone:
+            raise UsageError("kit_bench_stale", f"the {plat} bench has figures of their own for "
+                                                f"{', '.join(language_name(t) for t in gone)}, which the manifest no "
+                                                "longer names among several primary languages; run `pdfintake kit "
+                                                f"bench {pack_id}` on {plat} again, then choose")
+        counted = any("second_counts" in p for s in ran for p in s.get("pages") or ())
+        if counted and not second:
+            raise UsageError("kit_bench_stale", f"the {plat} bench counted the words in a second script, and the "
+                                                f"manifest no longer names one; run `pdfintake kit bench {pack_id}` on "
+                                                f"{plat} again, then choose")
+        if second and ran and not counted:
             raise UsageError("kit_bench_stale", f"the {plat} bench was made before the words in the pack's second script, "
                                                 f"{second}, were counted; run `pdfintake kit bench {pack_id}` on {plat} "
                                                 "again, then choose")

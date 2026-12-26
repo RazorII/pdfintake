@@ -789,6 +789,28 @@ def test_a_group_lost_in_one_language_only_drops_the_set(tmp_path: Path):
     assert exc.value.detail["closest"][0]["misses"] == [miss]
 
 
+@pytest.mark.parametrize("cond", CONDS)
+def test_every_floor_holds_in_every_condition_up_to_its_own_value(cond: str, tmp_path: Path):
+    """One figure just under its floor in one condition is one miss, and at its floor it is none."""
+    umlauts = MustSurvive("umlauts", "äöü", "word", 0.9)
+    pages = _pages_in(tmp_path, {"de": " ".join(["schön"] * 40), "sv": _swedish(40)}, ("prose",))
+
+    def misses(**figures: Any) -> list[dict[str, Any]]:
+        s = _entry(0, pages, [p.truth for p in pages], [umlauts], languages=("de", "sv"))
+        s["metrics"]["words-second"] = dict.fromkeys(CONDS, 1.0)
+        for name, value in figures.items():
+            if name == "group":
+                s["by_language"]["sv"]["must"]["umlauts"][cond].update(read=10000, survived=value)
+            else:
+                s["metrics"][name.replace("_", "-")][cond] = value
+        return CH._floor_misses(s, [umlauts])
+
+    assert misses(group=9000, words_sv=0.95, words_second=0.9) == []
+    assert misses(group=8999) == [{"name": "umlauts", "language": "sv", "cond": cond, "value": 0.8999, "floor": 0.9}]
+    assert misses(words_sv=0.9499) == [{"name": "words-sv", "language": "sv", "cond": cond, "value": 0.9499, "floor": 0.95}]
+    assert misses(words_second=0.8999) == [{"name": "words-second", "cond": cond, "value": 0.8999, "floor": 0.9}]
+
+
 def test_nineteen_letters_of_a_group_in_one_language_are_named_not_judged(tmp_path: Path):
     umlauts = MustSurvive("umlauts", "äöü", "word", 0.9)
     pages = _pages_in(tmp_path, {"de": " ".join(["schön"] * 200), "sv": _swedish(19)}, ("prose",))
@@ -875,6 +897,19 @@ def test_a_pack_with_one_language_and_one_script_gets_no_new_key(tmp_path: Path)
                       "worst_page", "seconds_per_page", "pages"}
     assert set(s["metrics"]) == {"words", "trigrams", "digits"}
     assert set(s["pages"][0]) == {"page", "cond", "words", "trigrams", "digits", "must", "seconds", "must_counts"}
+
+
+def test_a_claim_holds_the_figures_per_language_and_of_the_second_script(tmp_path: Path):
+    """Without them in the claim, a re-bench has nothing to compare its own with."""
+    umlauts = MustSurvive("umlauts", "äöü", "word", 0.9)
+    pages = _pages_in(tmp_path, {"de": " ".join(["schön"] * 40), "fr": " ".join(["exemple"] * 40)}, ("prose",))
+    pages += _pages_in(tmp_path, {"de": "schön παράδειγμα κειμένου"}, ("mixed_script",))
+    reads = [p.truth.replace("exemple", "", 1).replace("κειμένου", "") for p in pages]
+    s = _entry(0, pages, reads, [umlauts], languages=("de", "fr"), second="Greek")
+    result = B.BenchResult(KEY, {}, [s])
+    claimed = CH.platform_claim(result, CH.Selection(CH.POLICY, KEY, 0, None, 0.0, None))["metrics"]
+    assert set(claimed) == {"words", "trigrams", "words-de", "words-fr", "words-second", "must-umlauts"}
+    assert (claimed["words-de"], claimed["words-fr"], claimed["words-second"]) == ([1.0] * 3, [0.975] * 3, [0.5] * 3)
 
 
 def test_a_claim_with_a_thirteenth_figure_is_an_error_that_names_it():

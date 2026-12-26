@@ -1015,6 +1015,45 @@ def test_a_language_made_primary_after_the_bench_makes_choose_refuse(tmp_path: P
     assert code == 2 and "own; pin texts in French (`pdfintake kit corpus en --lang fr`)" in out["error"]["message"], out
 
 
+def test_figures_the_manifest_no_longer_asks_for_make_choose_refuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                    capsys: pytest.CaptureFixture[str]):
+    """A language made secondary, or a second script taken out, after the bench: its figures would go into the
+    claims, and no re-bench measures them."""
+    pdir, common = _two_language_pack(tmp_path, monkeypatch, capsys)
+    three = json.loads((pdir / "manifest.json").read_text(encoding="utf-8"))
+    three["languages"].append({"tag": "fr", "iso639_3": "fra", "role": "primary"})
+    three["scripts"] = ["Latin", "Greek"]
+    (pdir / "manifest.json").write_text(json.dumps(three), encoding="utf-8")
+    assert _run(capsys, "kit", "bench", *common, "--offline", "--current-only")[0] == 0
+    bench = json.loads((pdir / B.BENCH_FILE).read_text(encoding="utf-8"))
+    for s in bench["platforms"][KEY]["sets"]:
+        s["metrics"] = {name: dict.fromkeys(CONDS, 0.99) for name in ("words", "words-en", "words-de", "words-fr")}
+    (pdir / B.BENCH_FILE).write_text(json.dumps(bench), encoding="utf-8")
+
+    def choose(*extra: str, languages: Any = None, scripts: Any = None) -> tuple[int, dict[str, Any]]:
+        raw = {**three, "languages": languages or three["languages"], "scripts": scripts or three["scripts"]}
+        (pdir / "manifest.json").write_text(json.dumps(raw), encoding="utf-8")
+        return _run(capsys, "kit", "choose", *common, *extra)
+
+    en, de, fr = three["languages"]
+    override = ("--override", f"{KEY}=0", "--override-reason", "Made up.")
+    for languages, named in (([en, de], "French"), ([en, {**de, "role": "secondary"}, fr], "German"),
+                             ([en, {**de, "role": "secondary"}], "German, English, French")):
+        for extra in ((), override):
+            code, out = choose(*extra, languages=languages)
+            assert code == 2 and out["error"]["code"] == "kit_bench_stale", out
+            assert f"has figures of their own for {named}, which the manifest no longer names" in out["error"]["message"]
+            assert f"`pdfintake kit bench en` on {KEY} again" in out["error"]["message"]
+    for extra in ((), override):
+        code, out = choose(*extra, scripts=["Latin"])
+        assert code == 2 and out["error"]["code"] == "kit_bench_stale", out
+        assert "counted the words in a second script, and the manifest no longer names one" in out["error"]["message"]
+    code, out = choose()
+    assert code == 0, out
+    claimed = json.loads((pdir / "manifest.json").read_text(encoding="utf-8"))["bench"]["platforms"][KEY]["metrics"]
+    assert set(claimed) == {"words", "words-en", "words-de", "words-fr"}
+
+
 # --------------------------------------------------------------------------- the packs as they are
 
 def _real_pack(tmp_path: Path, pack: str) -> tuple[Path, dict[str, Any], dict[str, Any]]:

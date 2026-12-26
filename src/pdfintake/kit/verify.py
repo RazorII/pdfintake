@@ -161,7 +161,7 @@ def steps_findings(pack_dir: Path, manifest: "Manifest") -> tuple[list[str], lis
     """(problems, warnings) for the ``steps`` in ``bench.json``: a platform whose figures were made with
     other normalisers, repairs or fills than the manifest names is a problem; one that doesn't record
     them (every bench from before they were) is a warning, and so is a platform the manifest claims figures
-    for and ``bench.json`` has none of."""
+    for and ``bench.json`` has none of, because it lacks the platform or because there is no such file."""
     from . import bench as B
     from . import report as RP
 
@@ -181,9 +181,10 @@ def steps_findings(pack_dir: Path, manifest: "Manifest") -> tuple[list[str], lis
     warnings = [f"bench.json doesn't say which normalisers, repairs and fills its figures for {', '.join(silent)} were "
                 "made with, so they weren't compared with the manifest's; the next `pdfintake kit bench` records "
                 "them"] if silent else []
-    alone = sorted(set(manifest.bench.get("platforms") or {}) - set(plats)) if isinstance(plats, Mapping) else []
+    alone = sorted(set(manifest.bench.get("platforms") or {}) - set(plats if isinstance(plats, Mapping) else ()))
     if alone:
-        warnings.append(f"bench.json has no figures for {', '.join(alone)}, but the manifest claims some, so nothing says "
+        there = "bench.json has" if (Path(pack_dir) / B.BENCH_FILE).is_file() else "bench.json is missing, so there are"
+        warnings.append(f"{there} no figures for {', '.join(alone)}, but the manifest claims some, so nothing says "
                         "which corpus, normalisers, repairs and fills those were made with; `pdfintake kit choose` "
                         "refuses such a claim")
     return problems, warnings

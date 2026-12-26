@@ -111,7 +111,7 @@ if TYPE_CHECKING:
 
 OSD_NONLATIN_MIN_CONF = 5.0; LATIN_ENG_MIN_MEANCONF = 60.0; LANGID_MIN_PROB = 0.8
 LANGID_WINDOW = 120; DOC_AGREE = 2 / 3; SECOND_LANG_MIN_WINDOWS = 3; SECOND_LANG_MIN_SHARE = 0.2
-CLOSE_GROUPS = (("hr", "bs", "sr"), ("cs", "sk"), ("id", "ms"), ("da", "no", "nb", "nn", "sv"))
+CLOSE_GROUPS = (("hr", "bs", "sr"), ("cs", "sk"), ("id", "ms"), ("da", "no", "nb", "nn"))
 
 # The function-word page rule (the word lists themselves are pack data). It decides a page before the
 # language identifier does, except where a page's only hits are words the pack marks as shared with

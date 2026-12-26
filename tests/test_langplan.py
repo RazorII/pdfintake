@@ -1504,6 +1504,17 @@ def test_a_scandinavian_letter_goes_to_the_scandinavian_pack(real_identifier, co
         assert p.confident and p.warnings == [] and p.pages[0].composition == "language"      # and nothing is asked
 
 
+@pytest.mark.parametrize("code", sorted(language_texts.SCANDINAVIAN))
+def test_swedish_has_a_pack_of_its_own_beside_norwegian_and_danish(real_identifier, code):
+    """Swedish isn't in the close group: read together with the other two it lost its ä (decided 2026-12-26)."""
+    assert ("da", "no", "nb", "nn") in langplan.CLOSE_GROUPS and not any("sv" in g for g in langplan.CLOSE_GROUPS)
+    both = (entry("nor", codes=("no", "nn", "da"), detect_block={
+        "osd_scripts": ["Latin"], "langid": {"codes": ["no", "nn", "da"], "close_group": ["nb"]}}), entry("sv"))
+    for text in language_texts.SCANDINAVIAN[code]:
+        p = planned([text], real_index(*both))
+        assert packs(p) == ["sv" if code == "sv" else "nor"] and p.confident and p.warnings == []
+
+
 @pytest.mark.parametrize("code", sorted(language_texts.OTHERS))
 def test_no_other_language_goes_to_the_scandinavian_pack(real_identifier, code):
     texts = language_texts.OTHERS[code]

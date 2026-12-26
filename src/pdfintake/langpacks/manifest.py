@@ -49,6 +49,7 @@ from ..params import ValidationContext
 from ..types import Role
 
 SCHEMA_VERSIONS: tuple[int, ...] = (1,)       # the manifest schemas this core reads
+SCANS_SINCE = (0, 6, 0)                       # the first core whose schema has a claim's ``scans``
 BASE_PACK_ID = "en"                            # the base pack, shipped with the install
 BASE_PREFIX = "en:"                            # a model reference into the base pack
 MAX_MANIFEST_BYTES = 1 << 20
@@ -648,6 +649,10 @@ class _Semantic:
         if _is_type(schema, "integer") and int(schema) not in SCHEMA_VERSIONS:
             self.add("$.schema", f"this core reads manifest schema {', '.join(map(str, SCHEMA_VERSIONS))}")
         need, have = _semver(d.get("requires_core")), _semver(self.core_version)
+        plats = _obj((_obj(d.get("bench")) or {}).get("platforms")) or {}
+        if need is not None and need < SCANS_SINCE and any("scans" in (_obj(c) or {}) for c in plats.values()):
+            self.add("$.requires_core", "a manifest with figures for scanned pages (bench.platforms.*.scans) needs "
+                                        f">={'.'.join(map(str, SCANS_SINCE))} here: an older core refuses it")
         if need is not None and have is not None and need > have:
             self.add("$.requires_core", f"this pack needs pdfintake {'.'.join(map(str, need))} or newer; "
                                         f"this is {self.core_version}")

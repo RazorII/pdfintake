@@ -751,3 +751,35 @@ def test_pack_schema_doc_lists_every_member_and_parameter() -> None:
     fields = {f.strip().rstrip("?") for f in bullet.split("{", 1)[1].split("}", 1)[0].split(",")}
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     assert fields == set(schema["$defs"]["detect"]["properties"]["function_words"]["properties"])
+
+
+# --------------------------------------------------------------------------- figures for scanned pages
+
+def _with_scans(**change: Any) -> dict[str, Any]:
+    d = raw("hu")
+    block = {"pages": 12, "books": 4, "words": 0.95, "digits": None, "must": {"double-acute": {"kept": 9, "of": 9}}, **change}
+    d["bench"]["platforms"] = {"linux-x86_64": {**_BENCH_ROW, "scans": block}}
+    d["requires_core"] = ">=0.6.0"
+    return d
+
+
+def test_a_claim_may_hold_the_scanned_pages_figures(en: manifest.Manifest) -> None:
+    at = '$.bench.platforms["linux-x86_64"].scans'
+    assert problems(_with_scans(), en, core_version="0.6.0") == []
+    for change, words in (({"seconds": 1.0}, "seconds"), ({"pages": 0}, ""), ({"books": 1.5}, ""), ({"words": 1.2}, ""),
+                          ({"words": "0.9"}, ""), ({"must": {"double-acute": {"kept": 1}}}, ""),
+                          ({"must": {"double-acute": {"kept": 1, "of": 2, "x": 3}}}, "")):
+        found = problems(_with_scans(**change), en, core_version="0.6.0")
+        assert len(found) == 1 and found[0].startswith(at) and words in found[0], (change, found)
+    d = _with_scans()
+    del d["bench"]["platforms"]["linux-x86_64"]["scans"]["digits"]
+    assert has(problems(d, en, core_version="0.6.0"), at + ".digits", "missing")
+
+
+@pytest.mark.parametrize("requires", [">=0.0.0", ">=0.5.9"])
+def test_a_claim_with_scans_needs_a_core_that_knows_them(requires: str, en: manifest.Manifest) -> None:
+    d = _with_scans()
+    d["requires_core"] = requires
+    assert has(problems(d, en, core_version="0.6.0"), "$.requires_core", ">=0.6.0", "scans")
+    del d["bench"]["platforms"]["linux-x86_64"]["scans"]
+    assert problems(d, en, core_version="0.6.0") == []

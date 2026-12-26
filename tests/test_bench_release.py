@@ -379,6 +379,43 @@ def _read_back(runner: FakeRunner, truths: dict[str, str]):
     return text_of
 
 
+def _wheel_of(tmp_path: Path) -> str:
+    wheel = tmp_path / "pdfintake-9.8.7-py3-none-any.whl"
+    wheel.write_bytes(b"a made-up wheel")
+    return str(wheel)
+
+
+def test_a_candidates_unpublished_packs_come_from_a_cache(tmp_path: Path, no_network):
+    inputs, cache = _inputs(tmp_path / "inputs"), tmp_path / "made"
+    for part in ("packs/xa-1.0.0", "tessdata", "canary"):
+        (cache / part).mkdir(parents=True)
+        (cache / part / "f").write_text(part)
+    runner = FakeRunner(tmp_path / "scratch", "9.8.7", "standard")
+    at_setup: list[tuple[str, bool, bool, bool]] = []
+    real = runner.call
+
+    def call(cmd, env, *a, **k):
+        if "run" in cmd and "-o" in cmd and env["PDFINTAKE_CACHE"] == str(runner.base):
+            at_setup.append((cmd[cmd.index("--fetch") + 1], (runner.base / "packs/xa-1.0.0/f").is_file(),
+                             (runner.base / "tessdata/f").is_file(), (runner.base / "canary/f").exists()))
+        return real(cmd, env, *a, **k)
+
+    runner.call = call
+    args = _args(tmp_path, inputs, candidate=[_wheel_of(tmp_path)], packs_from=str(cache))
+    br.measure(args, runner=runner, text_of=_read_back(runner, TRUTHS), log=lambda s: None)
+    assert at_setup == [("never", True, True, False)]        # cloned before the first read, and no canary result with them
+
+
+def test_packs_from_needs_a_candidate_and_a_cache_with_packs(tmp_path: Path, no_network):
+    inputs = _inputs(tmp_path / "inputs")
+    with pytest.raises(br.BenchError, match="is for a --candidate"):
+        br.measure(_args(tmp_path, inputs, packs_from=str(tmp_path)),
+                   runner=FakeRunner(tmp_path / "scratch", "9.8.7", "standard"), log=lambda s: None)
+    with pytest.raises(br.BenchError, match="holds no packs/ folder"):
+        br.measure(_args(tmp_path, inputs, candidate=[_wheel_of(tmp_path)], packs_from=str(tmp_path / "none")),
+                   runner=FakeRunner(tmp_path / "scratch", "9.8.7", "standard"), log=lambda s: None)
+
+
 def test_a_run_installs_sets_up_then_reads_every_page_alone(tmp_path: Path, no_network):
     inputs = _inputs(tmp_path / "inputs")
     runner = FakeRunner(tmp_path / "scratch", "9.8.7", "standard")

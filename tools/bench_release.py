@@ -3,7 +3,7 @@
     python tools/bench_release.py render --out DIR [--pack ID ...]
     python tools/bench_release.py run --version X.Y.Z --inputs DIR --scratch DIR [--pack ID ...]
                                       [--variant standard|thorough] [--deps release-day|today]
-                                      [--thorough-from CACHE] [--out FILE] [--date YYYY-MM-DD]
+                                      [--thorough-from CACHE] [--packs-from CACHE] [--out FILE] [--date YYYY-MM-DD]
                                       [--sensors CMD] [--sensors-label TEXT] [--gate S]
                                       [--series CSV] [--no-conditions]
     python tools/bench_release.py record --run FILE --mac-id ID [--mac-description TEXT] [--history FILE]
@@ -29,7 +29,9 @@ aren't part of this benchmark: they are neither copied nor read, and neither is 
 2. It reads the installed command's ``run --help`` and uses only the flags that version has. Without
    ``--force-lang`` and ``--fetch`` a version can't be measured the same way, and the run says so.
 3. One untimed run per pack, in a first cache, fetches the pack from that release's own index
-   (``--fetch auto``) and sets the cache up. Then the measured cache gets a copy of ``packs/``,
+   (``--fetch auto``) and sets the cache up. A candidate's own packs aren't published yet, so
+   ``--packs-from`` clones them from a cache instead (``--fetch never``; the release checks every hash
+   and runs each canary, as it would after a download). Then the measured cache gets a copy of ``packs/``,
    ``tessdata/``, ``canary/`` (and ``thorough/``) and an empty ``work/``, so no page is read from a cache.
 4. Every page runs alone, one ``pdfintake run`` at a time (``python -I -m pdfintake``,
    ``ORT_DISABLE_TELEMETRY=1``, a scratch ``HOME``), with ``--force-lang <language> --fetch never`` and
@@ -588,7 +590,7 @@ def _record(stdout: str) -> dict[str, Any]:
 def prepare(version: str, inputs: Mapping[str, Any], pages: Sequence[Mapping[str, Any]], r: Runner, *,
             variant: str = "standard", deps: str = "release-day", thorough_from: str | None = None,
             date: str | None = None, resume: bool = False, candidate: Path | None = None,
-            log: Callable[[str], None] = print) -> dict[str, Any]:
+            packs_from: str | None = None, log: Callable[[str], None] = print) -> dict[str, Any]:
     """Install ``version``, read its flags and set its cache up (untimed): the version's set-up, also
     written to ``<root>/setup.json``. With ``resume``, a set-up that finished before is used as it is; one made
     for other pages is refused, because the pages scored so far go by their names and would be mixed up."""
@@ -649,6 +651,8 @@ def prepare(version: str, inputs: Mapping[str, Any], pages: Sequence[Mapping[str
         return setup
     if variant == "thorough":
         _thorough_setup(r, env_setup, thorough_from, log)
+    if packs_from:
+        _clone_packs(r, packs_from)
     # Untimed: fetch each pack the release's own way and let the first run set the cache up.
     warm = r.root / "warmup"
     warm.mkdir(exist_ok=True)
@@ -656,7 +660,7 @@ def prepare(version: str, inputs: Mapping[str, Any], pages: Sequence[Mapping[str
         first = next(p for p in pages if p["pack"] == pid)
         log(f"v{version}: setting up {pid}")
         rc, out, err, _ = r.read(page_command(r.py, first["path"], warm / f"{pid}.pdf", page_lang(first), variant,
-                                              flags, fetch="auto"), env_setup)
+                                              flags, fetch="never" if packs_from else "auto"), env_setup)
         if rc != 0:
             raise BenchError(f"v{version}: the set-up run for {pid} failed (exit {rc}): {(err or out).strip()[-600:]}")
     shutil.rmtree(warm, ignore_errors=True)
@@ -733,11 +737,14 @@ def measure(args: argparse.Namespace, *, runner: Runner | None = None,
     cand = candidates_by_version(getattr(args, "candidate", None))
     if set(cand) - {version}:
         raise BenchError(f"--candidate is for {', '.join(sorted(cand))}, not {version}")
+    packs_from = getattr(args, "packs_from", None)
+    if packs_from and not cand:
+        raise BenchError("--packs-from is for a --candidate; a published release fetches its own packs")
     r = runner or Runner(Path(args.scratch).resolve(), version, args.variant)
     r.wrap = _wrap(args)
     setup = prepare(version, inputs, pages, r, variant=args.variant, deps=args.deps,
                     thorough_from=getattr(args, "thorough_from", None), date=args.date,
-                    candidate=cand.get(version), log=log)
+                    candidate=cand.get(version), packs_from=packs_from, log=log)
     if "no_run" in setup:
         return finish(setup, [], {}, "")
     rows: list[dict[str, Any]] = []
@@ -927,6 +934,16 @@ def _thorough_setup(r: Runner, env: Mapping[str, str], clone_from: str | None, l
         rc, out, err, _ = r.call([r.py, "-I", "-m", "pdfintake", "thorough", "enable", "--json"], env, 7200)
         if rc != 0:
             raise BenchError(f"pdfintake thorough enable failed (exit {rc}): {(err or out).strip()[-600:]}")
+
+
+def _clone_packs(r: Runner, clone_from: str) -> None:
+    """The packs of a cache (``--packs-from``) cloned into the set-up's, for a candidate whose packs aren't
+    published yet. Its canary results stay behind, so the set-up runs every canary itself."""
+    if not (Path(clone_from) / "packs").is_dir():
+        raise BenchError(f"{clone_from} holds no packs/ folder")
+    for part in ("packs", "tessdata"):
+        if (Path(clone_from) / part).is_dir():
+            _clone_tree(Path(clone_from) / part, r.base / part)
 
 
 def _bench_conditions():
@@ -1255,6 +1272,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--variant", choices=VARIANTS, default="standard")
     p.add_argument("--deps", choices=DEPS, default="release-day")
     p.add_argument("--thorough-from", help="a cache holding a verified thorough/ folder, cloned in")
+    p.add_argument("--packs-from", metavar="CACHE", help="with --candidate: a cache holding the packs, which "
+                                                         "aren't published yet, cloned in")
     p.add_argument("--date", help="the run's date (default the day it starts reading)")
     p.add_argument("--out", help="the run file (default docs/benchmarks/run-<version>-<variant>-<date>.json); a second run of "
                                  "a version on other pages needs a name of its own")

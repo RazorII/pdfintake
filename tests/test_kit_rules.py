@@ -490,6 +490,27 @@ def test_choose_refuses_a_kit_1_0_bench_and_a_claim_from_another_policy(tmp_path
     assert "maximin-v1" in out["error"]["message"] and "pdfintake kit choose hu" in out["error"]["message"]
 
 
+def test_choose_refuses_a_bench_in_which_an_engine_failed_to_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    """An engine that gives out for a while makes its sets lose, and another set would win without a word."""
+    packs = _packs(tmp_path)
+    pdir = packs / "hu"
+    before = (pdir / "manifest.json").read_bytes()
+    good = _hu_set(pdir, 0, _hu_tess())
+    hurt = {**_hu_set(pdir, 1, RAPID_ONLY, worst=0.2), "failed_reads": 24}
+    _bench_file(pdir, [good, hurt])
+    code, out = _run(capsys, "kit", "choose", "hu", "--packs", str(packs))
+    assert code == 2 and out["error"]["code"] == "kit_bench_failed_reads", out
+    assert "1 of 2 reader sets" in out["error"]["message"] and "24 reads" in out["error"]["message"]
+    assert (pdir / "manifest.json").read_bytes() == before
+    # With a set named by hand and a reason it goes on, and so does a bench whose reads all worked.
+    code, out = _run(capsys, "kit", "choose", "hu", "--packs", str(packs), "--override", f"{KEY}=0",
+                     "--override-reason", "the engine never reads page 3")
+    assert code == 0, out
+    _bench_file(pdir, [{**good, "failed_reads": 0}, {**hurt, "failed_reads": 0}])
+    code, out = _run(capsys, "kit", "choose", "hu", "--packs", str(packs))
+    assert code == 0, out
+
+
 def test_verify_refuses_a_manifest_chosen_under_another_policy(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     packs = _packs(tmp_path)
     pdir = packs / "hu"

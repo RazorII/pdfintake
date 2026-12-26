@@ -306,6 +306,15 @@ def choose(result: BenchResult, must: Sequence["MustSurvive"], *, policy: str = 
         raise UsageError("kit_bench_stale", f"the {result.platform} bench counted the words with the second language's "
                                             "letters, and no floor from corpus.json came with it; run `pdfintake kit "
                                             "render` and `pdfintake kit bench` again, then choose")
+    # A page an engine couldn't read scores nothing, so a set may lose for a passing fault. An override names its
+    # set and gives a reason, so it stays the way out when an engine never reads some page.
+    hurt = [s for s in result.sets if s.get("failed_reads")]
+    if hurt and override is None:
+        worst = max(int(s["failed_reads"]) for s in hurt)
+        raise UsageError("kit_bench_failed_reads",
+                         f"on {result.platform} an engine failed or timed out in {len(hurt)} of {len(result.sets)} reader "
+                         f"sets (up to {worst} reads in one set), so their figures are too low and the choice could be "
+                         "wrong; run `pdfintake kit bench` again, then choose")
     absent = [t for t in languages if any(t in missing_languages(s, languages) for s in result.sets)]
     if absent:
         lines = [missing_line(t) for t in absent]

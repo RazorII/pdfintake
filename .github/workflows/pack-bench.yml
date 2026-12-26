@@ -12,7 +12,9 @@ name: pack-bench
 #     githubusercontent.com hosts it redirects to) and www.modelscope.cn;
 #   - corpus texts, from the hosts kit/corpus.py allows (TEXT_HOST_RES): <lang>.wikipedia.org,
 #     <lang>.wikisource.org, gutenberg.org (or www.gutenberg.org) and eur-lex.europa.eu. The check
-#     runs whenever corpus.json loads, and a redirect off those hosts is refused.
+#     runs whenever corpus.json loads, and a redirect off those hosts is refused;
+#   - scanned books, for a pack that has pages of some, from upload.wikimedia.org alone (SCAN_HOST in
+#     the same file), under the same two rules, public domain or CC0 only, 60 MB at most.
 # Action versions are pinned to commit SHAs (tests/test_workflows.py).
 # Tolerance (DESIGN §7.3): 0.01 absolute for Tesseract-only reader sets, 0.02 for sets that
 # include Vision; a must-survive floor is absolute. Vision comes with macOS, so the runner's isn't

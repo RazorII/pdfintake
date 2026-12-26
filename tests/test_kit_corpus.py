@@ -6,6 +6,7 @@ made-up bytes. ``kit init`` runs on a copy of the fixture packs (tests/fixtures/
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import re
@@ -14,11 +15,26 @@ from pathlib import Path
 
 import pytest
 
-from pdfintake.errors import IntegrityError, PackError, UsageError
+from pdfintake.errors import IntegrityError, PackError, PdfIntakeError, UsageError
 from pdfintake.kit import cli
 from pdfintake.kit import corpus as C
 from pdfintake.langpacks import manifest as M
-from test_kit_render import FONT2_URL, FONT_URL, THAI_FONT_URL, WIKITEXT, FakeWeb, latin_font, latin_font2, thai_font
+from test_kit_render import (
+    FONT2_URL,
+    FONT_URL,
+    PROOFREADER,
+    THAI_FONT_URL,
+    WIKITEXT,
+    FakeWeb,
+    ScanWeb,
+    fake_pack,
+    latin_font,
+    latin_font2,
+    scan_pdf,
+    scan_raw,
+    scan_web,
+    thai_font,
+)
 
 FIXTURE_PACKS = Path(__file__).resolve().parent / "fixtures" / "packs"
 PACKS = Path(__file__).resolve().parent.parent / "packs"
@@ -759,3 +775,359 @@ def test_a_wrong_font_for_the_sweep_leaves_the_corpus_with_the_right_one(tmp_pat
             capsys.readouterr()
         refs.append(C.corpus_ref(C.load(cfile)))
     assert refs[0] == refs[1]
+
+
+# --------------------------------------------------------------------------- pages of scanned books
+
+NO = ["Side:Bok 0.pdf/2", "Side:Bok 1.pdf/2", "Side:Bok 2.pdf/2"]
+
+
+def _scans_json(web: ScanWeb, **change: object) -> dict:
+    data = C.to_json(dataclasses.replace(C.empty(), scans=tuple(web.scan(t) for t in web.pages)))
+    data["scans"][1].update(change)
+    return data
+
+
+def test_the_scans_key_is_read_and_written_as_it_stands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    data = _scans_json(scan_web(monkeypatch))
+    c = C.from_json(data)
+    assert C.to_json(c) == data and [s.page for s in c.scans] == [2, 2, 2]
+    C.save(c, tmp_path / "corpus.json")
+    assert C.load(tmp_path / "corpus.json") == c
+    # A corpus without scans has no such key, so its digest is the one it had before there was one.
+    none = dataclasses.replace(c, scans=())
+    assert "scans" not in C.to_json(none) and C.corpus_digest(none) != C.corpus_digest(c)
+    assert C.corpus_digest(C.empty()) == "c390ab70bf2a4f63078e2f97f28aed3c2ceec6d777e8fc3c6c36c851e5cc4a34"
+
+
+HOST = "https://upload.wikimedia.org/wikipedia/commons/a/ab/"
+
+
+@pytest.mark.parametrize(("change", "said"), [
+    ({"url": "https://mirror.wikimedia.org/Bok_1.pdf"}, "url: an https address on upload.wikimedia.org"),
+    ({"url": "https://upload.wikimedia.org.example.com/Bok_1.pdf"}, "url: an https address on upload.wikimedia.org"),
+    ({"url": "https://someone@upload.wikimedia.org/Bok_1.pdf"}, "url: an https address on upload.wikimedia.org"),
+    ({"url": "https://upload.wikimedia.org:8443/Bok_1.pdf"}, "url: an https address on upload.wikimedia.org"),
+    ({"url": "http://upload.wikimedia.org/Bok_1.pdf"}, "url: an https address on upload.wikimedia.org"),
+    ({"url": HOST + "Bok_1.pdf?utm_source=example"}, "url: nothing may follow the file's name"),
+    ({"url": HOST + "Bok_1.pdf#page=2"}, "url: nothing may follow the file's name"),
+    ({"url": HOST + "Bok_1.djvu"}, "url: pdfium can't open a DjVu file"),
+    ({"url": HOST + "Bok_1.jpg"}, "url: a PDF: the address must end in .pdf"),
+    ({"lang": "Norwegian"}, "lang: a two- or three-letter code"),
+    ({"sha256": "ABC"}, "sha256: 64 hex"), ({"text_sha256": None}, "text_sha256: 64 hex"),
+    ({"bytes": 0}, "bytes: a size from 1 to 60000000"), ({"bytes": 60000001}, "bytes: a size from 1 to 60000000"),
+    ({"bytes": True}, "bytes: a size from 1 to 60000000"),
+    ({"file_licence": "CC-BY-4.0"}, "file_licence: one of public-domain, CC0-1.0"),
+    ({"file_licence": "government-public"}, "file_licence: one of public-domain, CC0-1.0"),
+    ({"licence": "GFDL"}, "licence: the text of no.wikisource.org is CC-BY-SA-4.0"),
+    ({"quality": 2}, "quality: 3 or 4"), ({"quality": 3.0}, "quality: 3 or 4"),
+    ({"page": 0}, "page: a whole number from 1"), ({"page": 3}, "page: 3, and the title is that of page 2"),
+    ({"revid": 0}, "revid: a whole number from 1"), ({"wiki": "example.com/x"}, "wiki: one of no, da, sv, hu, th, vi"),
+    ({"title": "Side:Bok 1.pdf"}, "title: a scanned page's title"), ({"title": "Bok 1.pdf/2"}, "title: a scanned page's title"),
+    ({"title": "Side:Annen bok.pdf/2"}, "title: it names another file than the url"),
+    ({"title": "Side:Bok 0.pdf/3", "page": 3, "url": HOST + "Bok_0.pdf"}, "an earlier page of the same url has another sha256"),
+    ({"note": "x"}, "needs exactly")])
+def test_the_scans_key_is_checked_strictly(change: dict, said: str, monkeypatch: pytest.MonkeyPatch):
+    with pytest.raises(PackError, match=r"\$\.scans\[1\]") as info:
+        C.from_json(_scans_json(scan_web(monkeypatch), **change))
+    (problem,) = info.value.detail["problems"]
+    assert problem.startswith("$.scans[1]") and said in problem
+
+
+def test_the_same_scanned_page_twice_or_none_at_all_is_refused(monkeypatch: pytest.MonkeyPatch):
+    data = _scans_json(scan_web(monkeypatch))
+    data["scans"].append(dict(data["scans"][0]))
+    with pytest.raises(PackError, match=r"scans\[3\]: the same page of the same url twice"):
+        C.from_json(data)
+    for nothing in ([], None, {}):
+        with pytest.raises(PackError, match="leave the key out"):
+            C.from_json({**data, "scans": nothing})
+
+
+def test_a_file_name_is_the_same_however_the_address_writes_it(monkeypatch: pytest.MonkeyPatch):
+    web = ScanWeb(monkeypatch, {"Året (1927).pdf": scan_pdf(2)}, {"Side:Året (1927).pdf/2": scan_raw("Et ord.")})
+    data = _scans_json(scan_web(monkeypatch))
+    data["scans"] = [dataclasses.asdict(web.scan("Side:Året (1927).pdf/2"))]
+    assert "%C3%85ret_%281927%29.pdf" in data["scans"][0]["url"] and C.from_json(data).scans
+
+
+def _corpus_pack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **kw: object) -> tuple[Path, ScanWeb, tuple[str, ...]]:
+    packs, work, web = fake_pack(tmp_path, monkeypatch, texts=["example 4521"])
+    scans = scan_web(monkeypatch, other=web, **kw)                                                  # type: ignore[arg-type]
+    return packs / "en", scans, ("kit", "corpus", "en", "--packs", str(packs), "--work", str(work), "--json")
+
+
+SCAN = ("--wiki", "no", "--lang", "en", "--file-licence", "public-domain")
+
+
+def test_kit_corpus_pins_a_scanned_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    pdir, web, common = _corpus_pack(tmp_path, monkeypatch)
+    assert cli.main([*common, "--scan", "Side:Bok_1.pdf/2", *SCAN]) == 0
+    said = capsys.readouterr().out
+    raw = (pdir / "corpus.json").read_text(encoding="utf-8")
+    want = dataclasses.replace(web.scan(NO[1]), lang="en")
+    assert C.load(pdir / "corpus.json").scans == (want,)                    # its address without ?utm_source=example
+    out = json.loads(said)
+    assert out["added"] == [C.scan_text_url("no", want.revid)]
+    assert out["scans"] == [{"title": NO[1], "lang": "en", "wiki": "no", "revid": want.revid, "quality": 3,
+                             "file_licence": "public-domain", "licence": "CC-BY-SA-4.0", "url": want.url}]
+    assert PROOFREADER not in said + raw
+    # The bench finds the book in the work folder, and pinning the page again changes nothing.
+    web.files.clear()
+    assert C.fetch_scan(want, place="page", cache=tmp_path / "work" / "en" / "texts").is_file() and not web.files
+    assert cli.main([*common, "--scan", NO[1], *SCAN]) == 0
+    assert json.loads(capsys.readouterr().out)["added"] == [] and len(C.load(pdir / "corpus.json").scans) == 1
+
+
+@pytest.mark.parametrize(("args", "said"), [
+    ((NO[0], "--wiki", "de", *SCAN[2:]), "isn't a Wikisource the kit takes scanned pages from"),
+    ((NO[0], *SCAN[:4], "--file-licence", "CC-BY-4.0"), "must be in the public domain or CC0"),
+    ((NO[0], *SCAN[:4]), "--scan needs --wiki"), ((NO[0], *SCAN[2:]), "--scan needs --wiki"),
+    ((NO[0], *SCAN[:2], "--lang", "nb", *SCAN[4:]), "the en pack doesn't name 'nb'"),
+    ((NO[0], *SCAN, "--wikipedia", "Q1"), "in a call of their own"),
+    (("Side:Bok 0.djvu/2", *SCAN), "pdfium can't open a DjVu file"),
+    (("Bok 0", *SCAN), "takes the title of a scanned page"),
+    (("Page:Bok 0.pdf/2", *SCAN), "is called Side:Bok 0.pdf/2")])
+def test_kit_corpus_refuses_a_scan_it_cant_take(args: tuple[str, ...], said: str, tmp_path: Path,
+                                                monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    pdir, web, common = _corpus_pack(tmp_path, monkeypatch)
+    assert cli.main([*common, "--scan", *args]) == 2
+    assert said in json.loads(capsys.readouterr().out)["error"]["message"]
+    assert not (pdir / "corpus.json").exists() and not web.files
+
+
+def test_the_options_of_a_scan_say_so_without_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                  capsys: pytest.CaptureFixture[str]):
+    _pdir, _web, common = _corpus_pack(tmp_path, monkeypatch)
+    for flag, value in (("--wiki", "no"), ("--file-licence", "public-domain")):
+        assert cli.main([*common, flag, value]) == 2
+        assert f"{flag} goes with --scan" in json.loads(capsys.readouterr().out)["error"]["message"]
+
+
+@pytest.mark.parametrize(("licence", "stated", "ok"), [
+    ({"License": {"value": "cc-by-sa-4.0"}, "LicenseShortName": {"value": "CC BY-SA 4.0"}}, "public-domain", False),
+    ({"LicenseShortName": {"value": "CC0"}}, "public-domain", False), ({"License": {"value": "pd"}}, "CC0-1.0", False),
+    ({"License": {"value": "cc0"}}, "CC0-1.0", True), ({"License": {"value": "pd"}}, "public-domain", True),
+    ({}, "public-domain", True)])
+def test_commons_must_not_name_another_licence(licence: dict, stated: str, ok: bool, tmp_path: Path,
+                                               monkeypatch: pytest.MonkeyPatch):
+    web = scan_web(monkeypatch)
+    web.licence = licence
+    ask = lambda: C.pin_scan(NO[0], wiki="no", lang="nb", file_licence=stated, cache=tmp_path)     # noqa: E731
+    if ok:
+        assert ask().file_licence == stated
+        return
+    with pytest.raises(UsageError, match="Commons names another licence"):
+        ask()
+    assert not web.files
+
+
+def test_a_page_nobody_proofread_or_the_kit_cant_read_isnt_pinned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    raws = {"Side:Bok.pdf/1": scan_raw("Et ord.", level=1), "Side:Bok.pdf/2": scan_raw("Et {{ukjent|hemmelig ord}}.")}
+    web = ScanWeb(monkeypatch, {"Bok.pdf": scan_pdf(3)}, raws)
+    for title, said in (("Side:Bok.pdf/1", "isn't proofread yet"), ("Side:Bok.pdf/2", "{{ukjent}}"),
+                        ("Side:Bok.pdf/3", "has no page"), ("Side:Annen.pdf/1", "has no page")):
+        with pytest.raises(PdfIntakeError) as info:
+            C.pin_scan(title, wiki="no", lang="nb", file_licence="public-domain", cache=tmp_path)
+        message = str(info.value) + json.dumps(info.value.detail)
+        assert said in message and PROOFREADER not in message and "hemmelig" not in message
+    assert not web.files
+
+
+# --------------------------------------------------------------------------- fetching a scanned book
+
+def _fetch(web: ScanWeb, tmp_path: Path, title: str = NO[0], **change: object) -> Path:
+    return C.fetch_scan(dataclasses.replace(web.scan(title), **change), place="$.scans[0] of corpus.json",   # type: ignore[arg-type]
+                        cache=tmp_path / "cache")
+
+
+@pytest.mark.parametrize("hop", [1, 2])
+def test_a_scan_never_redirects_off_its_host(hop: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    web = scan_web(monkeypatch)
+    here, there = web.url("Bok 0.pdf"), web.url("Moved.pdf")
+    web.books["Moved.pdf"] = web.books["Bok 0.pdf"]
+    web.answer[here] = lambda: web.reply(here, code=302, Location=there)
+    assert _fetch(web, tmp_path).read_bytes() == web.books["Bok 0.pdf"]                    # on the host it may
+    shutil.rmtree(tmp_path / "cache")
+    for off in ("https://mirror.wikimedia.org/x.pdf", "http://upload.wikimedia.org/x.pdf"):
+        web.answer[here if hop == 1 else there] = lambda off=off: web.reply(here, code=302, Location=off)
+        web.files.clear()
+        with pytest.raises(PackError, match=r"scans\[0\].* redirects off upload.wikimedia.org"):
+            _fetch(web, tmp_path)
+        assert len(web.files) == hop and not list((tmp_path / "cache").iterdir())
+
+
+class _Endless:
+    """A body far over the limit. It fails by itself, so that a reader without a limit can't fill the disk."""
+
+    given = 0
+
+    def read(self, n: int = -1) -> bytes:
+        self.given += n
+        assert 0 < n and self.given < C.MAX_SCAN_BYTES + (1 << 22), "read without a limit"
+        return b"%PDF" + b"x" * (n - 4)
+
+
+@pytest.mark.parametrize("said", [None, "1000", "70000000"])
+def test_a_scan_over_the_limit_is_never_read_to_its_end(said: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """The size the server names stops it before the first byte; without one, or with a false one, the limit does."""
+    web = scan_web(monkeypatch)
+    url = web.url("Bok 0.pdf")
+    web.answer[url] = lambda: web.reply(url, _Endless(), **({"Content_Length": said} if said else {}))
+    with pytest.raises(PackError, match="larger than 60 MB") as info:
+        _fetch(web, tmp_path)
+    assert info.value.code == "kit_download" and not list((tmp_path / "cache").iterdir())
+    assert web.read == (0 if said == "70000000" else C.MAX_SCAN_BYTES + 1)
+
+
+def test_a_wrong_scan_says_what_is_wrong_and_stays_nowhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    web = scan_web(monkeypatch)
+    size = len(web.books["Bok 0.pdf"])
+    url = web.url("Bok 0.pdf")
+    seen = set()
+    for change, code, said in (({"bytes": size + 1}, "corpus_drift", f"has {size} bytes, and corpus.json pins {size + 1}"),
+                               ({"sha256": "0" * 64}, "corpus_drift", "has SHA-256"),
+                               ({}, "kit_scan", "isn't a PDF"), ({}, "kit_download", "stopped after 9 of 20 bytes")):
+        if code == "kit_scan":
+            web.answer[url] = lambda: web.reply(url, b"<html>sorry</html>")
+        if code == "kit_download":
+            web.answer[url] = lambda: web.reply(url, b"%PDF-1.7\n", Content_Length="20")
+        with pytest.raises(PackError, match=r"^\$\.scans\[0\] of corpus\.json: ") as info:
+            _fetch(web, tmp_path, **change)
+        assert info.value.code == code and said in info.value.message and info.value.exit_code == 3
+        assert not list((tmp_path / "cache").iterdir())
+        seen.add(info.value.message)
+    assert len(seen) == 4
+
+
+def test_a_book_is_fetched_once_for_all_its_pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from test_kit_render import R, TEXT, corpus_for, font_files
+
+    raws = {f"Side:Bok 0.pdf/{n}": scan_raw(f"Side {n} av boken.") for n in (1, 2, 3)}
+    web = ScanWeb(monkeypatch, {"Bok 0.pdf": scan_pdf(3), "Bok 1.pdf": scan_pdf(4)},
+                  {**raws, "Side:Bok 1.pdf/1": scan_raw("En annen bok.")})
+    c = dataclasses.replace(corpus_for(pages={"prose": 1}), scans=tuple(web.scan(t) for t in web.pages))
+    for _again in range(2):                     # the web refuses two files at a time (``ScanWeb._file``)
+        pages = R.render_pages(c, font_files(tmp_path), tmp_path / "pages", texts={c.texts[0].sha256: TEXT},
+                               cache=tmp_path / "cache")
+        assert web.files == [web.url("Bok 0.pdf"), web.url("Bok 1.pdf")] and len(web.asked) == 2 + 4
+        assert sum(p.kind == "scan" for p in pages) == 4
+    # A file somebody changed in the cache is fetched again.
+    (tmp_path / "cache" / f"{c.scans[0].sha256}.pdf").write_bytes(b"x" * c.scans[0].bytes)
+    C.fetch_scan(c.scans[0], place="page", cache=tmp_path / "cache")
+    assert len(web.files) == 3
+
+
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    out: list[float] = []
+    monkeypatch.setattr(C.time, "sleep", out.append)
+    return out
+
+
+@pytest.mark.parametrize("code", [429, 503])
+def test_a_busy_wikimedia_is_waited_for_and_never_called_drift(code: int, waits: list[float], tmp_path: Path,
+                                                               monkeypatch: pytest.MonkeyPatch):
+    web = scan_web(monkeypatch)
+    url = web.url("Bok 0.pdf")
+    replies = [lambda: web.reply(url, code=code, Retry_After="7"), lambda: web.reply(url, code=code)]
+
+    def answer() -> object:
+        return replies.pop(0)() if replies else web.reply(url, web.books["Bok 0.pdf"])
+
+    web.answer[url] = answer
+    assert _fetch(web, tmp_path).is_file() and waits == [7.0, C.BUSY_WAIT_S] and len(web.files) == 3
+    shutil.rmtree(tmp_path / "cache")
+    waits.clear()
+    web.files.clear()
+    web.answer[url] = lambda: web.reply(url, code=code, Retry_After="86400")
+    with pytest.raises(PackError, match="Wikimedia is busy, try again later") as info:
+        _fetch(web, tmp_path)
+    assert (info.value.code, info.value.exit_code) == ("kit_download", 3)
+    assert waits == [C.MAX_BUSY_WAIT_S] * 2 and len(web.files) == 3 and not list((tmp_path / "cache").iterdir())
+    # Any other failure is told at once.
+    web.answer[url] = lambda: web.reply(url, code=404)
+    web.files.clear()
+    with pytest.raises(PackError, match="HTTP Error 404"):
+        _fetch(web, tmp_path)
+    assert len(web.files) == 1
+
+
+def test_a_page_s_text_waits_for_a_busy_wikimedia_too(waits: list[float], tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    real = C._http_get
+    web = scan_web(monkeypatch)
+    monkeypatch.setattr(C, "_http_get", real)
+    s = web.scan(NO[0])
+    replies = [web.reply(NO[0], code=429, Retry_After="3")]
+    monkeypatch.setattr(web, "_file", lambda req: replies.pop() if replies else web.reply(req.full_url, web.pages[NO[0]].encode()))
+    assert C.fetch_scan_text(s, place="page", cache=tmp_path) == "En prøve på gården. Tallet er 4521." and waits == [3.0]
+
+
+def test_a_wait_may_be_named_as_a_date():
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+
+    soon = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=60))
+    assert 50 < C._wait_s(soon) <= 60 and C._wait_s("Mon, 01 Jan 2001 00:00:00 GMT") == 0
+    assert C._wait_s("soon") == C._wait_s(None) == C.BUSY_WAIT_S
+
+
+def test_a_changed_text_is_drift_and_no_message_names_the_proofreader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    web = scan_web(monkeypatch)
+    s = web.scan(NO[0])
+    for change, code in (({"text_sha256": "0" * 64}, "corpus_drift"), ({"quality": 4}, "invalid_corpus")):
+        with pytest.raises(PackError, match=r"scans\[0\]") as info:
+            C.fetch_scan_text(dataclasses.replace(s, **change), place="$.scans[0] of corpus.json", cache=tmp_path)
+        assert info.value.code == code and PROOFREADER not in str(info.value) + repr(info.value.detail)
+
+
+# --------------------------------------------------------------------------- the text of a proofread page
+
+@pytest.mark.parametrize(("raw", "want"), [
+    ("Første linje\nandre  linje\n\ntredje", "Første linje\nandre linje\ntredje"),
+    ("'''Kursiv''' og ''''''fet'''''' skrift", "Kursiv og fet skrift"),
+    ("en [[Forfatter:Jane Doe|dikter]] og [[Oslo]]", "en dikter og Oslo"),
+    ("R&oslash;d &amp; bl&aring;&nbsp;b&#229;t", "Rød & blå båt"),
+    ("ord<ref>en note</ref> og<ref name=a /> mer<!-- skjult -->", "ord og mer"),
+    ("{{sentrert|KAPITTEL II}}\n{{blank linje|2em}}{{nowrap|Kr. 4521}}{{linje}}slutt", "KAPITTEL II\nKr. 4521\nslutt"),
+    ("{{mindre|{{midtstilt|liten [[Oslo|by]]}}}}", "liten by"),
+    ("<poem>Et vers\npå to linjer</poem>[[Kategori:Bøker]]", "Et vers\npå to linjer"),
+    ("en<br />to<section begin=a /> H<sub>2</sub>O", "en\nto H2O"),
+    ("== Overskrift ==\n* ett\n4521", "Overskrift\nett\n4521"),
+    ("== 12 ==\n* 7\n", "12\n7"),
+    ("fore\u00adtrekke bla\u030a", "foretrekke blå")])
+def test_a_proofread_page_keeps_the_words_the_scan_shows(raw: str, want: str):
+    assert C.wikisource_page_text(scan_raw(raw), "page") == want
+
+
+@pytest.mark.parametrize(("raw", "said"), [
+    ("{{ukjent mal|hemmelig}}", "the template {{ukjent mal}}"), ("{{rettelse|hemmelg|hemmelig}}", "the template {{rettelse}}"),
+    ("{{bindestrek1|hem|hemmelig}}", "the template {{bindestrek1}}"),
+    ("{{midtstilt|hemmelig|2em}}", "the template {{midtstilt}} with more than its text"),
+    ("{{mindre|a=hemmelig}}", "the template {{mindre}} with more than its text"),
+    ("{|\n| hemmelig\n|}", "a table"), ("<table><tr><td>hemmelig</td></tr></table>", "the tag <table>"),
+    ("<score>hemmelig</score>", "the tag <score>"), ("<math>hemmelig</math>", "the tag <math>"),
+    ("<hemmelig>", "a tag the kit doesn't know"),
+    ("[[Fil:hemmelig.jpg|thumb|hemmelig]]", "a picture"), ("[[Xyz:hemmelig.png]]", "a picture"),
+    ("[[Forfatter:hemmelig]]", "a link without words of its own"), ("hemmelig }}", "markup the kit can't read")])
+def test_a_page_the_kit_cant_compare_is_refused_without_its_words(raw: str, said: str):
+    with pytest.raises(PackError) as info:
+        C.wikisource_page_text(scan_raw(f"Et ord. {raw}"), "$.scans[4] of corpus.json")
+    message = info.value.message
+    assert info.value.code == "kit_scan" and message.startswith(f"$.scans[4] of corpus.json: the page has {said}")
+    assert "hemmelig" not in message and PROOFREADER not in message
+
+
+@pytest.mark.parametrize("raw", ["", "<!-- bare en merknad -->", "* * *"])
+def test_a_page_without_words_is_refused(raw: str):
+    with pytest.raises(PackError, match="has no text of its own"):
+        C.wikisource_page_text(scan_raw(raw), "page")
+
+
+def test_the_articles_cleaner_stays_as_it_was():
+    """Every corpus text goes through it: another word would change the pages of every pack."""
+    samples = [scan_raw("Kropp"), WIKITEXT, "{{midtstilt|x}} {{nowrap|4 521}} <math>x</math> tail\n4521\n| cell",
+               "{|\n| a\n|}\n[[Fil:x.jpg|thumb|b]] '''c''' &amp; &oslash; <poem>d</poem>", "fore-\ntrekker<ref>e</ref>"]
+    got = [C.wikitext_to_plain(s, "no") for s in samples]
+    assert hashlib.sha256("\0".join(got).encode()).hexdigest() == "54d81a32764eef75f31f110f4effadde968860ae96caa83e8efe2e5feed6ca5f"
+    assert "HEADER" not in got[0] and "FOOTER" in got[0]             # which is why a scanned page has its own

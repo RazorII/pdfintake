@@ -59,7 +59,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..errors import EXIT_FAILED, PackError, PdfIntakeError, SetupError, UsageError
 from ..types import to_jsonable
-from .corpus import KINDS_APART, SWEEP_KIND
+from .corpus import KINDS_APART, SCAN_KIND, SWEEP_KIND
 
 if TYPE_CHECKING:
     from ..langpacks.manifest import Manifest, ReaderSet
@@ -866,6 +866,53 @@ def check_bilingual(pages: Sequence["BenchPage"], m: "Manifest") -> None:
                              f"{m.id} --bilingual {both[0].languages[1]}=N`), then render again", counts=counts)
 
 
+def _scan_block(scores: Sequence[Any], pages: Sequence["BenchPage"], must_names: Sequence[str]) -> dict[str, Any]:
+    """The scanned pages' figures, over all of them together and not page by page: the share of the words and of
+    the digit runs found (None when the truth has none), and per letter group how many of the ``of`` characters
+    inside words the engines read were ``kept``. ``books`` counts the scanned files, not the pages. Empty
+    without such pages. A group with fewer than ``score.MIN_MEASURABLE`` read characters has counts and says
+    nothing (``choose.scan_unmeasured``)."""
+    if not scores:
+        return {}
+    book_of = {p.id: p.book for p in pages}
+
+    def share(name: str) -> float | None:
+        found, total = (sum(s.scan_counts[name][k] for s in scores) for k in (0, 1))
+        return round(found / total, 4) if total else None
+
+    def group(name: str) -> dict[str, int]:
+        counts = [s.must_counts.get(name) or [0, 0, 0] for s in scores]
+        return {"kept": sum(c[2] for c in counts), "of": sum(c[1] for c in counts)}
+
+    return {"pages": len(scores), "books": len({book_of[s.page] for s in scores}), "words": share("words"),
+            "digits": share("digits"), "must": {name: group(name) for name in must_names}}
+
+
+def check_scans(pages: Sequence["BenchPage"], m: "Manifest") -> None:
+    """Refuse scanned pages that say too little before anything is read: from too few books, in a language the
+    pack doesn't name, or without a single letter of one of the pack's must-survive groups."""
+    from .corpus import scan_books_problem
+    from .score import must_survive_counts
+
+    scans = [p for p in pages if p.kind == SCAN_KIND]
+    if not scans:
+        return
+    problem = scan_books_problem(len({p.book for p in scans}))
+    if problem:
+        raise PdfIntakeError("kit_scans", problem)
+    named = [x["tag"] for x in m.languages]
+    other = sorted({t for p in scans for t in p.languages} - set(named))
+    if other:
+        raise PdfIntakeError("kit_scans", f"there are scanned pages in {', '.join(other)}, and the {m.id} pack names "
+                             f"{', '.join(named)}; correct corpus.json and run `pdfintake kit render {m.id}` again")
+    absent = [ms.name for ms in m.must_survive
+              if not any(must_survive_counts(p.truth, "", ms, m.scripts[0])[0] for p in scans)]
+    if absent:
+        raise PdfIntakeError("kit_scans", f"no scanned page holds a letter of the must-survive group"
+                             f"{'' if len(absent) == 1 else 's'} {', '.join(absent)}; pin a page that does "
+                             f"(`pdfintake kit corpus {m.id} --scan`), then render again")
+
+
 def _aggregate(scores: Sequence[Any], pages: Sequence["BenchPage"], primary: str, must_names: Sequence[str],
                languages: Sequence[str] = (), second: str | None = None) -> dict[str, Any]:
     """A set's numbers. A metric's condition figure is the mean of its pages; a must-survive group's
@@ -875,7 +922,8 @@ def _aggregate(scores: Sequence[Any], pages: Sequence["BenchPage"], primary: str
     Pages of the kinds in ``corpus.KINDS_APART`` count in none of that, nor in the worst page or the time: a
     pack that gets such pages keeps figures that compare with the ones it claimed before, and with other
     packs'. Bilingual pages give ``words-bilingual``, and ``bilingual`` with the words that hold the second
-    language's letters (``score.bilingual_words``), their pages added up; neither ranks a set.
+    language's letters (``score.bilingual_words``), their pages added up; neither ranks a set. Scanned pages give the block
+    ``scans`` (``_scan_block``), which nothing chooses by.
 
     ``languages`` (``primary_languages``) adds ``words-<language>`` and ``by_language``; ``second``
     (``second_script``) adds ``words-second``. Without them the entry has none of these keys."""
@@ -896,7 +944,7 @@ def _aggregate(scores: Sequence[Any], pages: Sequence["BenchPage"], primary: str
     metrics.update(rows)
     page_rows = [dataclasses.asdict(s) for s in scores]
     for row_ in page_rows:
-        del row_["bilingual_counts"]
+        del row_["bilingual_counts"], row_["scan_counts"]
     if second is None:
         for row_ in page_rows:
             del row_["second_counts"], row_["words_second"]
@@ -907,10 +955,12 @@ def _aggregate(scores: Sequence[Any], pages: Sequence["BenchPage"], primary: str
     both, bilingual = _bilingual([s for s in apart if kind_of[s.page] == "bilingual"])
     if both:
         metrics["words-bilingual"] = both
+    scans = _scan_block([s for s in apart if kind_of[s.page] == SCAN_KIND], pages, must_names)
     prim = [getattr(s, primary) for s in scores if getattr(s, primary) is not None]
     return {"metrics": metrics, "must": must, "must_coverage": coverage,
             **({"by_language": by_language} if by_language else {}),
             **({"bilingual": bilingual} if bilingual else {}),
+            **({"scans": scans} if scans else {}),
             "worst_page": round(min(prim), 4) if prim else None,
             "seconds_per_page": round(statistics.fmean([s.seconds for s in scores]), 4) if scores else None,
             "pages": page_rows}
@@ -948,6 +998,7 @@ def bench(pages: Sequence["BenchPage"], draft: "Manifest | InstalledPack", base:
     m = pack.manifest
     pages = scored_pages(pages)
     check_bilingual(pages, m)
+    check_scans(pages, m)
     script = m.scripts[0]
     primary = primary_metric(script)
     languages, second = primary_languages(m), second_script(m)

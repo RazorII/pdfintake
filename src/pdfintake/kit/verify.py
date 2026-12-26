@@ -5,7 +5,7 @@ Four checks (DESIGN §4.5 step 8), each reported as ``ok``, ``failed`` or ``skip
 1. **manifest**: the schema, the core's registries and the source allowlist (``manifest.check``
    against the base pack), every platform's selection made under this kit's policy (``maximin-v2``;
    another fails with a message to run ``kit choose`` again), plus the kit files beside it:
-   ``corpus.json`` (allowed licences, pinned revisions), ``bench.json`` and ``bench.private.json``
+   ``corpus.json`` (allowed licences, pinned revisions, scanned pages from enough books), ``bench.json`` and ``bench.private.json``
    (numbers only), ``bench.json``'s ``steps`` against the manifest's normalisers, repairs and fills (a
    file from before they were recorded is only a warning), a pinned canary, and each
    ``NOTICE-*`` the manifest's models name: it must name exactly those model files, each beside its
@@ -239,9 +239,13 @@ def _check_manifest(pack_dir: Path, raw: Mapping[str, Any], base: "Manifest | No
     cfile = pack_dir / C.CORPUS_FILE
     if cfile.is_file():
         try:
-            C.load(cfile)
+            corpus = C.load(cfile)
         except PdfIntakeError as exc:
             problems.append(f"corpus: {exc.message}")
+        else:
+            named = [str(x.get("tag")) for x in raw.get("languages") or () if isinstance(x, Mapping)]
+            problems += [f"corpus: {why}" for why in (C.scan_problem(corpus, named), C.scan_books_problem(
+                len({s.sha256 for s in corpus.scans}))) if why]
     for name, check in (("bench.json", _bench_file_problems), ("bench.private.json", None)):
         f = pack_dir / name
         if not f.is_file():
@@ -332,6 +336,41 @@ def layer_round_trip(words: list[str], fonts: list[Any], dest: Path) -> list[str
     return [w for w in words[: len(lines)] if unicodedata.normalize("NFC", "".join(w.split())) not in hay]
 
 
+def _compare_scans(claim: Mapping[str, Any] | None, got: Mapping[str, Any] | None, *, loss: float,
+                   gain: float) -> list[str]:
+    """The scanned pages' figures against the claimed ones: pages and books must be the same, the shares within
+    the tolerance, and a claim on one side only is a finding too. A letter group with too few read characters
+    in the claim is a figure nobody claims."""
+    from .choose import scan_unmeasured
+
+    if not claim and not got:
+        return []
+    if not got:
+        return ["scans: claimed, not measured"]
+    if not claim:
+        return ["scans: measured, and the claim has no figures for the scanned pages; run `pdfintake kit choose` again"]
+    drift = [f"scans {k}: claimed {claim.get(k)}, measured {got.get(k)}" for k in ("pages", "books")
+             if claim.get(k) != got.get(k)]
+
+    def shares(block: Mapping[str, Any]) -> dict[str, float | None]:
+        few = scan_unmeasured(block)
+        return {"words": block.get("words"), "digits": block.get("digits"),
+                **{f"must-{n}": None if n in few else c["kept"] / c["of"] for n, c in (block.get("must") or {}).items()}}
+
+    want, have = shares(claim), shares(got)
+    for name in [*want, *(n for n in have if n not in want)]:
+        a, b = want.get(name), have.get(name)
+        if name not in want or (a is None and b is not None and not name.startswith("must-")):
+            drift.append(f"scans {name}: measured, not claimed")
+        elif a is not None and b is None:
+            drift.append(f"scans {name}: claimed {a:.4f}, not measured")
+        elif a is not None and b is not None:
+            allowed = loss if b < a else gain
+            if abs(b - a) > allowed + 1e-9:
+                drift.append(f"scans {name}: claimed {a:.4f}, measured {b:.4f} (tolerance {allowed})")
+    return drift
+
+
 def compare(claim: Mapping[str, Any] | None, measured: Mapping[str, Any], must: Any, *, tolerance: float,
             worse: float | None = None, better: float | None = None, languages: Sequence[str] = (),
             bilingual_floor: float | None = None) -> dict[str, Any]:
@@ -339,7 +378,8 @@ def compare(claim: Mapping[str, Any] | None, measured: Mapping[str, Any], must: 
 
     ``worse`` and ``better`` are the allowed loss and gain where they differ from ``tolerance``. They
     never touch a floor. The floors are ``choose``'s; ``languages`` are the manifest's primary ones when it
-    has several, each of which must have a word figure, and ``bilingual_floor`` is the corpus's."""
+    has several, each of which must have a word figure, and ``bilingual_floor`` is the corpus's.
+    The scanned pages have no floor; their figures are compared like the others (``_compare_scans``)."""
     from . import choose as CH
 
     loss = tolerance if worse is None else worse
@@ -363,6 +403,7 @@ def compare(claim: Mapping[str, Any] | None, measured: Mapping[str, Any], must: 
                 allowed = loss if diff < 0 else gain
                 if abs(diff) > allowed + 1e-9:
                     drift.append(f"{name} {cond}: claimed {want}, measured {v:.4f} (tolerance {allowed})")
+        drift += _compare_scans(claim.get("scans"), measured.get("scans"), loss=loss, gain=gain)
     return {"drift": drift, "floors": floors}
 
 
@@ -630,6 +671,7 @@ def _rebench(pack_dir: Path, manifest: "Manifest", raw: Mapping[str, Any], wroot
            "measured": {"metrics": measured.get("metrics"), "must": measured.get("must"),
                         "must_coverage": measured.get("must_coverage"),
                         **({"by_language": measured["by_language"]} if measured.get("by_language") else {}),
+                        **({"scans": measured["scans"]} if measured.get("scans") else {}),
                         "worst_page": measured.get("worst_page"), "seconds_per_page": measured.get("seconds_per_page")},
            "engine_versions": result.engine_versions, **found}
     if measured.get("vision"):

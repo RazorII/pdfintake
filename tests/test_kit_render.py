@@ -87,6 +87,146 @@ class FakeWeb:
         raise PackError("kit_download", f"couldn't download {url}: HTTP Error 404", url=url, status=404)
 
 
+PROOFREADER = "Jane Doe Proofreader"                    # a made-up name, which must turn up nowhere
+SCAN_TEXTS = ["En prøve på gården. Tallet er 4521.", "Åse så båten på fjorden.", "Café Olé står på Allé 7."]
+
+
+def scan_pdf(pages: int = 3, *, size: tuple[float, float] = (300.0, 400.0), password: str = "",
+             lines: int = 1) -> bytes:
+    """A made-up book: ``n`` tenths of page ``n`` are black, in ``lines`` bars, so the pages can't be mistaken."""
+    import pikepdf
+
+    pdf = pikepdf.new()
+    for n in range(1, pages + 1):
+        page = pdf.add_blank_page(page_size=size)
+        step = size[1] / lines
+        bars = " ".join(f"0 {step * i} {size[0]} {step * n / 10} re f" for i in range(lines))
+        page.Contents = pdf.make_stream(f"0 g {bars}".encode("ascii"))
+    out = io.BytesIO()
+    pdf.save(out, deterministic_id=not password,
+             encryption=pikepdf.Encryption(owner=password, user=password) if password else False)
+    return out.getvalue()
+
+
+def scan_raw(body: str, *, level: int = 3) -> str:
+    """A proofread page as Wikisource stores it, with its header, its footer and the proofreader's name."""
+    return (f'<noinclude><pagequality level="{level}" user="{PROOFREADER}" />{{{{midtstilt|117 HEADER}}}}\n</noinclude>'
+            f"{body}<noinclude>\n<references/> FOOTER</noinclude>")
+
+
+class ScanWeb:
+    """Wikisource, Commons and its file host, made up: ``books`` maps a file's name to its PDF, ``pages`` a page's
+    title to its raw text. ``answer`` maps an address to a function that answers in its place. The addresses
+    of files are asked for through the real opener with its redirects, everything else through ``_http_get``."""
+
+    HOST = "https://upload.wikimedia.org/wikipedia/commons/a/ab/"
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, books: dict[str, bytes], pages: dict[str, str],
+                 other: Any = None) -> None:
+        import urllib.request
+
+        self.books, self.pages, self.other = books, pages, other
+        self.licence: dict[str, Any] = {"LicenseShortName": {"value": "Public domain"}}
+        self.namespace = "Side"
+        self.asked: list[str] = []                       # every address, in order
+        self.files: list[str] = []                       # those of files
+        self.answer: dict[str, Any] = {}
+        self.open = 0                                    # answers of the file host that aren't closed yet
+        self.read = 0                                    # the bytes read from them
+        web = self
+
+        class Https(urllib.request.BaseHandler):
+            def __init__(self, *a: Any, **k: Any) -> None:
+                pass
+
+            def https_open(self, req: Any) -> Any:
+                return web._file(req)
+
+        monkeypatch.setattr(urllib.request, "HTTPSHandler", Https)
+        monkeypatch.setattr(C, "_http_get", self)
+
+    @classmethod
+    def url(cls, name: str) -> str:
+        return cls.HOST + urllib.parse.quote(name.replace(" ", "_"))
+
+    def reply(self, url: str, body: Any = b"", code: int = 200, **headers: str) -> Any:
+        import email.message
+        import urllib.response
+
+        web = self
+
+        class Body:
+            closed = False
+
+            def __init__(self) -> None:
+                self.f = io.BytesIO(body) if isinstance(body, bytes) else body
+
+            def read(self, n: int = -1) -> bytes:
+                got = self.f.read(n)
+                web.read += len(got)
+                return got
+
+            def close(self) -> None:
+                web.open -= not self.closed
+                self.closed = True
+
+        web.open += 1
+        msg = email.message.Message()
+        for k, v in headers.items():
+            msg[k.replace("_", "-")] = v
+        out = urllib.response.addinfourl(Body(), msg, url, code)       # type: ignore[arg-type]
+        out.msg = "made up"                                            # type: ignore[attr-defined]
+        return out
+
+    def _file(self, req: Any) -> Any:
+        url = req.full_url
+        assert self.open == 0, "two files are fetched at the same time"
+        assert req.get_header("User-agent") == C.USER_AGENT
+        self.asked.append(url)
+        self.files.append(url)
+        if url in self.answer:
+            return self.answer[url]()
+        body = self.books[urllib.parse.unquote(url[len(self.HOST):]).replace("_", " ")]
+        return self.reply(url, body, Content_Length=str(len(body)))
+
+    def revid(self, title: str) -> int:
+        return 9000 + list(self.pages).index(title)
+
+    def __call__(self, url: str, *, cap: int) -> bytes:
+        u = urllib.parse.urlsplit(url)
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+        if u.hostname not in ("no.wikisource.org", "sv.wikisource.org", "commons.wikimedia.org"):
+            return self.other(url, cap=cap)
+        self.asked.append(url)
+        if u.hostname == "commons.wikimedia.org":
+            name = q["titles"].partition(":")[2]
+            if name not in self.books:
+                return json.dumps({"query": {"pages": [{"missing": True}]}}).encode()
+            info = {"url": self.url(name) + "?utm_source=example", "size": len(self.books[name]), "extmetadata": self.licence}
+            return json.dumps({"query": {"pages": [{"imageinfo": [info]}]}}).encode()
+        if q.get("action") == "raw":
+            return self.pages[list(self.pages)[int(q["oldid"]) - 9000]].encode("utf-8")
+        page = {"revisions": [{"revid": self.revid(q["titles"])}]} if q["titles"] in self.pages else {"missing": True}
+        return json.dumps({"query": {"namespaces": {"104": {"name": self.namespace}}, "pages": [page]}}).encode()
+
+    def scan(self, title: str, lang: str = "nb") -> C.CorpusScan:
+        """The page's entry, made without a download."""
+        name, number = title.partition(":")[2].rsplit("/", 1)
+        pdf = self.books[name]
+        raw = self.pages[title]
+        return C.CorpusScan(lang, self.url(name), hashlib.sha256(pdf).hexdigest(), len(pdf), "public-domain",
+                            int(number), "no", title, self.revid(title), hashlib.sha256(raw.encode()).hexdigest(),
+                            "CC-BY-SA-4.0", int(C._page_quality(raw) or 0))
+
+
+def scan_web(monkeypatch: pytest.MonkeyPatch, *, books: int = 3, texts: list[str] | None = None,
+             other: Any = None, lines: int = 1) -> ScanWeb:
+    """``books`` made-up books, page 2 of each proofread."""
+    bodies = texts or SCAN_TEXTS
+    return ScanWeb(monkeypatch, {f"Bok {i}.pdf": scan_pdf(3 + i, lines=lines) for i in range(books)},
+                   {f"Side:Bok {i}.pdf/2": scan_raw(bodies[i % len(bodies)]) for i in range(books)}, other)
+
+
 def all_platforms() -> frozenset[str]:
     return frozenset(p.key for p in platforms.PLATFORMS)
 
@@ -769,3 +909,84 @@ def test_the_sweeps_pages_need_a_latin_pack_and_enough_words(tmp_path: Path):
     with pytest.raises(PdfIntakeError, match="this one is in Greek") as refused:
         R.render_pages(asked, fonts, tmp_path / "pages", texts={only: "Ένα παράδειγμα κειμένου " * 90})
     assert refused.value.code == "kit_sweep_mixed"
+
+
+# --------------------------------------------------------------------------- scanned pages
+
+def _bar(png: Path) -> float:
+    """The share of the page's height that is black: page ``n`` of a made-up book has ``n`` tenths."""
+    with Image.open(png) as im:
+        assert im.mode == "L"
+        hist = im.histogram()
+    return round(sum(hist[:128]) / sum(hist), 2)
+
+
+def test_scanned_pages_come_last_and_change_none_of_the_others(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """After the sweep's pages too, whose font and texts they share nothing with."""
+    web = scan_web(monkeypatch)
+    _plain, asked, texts, fonts = sweep_corpus(tmp_path, ["hu", "hu"])
+    with_scans = dataclasses.replace(asked, scans=tuple(web.scan(t, "hu") for t in web.pages))
+    before = R.render_pages(asked, fonts, tmp_path / "before", texts=texts, scripts=["Latin"])
+    after = R.render_pages(with_scans, fonts, tmp_path / "after", texts=texts, scripts=["Latin"], cache=tmp_path / "cache")
+    n = len(before)
+    assert n == 24 + 6 and [p.id for p in after[n:]] == [f"scan-{i}-real" for i in range(3)]
+    for old, new in zip(before, after):
+        assert dataclasses.replace(new, png=old.png) == old and new.png.read_bytes() == old.png.read_bytes(), old.id
+    rows = [json.loads((tmp_path / d / R.PAGES_FILE).read_text(encoding="utf-8"))["pages"] for d in ("before", "after")]
+    assert rows[1][:n] == rows[0] and all("book" not in row for row in rows[0])
+    assert R.load_pages(tmp_path / "after") == after
+    assert C.PAGE_KINDS == ("prose", "form", "microprint", "mixed_script") and list(R.CONDITIONS) == ["clean", "scan", "small"]
+
+
+def test_a_scanned_page_is_the_page_it_names_drawn_once_as_it_is(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                 network_attempts: list[tuple[str, str]]):
+    web = scan_web(monkeypatch)
+    c = dataclasses.replace(corpus_for(), scans=tuple(web.scan(t, lang) for t, lang in zip(web.pages, ("nb", "da", "nb"))))
+    pages = [p for p in R.render_pages(c, font_files(tmp_path), tmp_path / "pages", texts={c.texts[0].sha256: TEXT},
+                                       cache=tmp_path / "cache") if p.kind == "scan"]
+    assert [(p.cond, p.dpi, p.languages, p.letters) for p in pages] == [("real", 300.0, (lang,), "") for lang in ("nb", "da", "nb")]
+    assert [p.truth for p in pages] == SCAN_TEXTS and [p.book for p in pages] == [s.sha256 for s in c.scans]
+    for p in pages:
+        assert _bar(p.png) == 0.2                                     # page 2, not 1 and not 3
+        with Image.open(p.png) as im:
+            assert im.size == (1250, 1667) and round(im.info["dpi"][0]) == 300
+    assert len(list((tmp_path / "pages").glob("scan-*"))) == 3
+    written = (tmp_path / "pages" / R.PAGES_FILE).read_text(encoding="utf-8")
+    assert "HEADER" not in written and "FOOTER" not in written and PROOFREADER not in written
+    assert not network_attempts
+
+
+@pytest.mark.parametrize(("side", "dpi"), [(2000.0, 278.0), (2800.0, None)])
+def test_a_very_large_page_says_its_real_dpi_or_is_refused(side: float, dpi: float | None, tmp_path: Path,
+                                                           monkeypatch: pytest.MonkeyPatch):
+    """The renderer keeps to 60 megapixels: 2000 points a side come out at 278 dpi, 2800 at 199."""
+    web = ScanWeb(monkeypatch, {"Bok.pdf": scan_pdf(1, size=(side, side))}, {"Side:Bok.pdf/1": scan_raw("Et ord.")})
+    c = dataclasses.replace(corpus_for(pages={"prose": 1}), scans=(web.scan("Side:Bok.pdf/1"),))
+    out = tmp_path / "pages"
+
+    def render() -> list[R.BenchPage]:
+        return R.render_pages(c, font_files(tmp_path), out, texts={c.texts[0].sha256: TEXT})
+
+    if dpi is None:
+        with pytest.raises(PackError, match=r"scans\[0\].*: the page is so large that it can only be drawn at 199 dpi.* needs 200"):
+            render()
+        assert not list(out.glob("scan-*"))
+        return
+    page = render()[-1]
+    assert page.kind == "scan" and page.dpi == dpi and R.load_pages(out)[-1].dpi == dpi
+    with Image.open(page.png) as im:
+        assert im.size[0] == pytest.approx(side * dpi / 72, abs=1)
+
+
+@pytest.mark.parametrize(("pdf", "page", "said"), [
+    (scan_pdf(2), 3, "page 3 of a PDF with 2 pages"), (b"%PDF-1.7 nothing more", 1, "can't be opened as a PDF"),
+    (scan_pdf(1, password="made-up"), 1, "can't be opened as a PDF .*need a password")], ids=["short", "broken", "locked"])
+def test_a_scan_that_cant_be_drawn_is_named_by_its_place(pdf: bytes, page: int, said: str, tmp_path: Path,
+                                                         monkeypatch: pytest.MonkeyPatch):
+    title = f"Side:Bok.pdf/{page}"
+    web = ScanWeb(monkeypatch, {"Good.pdf": scan_pdf(3), "Bok.pdf": pdf},
+                  {"Side:Good.pdf/1": scan_raw("Et ord."), title: scan_raw("Et ord.")})
+    c = dataclasses.replace(corpus_for(pages={"prose": 1}), scans=tuple(web.scan(t) for t in web.pages))
+    with pytest.raises(PackError, match=rf"^\$\.scans\[1\] of corpus\.json: .*{said}") as info:
+        R.render_pages(c, font_files(tmp_path), tmp_path / "pages", texts={c.texts[0].sha256: TEXT})
+    assert info.value.code == "kit_scan" and not (tmp_path / "pages" / R.PAGES_FILE).exists()

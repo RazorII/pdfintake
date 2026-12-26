@@ -11,7 +11,9 @@
   the same script (``Bilingual``). ``texts`` then holds texts in that second language too, which no other
   kind of page uses;
 * ``sweep_mixed``, only in a corpus that asks for it: pages with lines in another script, used only by the
-  mixed-script sweep (``SweepMixed``).
+  mixed-script sweep (``SweepMixed``);
+* ``scans``, only in a corpus that has some: pages of scanned books whose text people proofread on Wikisource
+  (``CorpusScan``). They get figures of their own and count in no average.
 
 The texts are fetched at bench time by revision id and never committed, so the MIT repo doesn't
 redistribute CC BY-SA text. A Wikipedia text is pinned through Wikidata: the item's article in the
@@ -27,14 +29,22 @@ Project Gutenberg, EUR-Lex), checked when it is pinned and every time ``corpus.j
 ``kit verify`` refuses any other host before CI fetches anything.
 
 Every download goes through ``_http_get`` (https only, a size cap, no redirect off https), which the
-tests replace; nothing here runs during ``pdfintake run``.
+tests replace; nothing here runs during ``pdfintake run``. The scanned books alone come through
+``_download_scan``, which stays on Wikimedia's file host, keeps to the size limit while it reads, and
+asks for one file at a time. They are kept in the kit's work folder and never committed either.
+
+A Wikisource page names the person who proofread it (``<pagequality … user="…">``). The raw text
+in the work folder still has that name, because its hash is over the whole page. It goes nowhere else:
+``wikisource_page_text`` drops it with the page's header, and no message quotes a page's text.
 """
 
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import re
+import time
 import unicodedata
 import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
@@ -51,7 +61,8 @@ DEFAULT_PAGES: Mapping[str, int] = {"prose": 4, "form": 2, "microprint": 1, "mix
 MAX_PAGES_PER_KIND = 50
 SWEEP_KIND = "mixed_sweep"               # the pages ``sweep_mixed`` asks for: ``kit bench --sweep`` alone reads them
 # The kinds of page that count in no average, worst page or time: each has figures of its own instead.
-KINDS_APART: tuple[str, ...] = ("bilingual", SWEEP_KIND)
+SCAN_KIND = "scan"                       # the scanned book pages of ``scans``
+KINDS_APART: tuple[str, ...] = ("bilingual", SWEEP_KIND, SCAN_KIND)
 MIN_BILINGUAL_PAGES = 8
 MAX_BILINGUAL_LETTERS = 40
 STRAY_WORDS = 5      # words with a letter of the second language that the pack's own texts may hold (foreign names)
@@ -61,10 +72,23 @@ LICENCES: tuple[str, ...] = ("public-domain", "CC0-1.0", "CC-BY-4.0", "CC-BY-SA-
 WIKIPEDIA_CODES: Mapping[str, str] = {"nb": "no"}
 WIKIPEDIA_LICENCE = "CC-BY-SA-4.0"
 FONT_LICENCE = "OFL-1.1"
+# The Wikisources a scanned page's text may come from, with the licence each site states for its text; read
+# from the sites' own rights information on 2026-12-23. Another one is a code change, once its licence is
+# checked and written into docs/add-a-language.md.
+SCAN_WIKIS: Mapping[str, str] = {"no": "CC-BY-SA-4.0", "da": "CC-BY-SA-4.0", "sv": "CC-BY-SA-4.0",
+                                 "hu": "CC-BY-SA-4.0", "th": "CC-BY-SA-4.0", "vi": "CC-BY-SA-4.0"}
+SCAN_HOST = "upload.wikimedia.org"
+SCAN_FILE_LICENCES: tuple[str, ...] = ("public-domain", "CC0-1.0")
+SCAN_QUALITIES: tuple[int, ...] = (3, 4)            # Wikisource's levels: proofread, and checked by a second person
+MIN_SCAN_BOOKS = 3
+MAX_SCAN_BYTES = 60 * 1000 * 1000
 MAX_TEXT_BYTES = 8 * 1024 * 1024
 MAX_FONT_BYTES = 10 * 1024 * 1024
 MAX_API_BYTES = 2 * 1024 * 1024
 TIMEOUT_S = 60.0
+BUSY_TRIES = 3                           # how often Wikimedia is asked for a file while it answers "too many requests"
+BUSY_WAIT_S = 5.0                        # the wait between two tries when the answer names none
+MAX_BUSY_WAIT_S = 120.0                  # the longest wait it can ask for
 USER_AGENT = "pdfintake-kit/1.0 (https://github.com/RazorII/pdfintake)"
 
 _ID_RE = re.compile(r"[a-z0-9-]{1,40}")
@@ -83,6 +107,8 @@ TEXT_HOST_RES: tuple[re.Pattern[str], ...] = (
     re.compile(r"eur-lex\.europa\.eu"),
 )
 _SOURCES = ("wikipedia", "url")
+# A page of a scanned book on Wikisource: the wiki's own word for "Page", the file on Commons, the page's number.
+_SCAN_TITLE_RE = re.compile(r"([^:/|<>\[\]{}#]{1,40}):([^:/|<>\[\]{}#]+\.pdf)/([1-9][0-9]{0,4})", re.I)
 
 
 @dataclass(frozen=True)
@@ -124,6 +150,25 @@ class SweepMixed:
 
 
 @dataclass(frozen=True)
+class CorpusScan:
+    """One page of a scanned book: the PDF on Wikimedia Commons that holds it, and the revision of the Wikisource
+    page with its proofread text. Several pages of one book name the same file."""
+
+    lang: str
+    url: str
+    sha256: str          # of the PDF
+    bytes: int
+    file_licence: str    # the scan's own, from the file's page on Commons
+    page: int            # from 1
+    wiki: str            # the Wikisource's code: Bokmål (``nb``) is on ``no``
+    title: str
+    revid: int
+    text_sha256: str     # of the revision's raw wikitext
+    licence: str         # the proofread text's
+    quality: int         # Wikisource's level, one of ``SCAN_QUALITIES``
+
+
+@dataclass(frozen=True)
 class Corpus:
     corpus_id: str
     texts: tuple[CorpusText, ...]
@@ -131,17 +176,14 @@ class Corpus:
     pages: Mapping[str, int]
     bilingual: Bilingual | None = None
     sweep_mixed: SweepMixed | None = None
+    scans: tuple[CorpusScan, ...] = ()
 
 
 # --------------------------------------------------------------------------- the network (tests replace it)
 
-def _http_get(url: str, *, cap: int) -> bytes:
-    """GET ``url`` over https and return the body, refusing more than ``cap`` bytes."""
+def _tls() -> Any:
     import ssl
-    import urllib.request
 
-    if urllib.parse.urlsplit(url).scheme != "https":
-        raise PackError("kit_download", f"only https downloads are allowed: {url}")
     ctx = ssl.create_default_context()
     try:
         import certifi
@@ -149,7 +191,29 @@ def _http_get(url: str, *, cap: int) -> bytes:
         ctx.load_verify_locations(cafile=certifi.where())
     except ImportError:
         pass
+    return ctx
 
+
+def _download_error(url: str, exc: Exception) -> PackError:
+    """``exc`` as the kit's error for a download that failed, with the status and the wait the server asked for."""
+    code = getattr(exc, "code", None)
+    status = code if isinstance(code, int) else None
+    after = getattr(exc, "headers", None)
+    asked = after.get("Retry-After") if status in (429, 503) and after is not None else None
+    out = PackError("kit_download", f"couldn't download {url}: {type(exc).__name__}: {exc}", url=url, status=status,
+                    **({"retry_after": str(asked)} if asked else {}))
+    if status is not None:
+        exc.close()                                # type: ignore[attr-defined]  # the answer's connection
+    return out
+
+
+def _http_get(url: str, *, cap: int) -> bytes:
+    """GET ``url`` over https and return the body, refusing more than ``cap`` bytes."""
+    import urllib.request
+
+    if urllib.parse.urlsplit(url).scheme != "https":
+        raise PackError("kit_download", f"only https downloads are allowed: {url}")
+    ctx = _tls()
     text_host = text_host_allowed(url)
 
     class _HttpsOnly(urllib.request.HTTPRedirectHandler):
@@ -168,9 +232,7 @@ def _http_get(url: str, *, cap: int) -> bytes:
     except PackError:
         raise
     except Exception as exc:
-        status = getattr(exc, "code", None) if isinstance(getattr(exc, "code", None), int) else None
-        raise PackError("kit_download", f"couldn't download {url}: {type(exc).__name__}: {exc}", url=url,
-                        status=status) from None
+        raise _download_error(url, exc) from None
     if len(body) > cap:
         raise PackError("kit_download", f"{url} is larger than {cap} bytes", url=url)
     return body
@@ -181,6 +243,97 @@ def _get_json(url: str) -> Any:
         return json.loads(_http_get(url, cap=MAX_API_BYTES).decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         raise PackError("kit_download", f"{url} didn't answer with JSON", url=url) from None
+
+
+def _wait_s(retry_after: Any) -> float:
+    """The seconds a ``Retry-After`` header asks for (a number, or a date), within ``MAX_BUSY_WAIT_S``."""
+    from datetime import datetime, timezone
+    from email.utils import parsedate_to_datetime
+
+    if retry_after is None:
+        return BUSY_WAIT_S
+    try:
+        if str(retry_after).strip().isdecimal():
+            seconds = float(str(retry_after).strip())
+        else:
+            when = parsedate_to_datetime(str(retry_after))
+            seconds = (when - datetime.now(timezone.utc)).total_seconds()
+    except (TypeError, ValueError):
+        return BUSY_WAIT_S
+    return min(max(seconds, 0.0), MAX_BUSY_WAIT_S)
+
+
+def _politely(get: Callable[[], Any]) -> Any:
+    """What ``get`` downloads from Wikimedia. When the server says there are too many requests, the next try waits
+    as long as it asks for; after ``BUSY_TRIES`` the download has failed, which says nothing about the pin."""
+    for left in reversed(range(BUSY_TRIES)):
+        try:
+            return get()
+        except PackError as exc:
+            if exc.detail.get("status") not in (429, 503):
+                raise
+            if not left:
+                raise PackError("kit_download", f"Wikimedia is busy, try again later: {exc.detail.get('url')}",
+                                url=exc.detail.get("url"), status=exc.detail["status"]) from None
+            time.sleep(_wait_s(exc.detail.get("retry_after")))
+    raise AssertionError("unreachable")
+
+
+def scan_host_allowed(url: str) -> bool:
+    """Whether ``url`` is https on Wikimedia's file host (no user info, no port)."""
+    try:
+        u = urllib.parse.urlsplit(url)
+        port = u.port
+    except ValueError:
+        return False
+    return (u.scheme == "https" and u.username is None and u.password is None and port in (None, 443)
+            and (u.hostname or "").lower() == SCAN_HOST)
+
+
+def _download_scan(url: str, dest: Path) -> tuple[str, int]:
+    """The PDF at ``url`` into ``dest``; its SHA-256 and size. Every redirect must stay on ``SCAN_HOST``. A file
+    over ``MAX_SCAN_BYTES`` is refused before it is read when the server names its size, and otherwise as soon
+    as it passes the limit. ``dest`` doesn't stay when anything goes wrong."""
+    import urllib.request
+
+    class _ScanHost(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+            if not scan_host_allowed(newurl):
+                raise PackError("kit_download", f"{url} redirects off {SCAN_HOST}")
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    if not scan_host_allowed(url):
+        raise PackError("kit_download", f"a scan must come from https://{SCAN_HOST}: {url}")
+    too_large = PackError("kit_download", f"{url} is larger than {MAX_SCAN_BYTES // 1000000} MB, the limit for a scan",
+                          url=url)
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_tls()), _ScanHost())
+    digest = hashlib.sha256()
+    size = 0
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with opener.open(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=TIMEOUT_S) as resp:
+            said = str(resp.headers.get("Content-Length") or "")
+            if said.isdecimal() and int(said) > MAX_SCAN_BYTES:
+                raise too_large
+            with dest.open("wb") as out:
+                while chunk := resp.read(min(1 << 20, MAX_SCAN_BYTES + 1 - size)):
+                    size += len(chunk)
+                    if size > MAX_SCAN_BYTES:
+                        raise too_large
+                    digest.update(chunk)
+                    out.write(chunk)
+        if said.isdecimal() and size < int(said):
+            raise PackError("kit_download", f"the download of {url} stopped after {size} of {said} bytes", url=url)
+        with dest.open("rb") as f:
+            if f.read(4) != b"%PDF":
+                raise PackError("kit_scan", f"{url} isn't a PDF", url=url)
+    except PackError:
+        dest.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        dest.unlink(missing_ok=True)
+        raise _download_error(url, exc) from None
+    return digest.hexdigest(), size
 
 
 # --------------------------------------------------------------------------- pinning
@@ -256,6 +409,95 @@ def pin_url(url: str, *, lang: str, title: str, licence: str) -> CorpusText:
     return CorpusText("url", lang, title, 0, url, hashlib.sha256(raw).hexdigest(), licence)
 
 
+def scan_text_url(wiki: str, revid: int) -> str:
+    return f"https://{wiki}.wikisource.org/w/index.php?oldid={int(revid)}&action=raw"
+
+
+def _commons_licence(info: Any) -> str | None:
+    """What Commons' own licence fields say: one of ``SCAN_FILE_LICENCES``, another licence's name, or None."""
+    meta = info.get("extmetadata")
+    fields = [str(v["value"]).strip() for k in ("License", "LicenseShortName")
+              if isinstance(v := (meta or {}).get(k), Mapping) and v.get("value")] if isinstance(meta, Mapping) else []
+    if not fields:
+        return None
+    if any(re.match(r"pd\b|public domain\b", f, re.I) for f in fields):
+        return "public-domain"
+    if any(re.match(r"cc[- ]?0\b", f, re.I) for f in fields):
+        return "CC0-1.0"
+    return re.sub(r"[^A-Za-z0-9 .-]", "", fields[-1])[:40] or "one the kit doesn't know"
+
+
+def pin_scan(title: str, *, wiki: str, lang: str, file_licence: str, cache: Path) -> CorpusScan:
+    """Pin one page of a scanned book, ``Side:Name.pdf/117``: the page's current revision on ``wiki``'s Wikisource
+    and the PDF on Commons, both downloaded and hashed (the PDF stays in ``cache`` for the bench).
+    ``file_licence`` is what the author read on the file's page on Commons; it is refused when Commons' own
+    licence field says something else."""
+    if wiki not in SCAN_WIKIS:
+        raise UsageError("kit_usage", f"--wiki {wiki!r} isn't a Wikisource the kit takes scanned pages from "
+                                      f"({', '.join(SCAN_WIKIS)}); another one is added once its licence is checked")
+    if not _LANG_RE.fullmatch(lang or ""):
+        raise UsageError("kit_usage", f"{lang!r} isn't a language code (two or three letters)")
+    if file_licence not in SCAN_FILE_LICENCES:
+        raise UsageError("kit_licence", f"a scan must be in the public domain or CC0 ({', '.join(SCAN_FILE_LICENCES)}), "
+                                        f"not {file_licence!r}; the licence stands on the file's page on Commons")
+    title = unicodedata.normalize("NFC", " ".join((title or "").replace("_", " ").split()))
+    if re.search(r"\.djvu/", title, re.I):
+        raise UsageError("kit_usage", f"--scan: {_NO_DJVU}")
+    m = _SCAN_TITLE_RE.fullmatch(title)
+    if m is None:
+        raise UsageError("kit_usage", "--scan takes the title of a scanned page on Wikisource, such as Side:Name.pdf/117")
+    prefix, name, page = m.group(1), m.group(2), int(m.group(3))
+
+    q = urllib.parse.urlencode({"action": "query", "prop": "revisions", "titles": title, "rvprop": "ids",
+                                "meta": "siteinfo", "siprop": "namespaces", "format": "json", "formatversion": "2"})
+    data = _politely(lambda: _get_json(f"https://{wiki}.wikisource.org/w/api.php?{q}"))
+    try:
+        namespace = str(data["query"]["namespaces"]["104"]["name"])
+    except (KeyError, TypeError):
+        raise PackError("kit_scan", f"{wiki}.wikisource.org doesn't say how it names its scanned pages") from None
+    if namespace.casefold() != prefix.casefold():
+        raise UsageError("kit_usage", f"--scan: a scanned page on {wiki}.wikisource.org is called "
+                                      f"{namespace}:{name}/{page}")
+    try:
+        revid = int(data["query"]["pages"][0]["revisions"][0]["revid"])
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise PackError("kit_scan", f"{wiki}.wikisource.org has no page {title!r}") from None
+
+    q = urllib.parse.urlencode({"action": "query", "prop": "imageinfo", "titles": f"File:{name}",
+                                "iiprop": "url|size|extmetadata", "iiextmetadatafilter": "License|LicenseShortName",
+                                "format": "json", "formatversion": "2"})
+    data = _politely(lambda: _get_json(f"https://commons.wikimedia.org/w/api.php?{q}"))
+    try:
+        info = data["query"]["pages"][0]["imageinfo"][0]
+        url, size = str(info["url"]).partition("?")[0], int(info["size"])
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise PackError("kit_scan", f"Wikimedia Commons has no file {name!r}") from None
+    said = _commons_licence(info)
+    if said not in (None, file_licence):
+        raise UsageError("kit_licence", f"--file-licence says {file_licence}, and Commons names another licence for "
+                                        f"{name!r}: {said}")
+    if size > MAX_SCAN_BYTES:
+        raise UsageError("kit_usage", f"{name!r} has {size / 1e6:.0f} MB, and a scan may have "
+                                      f"{MAX_SCAN_BYTES // 1000000}; take another book")
+
+    raw = _politely(lambda: _http_get(scan_text_url(wiki, revid), cap=MAX_TEXT_BYTES))
+    text = raw.decode("utf-8", errors="replace")
+    quality = _page_quality(text)
+    if quality not in SCAN_QUALITIES:
+        raise UsageError("kit_usage", f"{title!r} isn't proofread yet (level {quality}); take a page of level 3 or 4")
+    wikisource_page_text(text, repr(title))                        # a page the kit can't use is refused here
+    tmp = Path(cache) / f"scan-{revid}.pdf.tmp"
+    sha, size = _politely(lambda: _download_scan(url, tmp))
+    scan = CorpusScan(lang, url, sha, size, file_licence, page, wiki, title, revid, hashlib.sha256(raw).hexdigest(),
+                      SCAN_WIKIS[wiki], int(quality))
+    problems = scans_problems([asdict(scan)])
+    if problems:
+        tmp.unlink(missing_ok=True)
+        raise UsageError("kit_usage", f"{title!r} can't be pinned: {'; '.join(problems)}")
+    tmp.replace(Path(cache) / f"{sha}.pdf")
+    return scan
+
+
 def font_file(url: str) -> str:
     """The name of the font file at ``url``, which it keeps in the work folder."""
     return urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1]
@@ -313,6 +555,48 @@ def fetch_text(text: CorpusText, *, cache: Path | None = None) -> str:
     decoded = raw.decode("utf-8", errors="replace")
     plain = wikitext_to_plain(decoded, text.lang) if text.source == "wikipedia" else decoded
     return unicodedata.normalize("NFC", plain)
+
+
+def scan_place(i: int) -> str:
+    """How a message names a scanned page: by its place in ``corpus.json``, never by its text."""
+    return f"$.scans[{i}] of corpus.json"
+
+
+def fetch_scan(scan: CorpusScan, *, place: str, cache: Path) -> Path:
+    """The scanned book's PDF in ``cache``, under its SHA-256: downloaded once, however many of its pages are
+    used and however often. It gets its name there only when its size and hash are the pinned ones."""
+    path = Path(cache) / f"{scan.sha256}.pdf"
+    if path.is_file() and path.stat().st_size == scan.bytes:
+        with path.open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() == scan.sha256:
+                return path
+    tmp = path.with_suffix(".pdf.tmp")
+    try:
+        got, size = _politely(lambda: _download_scan(scan.url, tmp))
+    except PackError as exc:
+        raise PackError(exc.code, f"{place}: {exc.message}", **exc.detail) from None
+    again = ("A file on Commons can be replaced; look at it, then pin the page again with `pdfintake kit corpus "
+             "--scan` only if the change is expected.")
+    if size != scan.bytes:
+        tmp.unlink(missing_ok=True)
+        raise IntegrityError("corpus_drift", f"{place}: {scan.url} has {size} bytes, and corpus.json pins {scan.bytes}. "
+                                             f"{again}", url=scan.url, expected=scan.bytes, actual=size)
+    if got != scan.sha256:
+        tmp.unlink(missing_ok=True)
+        raise IntegrityError("corpus_drift", f"{place}: {scan.url} has SHA-256 {got}, and corpus.json pins "
+                                             f"{scan.sha256}. {again}", url=scan.url, expected=scan.sha256, actual=got)
+    tmp.replace(path)
+    return path
+
+
+def fetch_scan_text(scan: CorpusScan, *, place: str, cache: Path) -> str:
+    """The proofread text of a scanned page, checked against its SHA-256, without the page's header and footer."""
+    raw = _politely(lambda: _fetch_pinned(scan_text_url(scan.wiki, scan.revid), scan.text_sha256, MAX_TEXT_BYTES,
+                                          cache, ".txt", f"{place}: the text")).decode("utf-8", errors="replace")
+    if _page_quality(raw) != scan.quality:
+        raise PackError("invalid_corpus", f"{place}: its quality is given as {scan.quality}, and the pinned revision "
+                                          f"has level {_page_quality(raw)}")
+    return wikisource_page_text(raw, place)
 
 
 def fetch_font(font: Mapping[str, Any], dest: Path) -> Path:
@@ -605,7 +889,191 @@ def wikitext_to_plain(raw: str, lang: str = "") -> str:
     return "\n".join(lines).replace(_EQUALS, "=")
 
 
+# --------------------------------------------------------------------------- a proofread page of Wikisource
+
+_PAGE_QUALITY = re.compile(r"<pagequality\b[^>]*?\blevel\s*=\s*[\"']?([0-9])\b", re.I)
+_NOINCLUDE = re.compile(r"<noinclude\s*/>|<noinclude\b[^>]*>.*?(?:</noinclude\s*>|\Z)", re.S | re.I)
+# Tags that only set the words between them; any other one is refused, by its name when it is a known one (what
+# stands in angle brackets may be the page's own words).
+_PLAIN_TAGS = frozenset({"b", "i", "u", "em", "strong", "big", "small", "sup", "sub", "span", "div", "p", "br", "hr",
+                         "center", "font", "blockquote", "poem", "section", "references"})
+_BREAK_TAGS = frozenset({"br", "hr", "p", "div", "center", "blockquote", "poem"})
+_KNOWN_TAGS = frozenset({"table", "tr", "td", "th", "math", "chem", "ce", "score", "gallery", "timeline", "hiero", "code",
+                         "pre", "nowiki", "syntaxhighlight", "s", "del", "ins", "includeonly", "onlyinclude",
+                         "pagequality", "ref"})
+_ANY_TAG = re.compile(r"</?([A-Za-z][A-Za-z0-9]*)\b[^<>]*>")
+# The templates a scanned page may use: those that show their one argument in place, and those that show no words.
+# One that corrects the print, or marks a word cut by the end of the page, never belongs here.
+_PAGE_TEXT_TEMPLATES = frozenset({"sentrert", "midtstilt", "nowrap", "mindre"})
+_PAGE_SPACE_TEMPLATES = frozenset({"blank linje", "tomrad", "linje"})
+_CATEGORIES = frozenset({"category", "kategori", "kategória", "หมวดหมู่", "thể loại"})
+_PICTURE = re.compile(r"\.(?:jpe?g|png|gif|svg|tiff?|webp|xcf|pdf|djvu)\s*$", re.I)
+_PICTURE_SPACES = frozenset({"file", "image", "fil", "bilde", "billede", "bild", "fájl", "kép", "ไฟล์", "ภาพ",
+                             "tập tin", "hình"})
+
+
+def _page_quality(raw: str) -> int | None:
+    m = _PAGE_QUALITY.search(raw)
+    return int(m.group(1)) if m else None
+
+
+def wikisource_page_text(raw: str, place: str) -> str:
+    """The words of a proofread page as the scan shows them, line by line, from its raw wikitext.
+
+    ``wikitext_to_plain`` is for articles and doesn't do here: it keeps what stands in ``<noinclude>``, which is
+    the page's header and footer and the name of the person who proofread it, and it drops the words of a
+    template it doesn't know, which the scan shows. This one drops the header and footer, notes and comments,
+    keeps the words of bold, italics and links, and refuses a page with a table, music, a formula, a picture
+    or a template it doesn't know (PackError ``kit_scan``). ``place`` says which page; the error names the
+    markup and never quotes the page."""
+    def refuse(what: str) -> PackError:
+        return PackError("kit_scan", f"{place}: the page has {what}, so its text can't be compared with the scan; "
+                                     "take another page")
+
+    t = _NOINCLUDE.sub("", raw.replace("\r\n", "\n"))
+    t = _REF.sub("", _COMMENT.sub("", t))
+    t = re.sub(r"<nowiki\s*/>", "", t, flags=re.I)
+
+    def tag(m: re.Match[str]) -> str:
+        name = m.group(1).lower()
+        if name not in _PLAIN_TAGS:
+            raise refuse(f"the tag <{name}>" if name in _KNOWN_TAGS else "a tag the kit doesn't know")
+        return "\n" if name in _BREAK_TAGS else ""
+
+    t = _ANY_TAG.sub(tag, t)
+    if "{|" in t:
+        raise refuse("a table")
+
+    def template(m: re.Match[str]) -> str:
+        name, pos, named = _template_args(m.group(0)[2:-2])
+        if name in _PAGE_SPACE_TEMPLATES:
+            return "\n"
+        if name not in _PAGE_TEXT_TEMPLATES:
+            raise refuse(f"the template {{{{{name[:40]}}}}}")
+        if named or len(pos) != 1:
+            raise refuse(f"the template {{{{{name}}}}} with more than its text")
+        return pos[0]
+
+    t = _strip_nested(_TEMPLATE, t, template)
+
+    def link(m: re.Match[str]) -> str:
+        target, label = m.group(1).strip(), m.group(2)
+        space = target.lstrip(":").partition(":")[0].strip().replace("_", " ").casefold() if ":" in target else ""
+        if space in _PICTURE_SPACES or (space and _PICTURE.search(target)):
+            raise refuse("a picture")
+        if space in _CATEGORIES and not target.startswith(":"):
+            return ""
+        if label is None and space:
+            raise refuse("a link without words of its own")
+        return label if label is not None else target
+
+    t = _strip_nested(_LINK, t, link)
+    t = _EXT_LINK.sub(lambda m: m.group(1) or "", t)
+    if any(mark in t for mark in ("{{", "}}", "[[", "]]")):
+        raise refuse("markup the kit can't read")
+    t = re.sub(r"__[A-Z]+__|^-{4,}", "", t, flags=re.M)
+    t = _HEADING.sub(lambda m: m.group(1), t.replace("'''", "").replace("''", ""))
+    t = html.unescape(_LIST_MARK.sub("", t)).replace("\u00ad", "")
+    text = unicodedata.normalize("NFC", "\n".join(ln for ln in (" ".join(x.split()) for x in t.split("\n")) if ln))
+    if not any(ch.isalnum() for ch in text):
+        raise PackError("kit_scan", f"{place}: the page has no text of its own; take another page")
+    return text
+
+
 # --------------------------------------------------------------------------- corpus.json
+
+_NO_DJVU = "pdfium can't open a DjVu file; take a book whose scan on Commons is a PDF"
+
+
+def _scan_url_problem(url: Any) -> str | None:
+    if not isinstance(url, str) or not scan_host_allowed(url):
+        return f"an https address on {SCAN_HOST}"
+    u = urllib.parse.urlsplit(url)
+    if u.query or u.fragment or "?" in url or "#" in url:
+        return "nothing may follow the file's name (no query)"
+    if u.path.lower().endswith((".djvu", ".djv")):
+        return _NO_DJVU
+    return None if u.path.lower().endswith(".pdf") else "a PDF: the address must end in .pdf"
+
+
+def scans_problems(scans: Any) -> list[str]:
+    """What is wrong with ``corpus.json``'s ``scans`` on its own."""
+    if not isinstance(scans, list) or not scans:
+        return ["$.scans: a list with at least one page; leave the key out when there is none"]
+    keys = set(CorpusScan.__dataclass_fields__)
+    out: list[str] = []
+    files: dict[str, tuple[Any, ...]] = {}
+    seen: set[tuple[str, int]] = set()
+
+    def whole(v: Any, least: int, most: float = float("inf")) -> bool:
+        return isinstance(v, int) and not isinstance(v, bool) and least <= v <= most
+
+    for i, s in enumerate(scans):
+        p = f"$.scans[{i}]"
+        if not isinstance(s, dict) or set(s) != keys:
+            out.append(f"{p}: needs exactly {', '.join(sorted(keys))}")
+            continue
+        before = len(out)
+        if not (isinstance(s["lang"], str) and _LANG_RE.fullmatch(s["lang"])):
+            out.append(f"{p}.lang: a two- or three-letter code")
+        wrong = _scan_url_problem(s["url"])
+        if wrong:
+            out.append(f"{p}.url: {wrong}")
+        for key in ("sha256", "text_sha256"):
+            if not (isinstance(s[key], str) and _SHA_RE.fullmatch(s[key])):
+                out.append(f"{p}.{key}: 64 hex characters")
+        if not whole(s["bytes"], 1, MAX_SCAN_BYTES):
+            out.append(f"{p}.bytes: a size from 1 to {MAX_SCAN_BYTES}")
+        if s["file_licence"] not in SCAN_FILE_LICENCES:
+            out.append(f"{p}.file_licence: one of {', '.join(SCAN_FILE_LICENCES)}")
+        if s["quality"] not in SCAN_QUALITIES or isinstance(s["quality"], (bool, float)):
+            out.append(f"{p}.quality: 3 or 4, a page somebody proofread")
+        if not whole(s["revid"], 1):
+            out.append(f"{p}.revid: a whole number from 1")
+        if not isinstance(s["wiki"], str) or s["wiki"] not in SCAN_WIKIS:
+            out.append(f"{p}.wiki: one of {', '.join(SCAN_WIKIS)}")
+        elif s["licence"] != SCAN_WIKIS[s["wiki"]]:
+            out.append(f"{p}.licence: the text of {s['wiki']}.wikisource.org is {SCAN_WIKIS[s['wiki']]}")
+        if not whole(s["page"], 1):
+            out.append(f"{p}.page: a whole number from 1")
+        m = _SCAN_TITLE_RE.fullmatch(s["title"]) if isinstance(s["title"], str) and len(s["title"]) <= 250 else None
+        if m is None:
+            out.append(f"{p}.title: a scanned page's title, such as Side:Name.pdf/117")
+        if m is None or len(out) > before:
+            continue
+        if int(m.group(3)) != s["page"]:
+            out.append(f"{p}.page: {s['page']}, and the title is that of page {m.group(3)}")
+        name = urllib.parse.unquote(urllib.parse.urlsplit(s["url"]).path.rsplit("/", 1)[-1])
+        if _file_title(name) != _file_title(m.group(2)):
+            out.append(f"{p}.title: it names another file than the url")
+        file = (s["sha256"], s["bytes"], s["file_licence"])
+        if files.setdefault(s["url"], file) != file:
+            out.append(f"{p}: an earlier page of the same url has another sha256, bytes or file_licence")
+        if (s["url"], s["page"]) in seen:
+            out.append(f"{p}: the same page of the same url twice")
+        seen.add((s["url"], s["page"]))
+    return out
+
+
+def _file_title(name: str) -> str:
+    return unicodedata.normalize("NFC", " ".join(name.replace("_", " ").split()))
+
+
+def scan_problem(c: Corpus, languages: Sequence[str]) -> str | None:
+    """Why ``c``'s scanned pages don't fit a pack that names these languages, or None."""
+    other = sorted({s.lang for s in c.scans} - set(languages))
+    if other:
+        return f"it has scanned pages in {', '.join(other)}, and the pack names {', '.join(languages)}"
+    return None
+
+
+def scan_books_problem(books: int) -> str | None:
+    """Why pages from this many scanned books are too few for a bench, or None."""
+    if 0 < books < MIN_SCAN_BOOKS:
+        return (f"the scanned pages are from {books} book{'' if books == 1 else 's'}, and a bench needs "
+                f"{MIN_SCAN_BOOKS}: one book's print says little about any other's. Pin pages of more books with "
+                "`pdfintake kit corpus --scan`, or take the `scans` key out of corpus.json")
+    return None
 
 def bilingual_problems(b: Any) -> list[str]:
     """What is wrong with ``corpus.json``'s ``bilingual`` on its own."""
@@ -693,7 +1161,7 @@ def _problems(data: Any) -> list[str]:
     out: list[str] = []
     if not isinstance(data, dict):
         return ["$: must be an object"]
-    extra = sorted(set(data) - {"corpus_id", "texts", "fonts", "pages", "bilingual", "sweep_mixed"})
+    extra = sorted(set(data) - {"corpus_id", "texts", "fonts", "pages", "bilingual", "sweep_mixed", "scans"})
     if extra:
         out.append("$: unknown fields " + ", ".join(extra))
     if not (isinstance(data.get("corpus_id"), str) and _ID_RE.fullmatch(data["corpus_id"])):
@@ -786,6 +1254,8 @@ def _problems(data: Any) -> list[str]:
                            f"{'are' if n else 'is'} of the family {family!r}; "
                            + ("leave only the one that draws the sweep's lines" if n else
                               "put its font back, or delete the sweep_mixed key too"))
+    if "scans" in data:
+        out += scans_problems(data["scans"])
     return out
 
 
@@ -799,7 +1269,8 @@ def from_json(data: Any) -> Corpus:
     b = data.get("bilingual")
     return Corpus(data["corpus_id"], texts, tuple(dict(f) for f in data["fonts"]), pages,
                   Bilingual(b["lang"], b["pages"], b.get("letters"), b.get("floor")) if b is not None else None,
-                  SweepMixed(**data["sweep_mixed"]) if "sweep_mixed" in data else None)
+                  SweepMixed(**data["sweep_mixed"]) if "sweep_mixed" in data else None,
+                  tuple(CorpusScan(**s) for s in data.get("scans") or ()))
 
 
 def bilingual_json(b: Bilingual) -> dict[str, Any]:
@@ -815,7 +1286,8 @@ def to_json(c: Corpus) -> dict[str, Any]:
             "pages": {k: int(c.pages.get(k, 0)) for k in PAGE_KINDS},
             # Written only when they are set: the digest of every corpus without them stays what it was.
             **({"bilingual": bilingual_json(c.bilingual)} if c.bilingual is not None else {}),
-            **({"sweep_mixed": asdict(c.sweep_mixed)} if c.sweep_mixed is not None else {})}
+            **({"sweep_mixed": asdict(c.sweep_mixed)} if c.sweep_mixed is not None else {}),
+            **({"scans": [asdict(s) for s in c.scans]} if c.scans else {})}
 
 
 def load(path: Path) -> Corpus:

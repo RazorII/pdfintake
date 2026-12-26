@@ -543,3 +543,37 @@ def test_a_rebench_holds_the_pack_to_its_bilingual_floor(share: float, code: int
     got, out = _rebench(tmp_path, monkeypatch, capsys, "hu", here=CLAIMED_VISION)
     assert got == code and out["rebench"]["drift"] == [], out
     assert out["rebench"]["floors"] == (["bilingual-letters small: 0.2900 is below the floor 0.3"] if code else [])
+
+
+# --------------------------------------------------------------------------- the scanned pages' figures
+
+def _scan_claim(**change: Any) -> dict[str, Any]:
+    return {"pages": 12, "books": 4, "words": 0.95, "digits": 0.9,
+            "must": {"a-ring": {"kept": 190, "of": 200}, "o-slash": {"kept": 5, "of": 10}}, **change}
+
+
+@pytest.mark.parametrize(("change", "drift"), [
+    ({}, []), ({"words": 0.96}, []), ({"words": 0.94}, []),
+    ({"words": 0.93}, ["scans words: claimed 0.9500, measured 0.9300 (tolerance 0.01)"]),
+    ({"words": 0.965}, ["scans words: claimed 0.9500, measured 0.9650 (tolerance 0.01)"]),
+    ({"digits": None}, ["scans digits: claimed 0.9000, not measured"]),
+    ({"pages": 11}, ["scans pages: claimed 12, measured 11"]), ({"books": 3}, ["scans books: claimed 4, measured 3"]),
+    ({"must": {"a-ring": {"kept": 180, "of": 200}, "o-slash": {"kept": 0, "of": 10}}},
+     ["scans must-a-ring: claimed 0.9500, measured 0.9000 (tolerance 0.01)"]),
+    ({"must": {"a-ring": {"kept": 10, "of": 10}, "o-slash": {"kept": 0, "of": 10}}},
+     ["scans must-a-ring: claimed 0.9500, not measured"]),
+    ({"must": {**_scan_claim()["must"], "ae": {"kept": 0, "of": 0}}}, ["scans must-ae: measured, not claimed"])])
+def test_the_scanned_pages_figures_are_compared_within_the_tolerance(change: dict[str, Any], drift: list[str]):
+    def compare(claim: Any, got: Any) -> list[str]:
+        return V.compare({"metrics": {}, **claim}, {"metrics": {}, "must": {}, **got}, [], tolerance=0.01)["drift"]
+
+    assert compare({"scans": _scan_claim()}, {"scans": _scan_claim(**change)}) == drift
+    assert compare({"scans": _scan_claim()}, {}) == ["scans: claimed, not measured"]
+    assert len(compare({}, {"scans": _scan_claim()})) == 1 and compare({}, {}) == []
+
+
+def test_another_vision_version_widens_the_scanned_pages_too():
+    """The allowance (``worse``, ``better``) is for every figure of the set."""
+    claim, got = ({"metrics": {}, "must": {}, "scans": _scan_claim(words=w)} for w in (0.95, 0.92))
+    assert len(V.compare(claim, got, [], tolerance=0.01)["drift"]) == 1
+    assert V.compare(claim, got, [], tolerance=0.01, worse=0.03, better=0.03) == {"drift": [], "floors": []}

@@ -253,6 +253,31 @@ def _benched_platforms(pack_dir: Path) -> set[str]:
     return {str(k) for k, v in plats.items() if v} if isinstance(plats, dict) else set()
 
 
+def _scan_lines(platforms: Mapping[str, Any]) -> list[str]:
+    """The table of the scanned pages' figures, one row per platform that claims some."""
+    from .choose import scan_unmeasured
+
+    blocks = {p: row["scans"] for p, row in sorted(platforms.items()) if row.get("scans")}
+    if not blocks:
+        return []
+    groups = sorted({g for b in blocks.values() for g in b.get("must") or {}})
+    out = ["", "Scanned pages (all of them together; no floor, and no choice looks at them)", "",
+           "| Platform | Pages | Books | " + " | ".join(["words", "digits", *groups]) + " |",
+           "|" + "---|" * (5 + len(groups))]
+    for plat, b in blocks.items():
+        few = scan_unmeasured(b)
+
+        def group(name: str) -> str:
+            c = (b.get("must") or {}).get(name)
+            if c is None:
+                return "none"
+            return f"not measured ({c['of']} read)" if name in few else f"{_fmt(c['kept'] / c['of'])} ({c['kept']}/{c['of']})"
+
+        figures = [_fmt(b[k]) if b.get(k) is not None else "none" for k in ("words", "digits")]
+        out.append(f"| `{plat}` | {b.get('pages')} | {b.get('books')} | " + " | ".join([*figures, *map(group, groups)]) + " |")
+    return out
+
+
 def pr_body(pack_dir: Path) -> str:
     """The Markdown body for the pack's PR (paste it into the language-pack template)."""
     pack_dir = Path(pack_dir)
@@ -299,6 +324,14 @@ def pr_body(pack_dir: Path) -> str:
             title = str(t.get("title") or "").replace("`", "'")
             lines.append(f"  - {title}: {t.get('source')} `{t.get('lang')}` revision {t.get('revid')}, "
                          f"{t.get('licence')}: {t.get('url')}")
+        scans = [s for s in c.get("scans") or () if isinstance(s, dict)]
+        if scans:
+            lines.append(f"- {len(scans)} scanned page{'' if len(scans) == 1 else 's'} from "
+                         f"{len({s.get('sha256') for s in scans})} books")
+            for s in scans:
+                title = str(s.get("title") or "").replace("`", "'")
+                lines.append(f"  - {title}: {s.get('wiki')}.wikisource.org `{s.get('lang')}` revision {s.get('revid')}, "
+                             f"level {s.get('quality')}, {s.get('licence')}; scan {s.get('file_licence')}: {s.get('url')}")
     else:
         lines.append("- no corpus.json")
 
@@ -321,6 +354,7 @@ def pr_body(pack_dir: Path) -> str:
             lines += [""] + extra
         if sel.get("override_reason"):
             overrides.append((plat, sel["override_reason"]))
+    lines += _scan_lines(bench.get("platforms") or {})
     if not bench.get("platforms"):
         lines.append("- no platform benched yet")
     else:

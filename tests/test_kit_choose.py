@@ -28,7 +28,17 @@ from pdfintake.langpacks import manifest as M
 from pdfintake.types import OsdResult
 from pdfintake.ocr import fills, pipeline, textfix
 from test_kit_cli import steps_in
-from test_kit_render import FONT2_URL, FONT_URL, TEXT, corpus_for, fake_pack, font_files, register_fake
+from test_kit_render import (
+    FONT2_URL,
+    FONT_URL,
+    PROOFREADER,
+    TEXT,
+    corpus_for,
+    fake_pack,
+    font_files,
+    register_fake,
+    scan_web,
+)
 from test_kit_rules import _bench_file, _hu_set, _hu_tess, write_canary_env
 
 FIXTURE_PACKS = Path(__file__).resolve().parent / "fixtures" / "packs"
@@ -1129,6 +1139,111 @@ def test_bilingual_pages_change_no_other_figure(tmp_path: Path, monkeypatch: pyt
     del with_them["bilingual"], with_them["metrics"]["words-bilingual"]
     for key in without:
         assert with_them[key] == without[key], key
+
+
+def _scan_pages(tmp_path: Path, truths: list[str], *, books: int = 3) -> list[R.BenchPage]:
+    from PIL import Image
+
+    png = tmp_path / "scan.png"
+    Image.new("L", (1250, 1667), 255).save(png)
+    return [R.BenchPage(f"scan-{i}-real", "real", "scan", png, t, 300.0, ("hu",), book=f"{i % books:064x}")
+            for i, t in enumerate(truths)]
+
+
+def test_scanned_pages_change_no_other_figure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """They are read, take longer, and read as rubbish; the set's other figures don't notice."""
+    from pdfintake.kit import score as SC
+
+    text = f"{OWN_LINE}\nősz őrlő tűz gyűrű 4521\n" * 6
+    old = [dataclasses.replace(p, id=p.id.replace("bilingual", "prose"), kind="prose", truth=text, languages=(),
+                               letters="") for p in _bilingual_pages(tmp_path)]
+    scans = _scan_pages(tmp_path, ["Egészen más könyv, 1914 őszén, tűz nélkül."] * 4)
+    slow = {p.id for p in scans}
+    real = SC.score_page
+    monkeypatch.setattr(SC, "score_page", lambda p, *a: dataclasses.replace(real(p, *a),
+                                                                            seconds=9.0 if p.id in slow else 1.0))
+    without = _hu_bench(tmp_path, monkeypatch, old, own=text, second=text)
+    with_them = _hu_bench(tmp_path, monkeypatch, [*old, *scans], own=text, second=text)
+    block = with_them.pop("scans")
+    assert with_them == without
+    assert (block["pages"], block["books"]) == (4, 3) and block["words"] < 0.5 and block["digits"] == 0.0
+
+
+def test_scanned_pages_must_come_from_three_books_and_hold_every_group(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    text = "ősz őrlő tűz gyűrű 4521"
+    for pages, said in ((_scan_pages(tmp_path, [text] * 6, books=2), "from 2 books, and a bench needs 3"),
+                        (_scan_pages(tmp_path, ["egy sor 4521"] * 3), "holds a letter of the must-survive group .*double-acute"),
+                        ([dataclasses.replace(p, languages=("sv",)) for p in _scan_pages(tmp_path, [text] * 3)],
+                         "scanned pages in sv")):
+        with pytest.raises(PdfIntakeError, match=said) as info:
+            _hu_bench(tmp_path, monkeypatch, pages, own=None, second=None)              # and no page is read
+        assert info.value.code == "kit_scans"
+
+
+def test_every_kit_command_with_scanned_pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                              capsys: pytest.CaptureFixture[str], network_attempts: list[tuple[str, str]]):
+    """From ``kit corpus --scan`` to the re-bench in CI, on a made-up engine and three made-up books."""
+    for f in (M.check, M.parse):
+        monkeypatch.setitem(f.__kwdefaults__, "core_version", "0.6.0")
+    packs, work, web = fake_pack(tmp_path, monkeypatch, texts=["example 4521", "another exam-", "ple café"], second=True)
+    scans = scan_web(monkeypatch, texts=["example 4521 another example café"], other=web, lines=3)
+    write_canary_env(tmp_path)
+    common = ["--packs", str(packs), "--work", str(work), "--json"]
+    said = []
+
+    def run(*argv: str) -> tuple[int, dict[str, Any]]:
+        code = cli.main([*argv[:2], "en", *common, *argv[2:]])
+        said.append(capsys.readouterr())
+        return code, json.loads(said[-1].out)
+
+    assert run("kit", "corpus", "--wikipedia", "Q1", "--font", FONT_URL, "--font", FONT2_URL, "--pages",
+               "prose=1,form=1,microprint=0,mixed_script=0")[0] == 0
+    assert run("kit", "render")[0] == 0
+    titles = list(scans.pages)
+    pin = ("--wiki", "no", "--lang", "en", "--file-licence", "public-domain")
+    for t in titles[:2]:
+        assert run("kit", "corpus", "--scan", t, *pin)[0] == 0
+    # The pages on disk are from before the scans; and two books are too few.
+    code, out = run("kit", "bench", "--offline")
+    assert code == 2 and "from another corpus" in out["error"]["message"], out
+    (B.pages_dir(work, "en") / B.PAGES_CORPUS_FILE).unlink()                # as an older kit left them
+    code, out = run("kit", "bench", "--offline")
+    assert code == 2 and "don't hold the scanned pages" in out["error"]["message"], out
+    assert run("kit", "candidates")[0] == 0 and run("kit", "render")[1]["pages"] == 8
+    code, out = run("kit", "bench", "--offline")
+    assert code != 0 and "from 2 books" in out["error"]["message"], out
+    code, out = run("kit", "verify")
+    assert code != 0 and any("from 2 books" in line for line in out["problems"]), out
+    assert run("kit", "corpus", "--scan", titles[2], *pin)[0] == 0 and run("kit", "render")[1]["pages"] == 9
+    code, out = run("kit", "bench", "--offline")
+    assert code == 0, out
+    bench = json.loads((packs / "en" / "bench.json").read_text(encoding="utf-8"))
+    perfect = {"pages": 3, "books": 3, "words": 1.0, "digits": 1.0,
+               "must": {"accents": {"kept": 3, "of": 3}}}        # exam-/ple is one word again
+    assert bench["platforms"][KEY]["sets"][0]["scans"] == perfect
+    # A core that can't read the claim must not be let near it.
+    manifest = packs / "en" / "manifest.json"
+    code, out = run("kit", "choose")
+    assert code != 0 and "requires_core" in json.dumps(out), out
+    raw = json.loads(manifest.read_text(encoding="utf-8"))
+    raw["requires_core"] = ">=0.6.0"
+    manifest.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    code, out = run("kit", "choose")
+    assert code == 0 and out["selections"][KEY]["scans"] == perfect, out
+    assert json.loads(manifest.read_text(encoding="utf-8"))["bench"]["platforms"][KEY]["scans"] == perfect
+    assert run("kit", "wheel", "--offline", "--must-find", "example", "--must-find", "4521")[0] == 0
+    # A re-bench elsewhere starts without the work folder and fetches the three books once.
+    shutil.rmtree(work / "en" / "texts")
+    scans.files.clear()
+    code, out = run("kit", "verify", "--rebench")
+    assert code == 0 and out["ok"] and out["rebench"]["measured"]["scans"] == perfect and len(scans.files) == 3, out
+    code, out = run("kit", "report")
+    assert code == 0 and f"| `{KEY}` | 3 | 3 | 1.000 | 1.000 | not measured (3 read) |" in out["body"]
+    assert f"  - {titles[0]}: no.wikisource.org `en` revision 9000, level 3, CC-BY-SA-4.0; scan public-domain: " in out["body"]
+    # Nobody's name, in no file and in no message.
+    for f in tmp_path.rglob("*"):
+        assert not f.is_file() or f.suffix == ".txt" or PROOFREADER.encode() not in f.read_bytes(), f.name
+    assert not any(PROOFREADER in x.out + x.err for x in said) and not network_attempts
 
 
 def _shares(*values: float) -> dict[str, Any]:

@@ -470,11 +470,30 @@ def _sweep_mixed(args: argparse.Namespace, corpus: Any) -> tuple[Any, dict[str, 
     return C.SweepMixed(**new), held if args.font else None
 
 
+def _check_scan_args(args: argparse.Namespace, pack_id: str, languages: Sequence[str]) -> None:
+    """The options of ``--scan`` go together, and it is pinned in a call of its own."""
+    if not args.scan:
+        alone = [flag for flag, v in (("--wiki", args.wiki), ("--file-licence", args.file_licence)) if v]
+        if alone:
+            raise UsageError("kit_usage", f"{alone[0]} goes with --scan")
+        return
+    if not args.wiki or not args.file_licence:
+        raise UsageError("kit_usage", "--scan needs --wiki, the Wikisource's code, and --file-licence, the scan's own "
+                                      "licence as the file's page on Commons states it")
+    if args.wikipedia or args.url:
+        raise UsageError("kit_usage", "--scan pins one scanned page; pin texts in a call of their own")
+    if not args.lang and len(languages) > 1:
+        raise UsageError("kit_usage", f"--scan needs --lang, one of {', '.join(languages)}: the page's language")
+    if args.lang and args.lang not in languages:
+        raise UsageError("kit_usage", f"the {pack_id} pack doesn't name {args.lang!r}; --lang takes one of "
+                                      f"{', '.join(languages)}")
+
+
 def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
     from . import bench as B
     from . import corpus as C
 
-    packs, _work, pack_id = _ctx(args)
+    packs, work, pack_id = _ctx(args)
     pdir = B.pack_dir(packs, pack_id)
     m, _raw, _path = B.load_manifest(packs, pack_id)
     # Every language of the corpus gets bench pages of its own, so a secondary one has no texts here.
@@ -484,11 +503,13 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
     # The second language of the bilingual pages is the one language beside them that may have texts.
     both = _bilingual(args, c.bilingual)
     sweep, unneeded = _sweep_mixed(args, c)
-    planned = C.Corpus(c.corpus_id, c.texts, c.fonts, c.pages, both, sweep)
-    asked = C.pack_problem(planned, named) or C.sweep_problem(planned, m.scripts)
+    planned = C.Corpus(c.corpus_id, c.texts, c.fonts, c.pages, both, sweep, c.scans)
+    every = [x["tag"] for x in m.languages]
+    asked = C.pack_problem(planned, named) or C.sweep_problem(planned, m.scripts) or C.scan_problem(planned, every)
     if asked:
         raise UsageError("kit_usage", asked)
-    if args.lang and args.lang not in named and (both is None or args.lang != both.lang):
+    _check_scan_args(args, pack_id, every)
+    if args.lang and not args.scan and args.lang not in named and (both is None or args.lang != both.lang):
         raise UsageError("kit_usage", f"the {pack_id} pack's manifest doesn't name {args.lang!r} as a primary language, "
                                       "and it isn't the second language of bilingual pages (--bilingual LANG=PAGES); "
                                       f"--lang takes one of {', '.join([*named, *([both.lang] if both else [])])}")
@@ -503,9 +524,19 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
             raise UsageError("kit_usage", f"the corpus has no text in the pack's own language ({', '.join(named)}) "
                                           "yet; pin one first, then ask for the bilingual pages")
     texts = list(c.texts)
+    scans = list(c.scans)
     # A former font of the sweep's pages would draw the pack's own pages if it stayed.
     fonts = [f for f in c.fonts if f is not unneeded]
     added: list[str] = []
+    if args.scan:
+        s = C.pin_scan(args.scan, wiki=args.wiki, lang=tag, file_licence=args.file_licence, cache=work / pack_id / "texts")
+        at = next((i for i, x in enumerate(scans) if (x.wiki, x.title) == (s.wiki, s.title)), None)
+        if at is None:
+            scans.append(s)
+        else:
+            scans[at] = s                               # the page again: its text or its scan may have changed
+        if at is None or s != c.scans[at]:
+            added.append(C.scan_text_url(s.wiki, s.revid))
     if args.wikipedia:
         items = [x.strip() for x in args.wikipedia.split(",") if x.strip()]
         for t in C.pin_wikipedia(tag, items):
@@ -527,12 +558,15 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
         # The bench pages take the languages in the order the corpus first names them: the manifest's.
         texts.sort(key=lambda t: named.index(t.lang) if t.lang in named else len(named))
     new = C.Corpus(args.corpus_id or c.corpus_id, tuple(texts), tuple(fonts), _pages(args.pages, dict(c.pages)),
-                   both, sweep)
+                   both, sweep, tuple(scans))
     C.save(new, cfile)
     return {"corpus": str(cfile), "added": added, **({"removed": [unneeded["url"]]} if unneeded is not None else {}),
             "texts": len(texts), "fonts": len(fonts),
             "pages": dict(new.pages), **({"bilingual": C.bilingual_json(both)} if both is not None else {}),
             **({"sweep_mixed": dataclasses.asdict(sweep)} if sweep is not None else {}),
+            **({"scans": [{"title": s.title, "lang": s.lang, "wiki": s.wiki, "revid": s.revid, "quality": s.quality,
+                           "file_licence": s.file_licence, "licence": s.licence, "url": s.url} for s in scans]}
+               if scans else {}),
             "ref": C.corpus_ref(new),
             # Every pinned text with its title, so each Wikidata id can be checked against the
             # article it led to without opening corpus.json (kit trial es, item 9).
@@ -555,7 +589,7 @@ def cmd_render(args: argparse.Namespace) -> dict[str, Any]:
     if not c.fonts:
         raise UsageError("kit_corpus_empty", "corpus.json pins no fonts yet; run `pdfintake kit corpus --font URL`")
     problem = (C.pack_problem(c, [x["tag"] for x in m.languages if x.get("role") == "primary"])
-               or C.sweep_problem(c, m.scripts))
+               or C.sweep_problem(c, m.scripts) or C.scan_problem(c, [x["tag"] for x in m.languages]))
     if problem:
         raise UsageError("kit_usage", f"corpus.json doesn't fit the {pack_id} pack: {problem}")
     fonts = [C.fetch_font(f, work / pack_id / "corpus-fonts") for f in c.fonts]
@@ -655,6 +689,9 @@ def cmd_bench(args: argparse.Namespace) -> dict[str, Any]:
         if there != want.pages * len(R.CONDITIONS):
             raise UsageError("kit_pages_stale", "the bench pages don't hold the bilingual pages that corpus.json asks "
                                                 f"for; run `pdfintake kit render {pack_id}` again, then bench")
+    if corpus is not None and [p.book for p in pages if p.kind == C.SCAN_KIND] != [s.sha256 for s in corpus.scans]:
+        raise UsageError("kit_pages_stale", "the bench pages don't hold the scanned pages that corpus.json lists; run "
+                                            f"`pdfintake kit render {pack_id}` again, then bench")
     unused = [p for p in pages if p.kind == C.SWEEP_KIND]
     if args.sweep and corpus is not None and corpus.sweep_mixed is not None \
             and len(unused) != corpus.sweep_mixed.pages * len(R.CONDITIONS):
@@ -854,6 +891,7 @@ def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
     for p, s in sorted(selections.items()):
         warnings += [f"{p}: {line}" for line in CH.unmeasured_lines(CH._set_of(results[p], s.chosen), m.must_survive,
                                                                     languages, second)]
+        warnings += [f"{p}: {line}" for line in CH.scan_unmeasured_lines(CH._set_of(results[p], s.chosen))]
 
     def selection(p: str, s: Any) -> dict[str, Any]:
         chosen = CH._set_of(results[p], s.chosen)
@@ -865,7 +903,8 @@ def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
                            **merged(p, i)} for i in s.ahead],
                 "must_coverage": chosen.get("must_coverage") or {},
                 **({"by_language": chosen["by_language"]} if chosen.get("by_language") else {}),
-                **({"bilingual": chosen["bilingual"]} if chosen.get("bilingual") else {})}
+                **({"bilingual": chosen["bilingual"]} if chosen.get("bilingual") else {}),
+                **({"scans": chosen["scans"]} if chosen.get("scans") else {})}
         if s.tie_break:
             out_["tie_break"] = {**s.tie_break, "summary": CH.tie_break_line(s.tie_break, lambda i: label(p, i))}
         return out_
@@ -1199,6 +1238,12 @@ def register(subparsers: "argparse._SubParsersAction") -> None:
                    help="also render pages (1 to 50) of a Latin pack with lines in SCRIPT, drawn with the call's one "
                         "--font, which no other page uses; only `kit bench --sweep` reads them. Another --font replaces "
                         "it. To take the pages back, delete the sweep_mixed key and its font from corpus.json")
+    p.add_argument("--scan", metavar="TITLE",
+                   help="a page of a scanned book with proofread text on Wikisource, such as Side:Name.pdf/117; needs "
+                        "--wiki, --file-licence and --lang (the book must be a PDF on Commons, 60 MB at most)")
+    p.add_argument("--wiki", metavar="CODE", help="the Wikisource --scan is on, such as no for no.wikisource.org")
+    p.add_argument("--file-licence", metavar="LICENCE", help="the scan's own licence, read on the file's page on Commons: "
+                                                             "public-domain or CC0-1.0")
     p.add_argument("--corpus-id", help="the corpus id (default public-v1)")
 
     p = sub.add_parser("render", help="render the bench pages into the work folder")

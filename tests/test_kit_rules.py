@@ -902,3 +902,66 @@ def test_the_sweeps_pages_move_no_figure_even_when_they_read_as_rubbish(tmp_path
     assert len(with_them[0]["pages"]) == 24 and with_them[0]["worst_page"] == 1.0
     picked = [CH.choose(B.BenchResult(KEY, {}, sets), [DOUBLE_ACUTE]) for sets in (alone, with_them)]
     assert picked[0] == picked[1] and picked[0].chosen == 0
+
+
+# --------------------------------------------------------------------------- scanned pages
+
+def _scan_page(tmp: Path, i: int, truth: str, book: str) -> BenchPage:
+    return BenchPage(f"scan-{i}-real", "real", "scan", tmp / "p.png", truth, 300.0, ("hu",), book=book)  # type: ignore[arg-type]
+
+
+def test_scanned_pages_move_no_figure_even_when_they_read_as_rubbish(tmp_path: Path):
+    pages = _hu_like_pages(tmp_path)
+    scans = [_scan_page(tmp_path, i, SENTENCE + " 1914", f"{i}") for i in range(3)]
+    good, worse = [p.truth for p in pages], [p.truth.replace("friss", "frizz") for p in pages]
+    alone = [_set(0, pages, good), _set(1, pages, worse)]
+    # The better set reads the scans as rubbish, the other one perfectly.
+    with_them = [_set(0, [*pages, *scans], [*good, "xx", "xx", "xx"]),
+                 _set(1, [*pages, *scans], [*worse, *[p.truth for p in scans]])]
+    blocks = [s.pop("scans") for s in with_them]
+    assert with_them == alone and [b["words"] for b in blocks] == [0.0, 1.0]
+    for s, b in zip(with_them, blocks):
+        s["scans"] = b
+    picked = [CH.choose(B.BenchResult(KEY, {}, sets), [DOUBLE_ACUTE]) for sets in (alone, with_them)]
+    assert picked[0] == picked[1] and picked[0].chosen == 0
+    # Not in a tie either: two sets that differ on the scans alone read alike.
+    assert CH.reading(with_them[0]) == CH.reading({**with_them[0], "scans": blocks[1]})
+
+
+def test_a_scans_block_adds_its_pages_up_and_counts_books_by_file(tmp_path: Path):
+    truths = ["ő " * 24 + "egy két 1914", "egy 1915 1916 1917", "kettő"]
+    reads = ["ő " * 18 + "o " * 6 + "egy két 1914", "xx 1915", "kettő"]
+    pages = [_scan_page(tmp_path, i, t, book) for i, (t, book) in enumerate(zip(truths, ("a", "a", "b")))]
+    scores = [S.score_page(p, _ocr(r), True, [DOUBLE_ACUTE], "Latin") for p, r in zip(pages, reads)]
+    got = B._aggregate(scores, pages, "words", [DOUBLE_ACUTE.name])["scans"]
+    found = 18 + 3 + 1 + 1
+    assert got == {"pages": 3, "books": 2, "words": round(found / (27 + 4 + 1), 4), "digits": 0.5,
+                   "must": {"double-acute": {"kept": 19, "of": 25}}}
+    assert CH.scan_unmeasured(got) == []
+    few = B._aggregate(scores[1:], pages, "words", [DOUBLE_ACUTE.name])["scans"]
+    assert few["must"] == {"double-acute": {"kept": 1, "of": 1}} and CH.scan_unmeasured(few) == ["double-acute"]
+    assert "double-acute couldn't be measured on the scanned pages (fewer than 20" in CH.scan_unmeasured_lines({"scans": few})[0]
+    none = B._aggregate(scores[2:], pages, "words", [DOUBLE_ACUTE.name])["scans"]
+    assert none["digits"] is None and none["words"] == 1.0
+
+
+def test_choose_claims_and_report_shows_the_scanned_pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                          capsys: pytest.CaptureFixture[str]):
+    for f in (M.check, M.parse):
+        monkeypatch.setitem(f.__kwdefaults__, "core_version", "0.6.0")
+    pdir = _report_pack(tmp_path)
+    raw = json.loads((pdir / "manifest.json").read_text(encoding="utf-8"))
+    raw["requires_core"] = ">=0.6.0"
+    (pdir / "manifest.json").write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+    bench = json.loads((pdir / B.BENCH_FILE).read_text(encoding="utf-8"))
+    block = {"pages": 12, "books": 4, "words": 0.9512, "digits": None,
+             "must": {"double-acute": {"kept": 190, "of": 200}, "acute": {"kept": 3, "of": 4}}}
+    bench["platforms"][KEY]["sets"][0]["scans"] = block
+    (pdir / B.BENCH_FILE).write_text(json.dumps(bench), encoding="utf-8")
+    common = ("--packs", str(pdir.parent), "--work", str(tmp_path / "work"), "--json")
+    code, out = _run(capsys, "kit", "choose", "hu", *common)
+    assert code == 0 and out["selections"][KEY]["scans"] == block, out
+    assert any(f"{KEY}: the must-survive group acute couldn't be measured on the scanned pages" in w for w in out["warnings"])
+    code, out = _run(capsys, "kit", "report", "hu", *common)
+    assert "| Platform | Pages | Books | words | digits | acute | double-acute |" in out["body"]
+    assert f"| `{KEY}` | 12 | 4 | 0.951 | none | not measured (4 read) | 0.950 (190/200) |" in out["body"]

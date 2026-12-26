@@ -458,6 +458,18 @@ def unmeasured_lines(s: Mapping[str, Any], must: Sequence["MustSurvive"], langua
     return [line for _name, line in _unmeasured_groups(s, must) + _unmeasured_own(s, must, languages, second)]
 
 
+def scan_unmeasured(block: Mapping[str, Any]) -> list[str]:
+    """The letter groups of a ``scans`` block with too few read characters to say anything."""
+    return [name for name, c in (block.get("must") or {}).items() if c["of"] < MIN_MEASURABLE]
+
+
+def scan_unmeasured_lines(s: Mapping[str, Any]) -> list[str]:
+    """``scan_unmeasured`` as sentences. No floor hangs on them: the scanned pages have none."""
+    block = s.get("scans") or {}
+    return [f"the must-survive group {name} couldn't be measured on the scanned pages (fewer than {MIN_MEASURABLE} of "
+            "its characters were inside words or spans the chosen set read there)" for name in scan_unmeasured(block)]
+
+
 def own_unmeasured_lines(s: Mapping[str, Any], must: Sequence["MustSurvive"], languages: Sequence[str],
                          second: str | None) -> list[str]:
     """``unmeasured_lines`` without the groups' own, which ``kit report`` shows with their counts."""
@@ -559,13 +571,15 @@ def _triples(s: Mapping[str, Any]) -> dict[str, list[float]]:
 
 
 def platform_claim(result: BenchResult, sel: Selection) -> dict[str, Any]:
-    """The manifest's ``bench.platforms`` entry for one platform: numbers only."""
+    """The manifest's ``bench.platforms`` entry for one platform: numbers only. The figures of the scanned pages
+    go along as they are: they take none of the places of ``_triples``, and no choice looks at them."""
     s = _set_of(result, sel.chosen)
     selection: dict[str, Any] = {"policy": sel.policy, "margin": sel.margin}
     if sel.override_reason:
         selection["override_reason"] = sel.override_reason
     return {"metrics": _triples(s), "worst_page": _clip(s.get("worst_page") if s.get("worst_page") is not None else 0.0),
-            "seconds_per_page": round(max(0.0, float(s.get("seconds_per_page") or 0.0)), 4), "selection": selection}
+            "seconds_per_page": round(max(0.0, float(s.get("seconds_per_page") or 0.0)), 4), "selection": selection,
+            **({"scans": s["scans"]} if s.get("scans") else {})}
 
 
 def write_manifest(draft: Mapping[str, Any], results: Mapping[str, BenchResult], selections: Mapping[str, Selection],

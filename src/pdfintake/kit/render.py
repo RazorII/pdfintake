@@ -15,6 +15,10 @@ repair for the second language's letters is measured on. No other page uses the 
 ``mixed_sweep`` pages come last, only when the corpus asks for them (``sweep_mixed``): mixed pages whose
 foreign lines are in the script it names. Only the mixed-script sweep reads them.
 
+``scan`` pages come after all of these, only when the corpus has some (``scans``): pages of scanned books, drawn
+once each from the book's PDF at 300 dpi as they are, condition ``real``. Their truth is the text people
+proofread on Wikisource. They need no font and no seed, and every other page is drawn as without them.
+
 Any other page holds one language. When the corpus has texts in several, they take turns on the pages of each
 kind, in the order the corpus first names them (``kit corpus`` keeps that the manifest's), and
 ``pages.json`` names each page's.
@@ -52,7 +56,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from ..errors import PackError, PdfIntakeError, SetupError
-from .corpus import PAGE_KINDS, SWEEP_KIND, font_file, shared_letters, sweep_problem
+from .corpus import (
+    PAGE_KINDS,
+    SCAN_KIND,
+    SWEEP_KIND,
+    fetch_scan,
+    fetch_scan_text,
+    font_file,
+    scan_place,
+    shared_letters,
+    sweep_problem,
+)
 
 if TYPE_CHECKING:
     import PIL.Image
@@ -62,6 +76,9 @@ if TYPE_CHECKING:
 CONDITIONS: Mapping[str, float] = {"clean": 300.0, "scan": 200.0, "small": 110.0}
 # The one seed the kit renders with. `kit render` and `kit verify --rebench` both use it, so CI
 # re-renders exactly the pages the claimed numbers came from (decided 2026-11-05).
+SCAN_COND = "real"                       # a scanned page's one condition, outside ``CONDITIONS``: no older figure has it
+SCAN_DPI = 300.0
+MIN_SCAN_DPI = 200.0                     # a page so large that the render's pixel limit takes it below this is refused
 BENCH_SEED = 0
 MIN_FONTS_PER_SCRIPT = 2                 # DESIGN §3.6: at least two corpus fonts per script
 PAGES_FILE = "pages.json"
@@ -89,14 +106,15 @@ MIXED_SAMPLES: Mapping[str, tuple[str, ...]] = {
 @dataclass(frozen=True)
 class BenchPage:
     id: str
-    cond: Literal["clean", "scan", "small"]
-    kind: Literal["prose", "form", "microprint", "mixed_script", "bilingual", "mixed_sweep"]
+    cond: Literal["clean", "scan", "small", "real"]
+    kind: Literal["prose", "form", "microprint", "mixed_script", "bilingual", "mixed_sweep", "scan"]
     png: Path
     truth: str
     dpi: float
     # The page's language, when the corpus has texts in several; both of a bilingual page, the pack's first.
     languages: tuple[str, ...] = ()
     letters: str = ""                    # a bilingual page's: the words holding one of them are counted
+    book: str = ""                       # a scanned page's: the SHA-256 of the PDF it is from
 
 
 # --------------------------------------------------------------------------- fonts
@@ -176,19 +194,38 @@ def _new_pdf(fonts: Sequence[_Font]) -> Any:
     return pdf
 
 
-def _render_pdf(pdf_path: Path, dpi: float, dest: Path, *, gray: bool = True) -> tuple[int, int]:
-    """Render page 0 of ``pdf_path`` at ``dpi`` to a greyscale PNG; its pixel size."""
+def _render_pdf(pdf_path: Path, dpi: float, dest: Path, *, gray: bool = True) -> float:
+    """Render page 0 of ``pdf_path`` at ``dpi`` to a greyscale PNG; the dpi it came out at."""
     from ..pdf.render import Renderer
 
     with Renderer(pdf_path) as r:
-        img = r.render_scaled(0, dpi, gray=gray)
+        return _render_page(r, 0, dpi, dest, gray=gray)
+
+
+class _TooCoarse(Exception):
+    """A page that the renderer's limits lower below the dpi the caller needs."""
+
+    def __init__(self, dpi: float) -> None:
+        super().__init__(dpi)
+        self.dpi = dpi
+
+
+def _render_page(r: Any, index: int, dpi: float, dest: Path, *, gray: bool = True, at_least: float = 0.0) -> float:
+    """``_render_pdf`` for page ``index`` (from 0) of an open ``Renderer``; ``_TooCoarse`` when the page comes out below ``at_least``."""
+    from ..pdf.render import _fit_dpi
+
+    with r.pdfium_page(index) as page:
+        used = _fit_dpi(float(page.get_width()), float(page.get_height()), float(dpi))[0]
+    if used < at_least:
+        raise _TooCoarse(used)
+    img = r.render_scaled(index, used, gray=gray)
     try:
         img = img.convert("L")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        img.save(dest, format="PNG", dpi=(dpi, dpi), compress_level=6)
-        return img.size
+        img.save(dest, format="PNG", dpi=(used, used), compress_level=6)
     finally:
         img.close()
+    return used
 
 
 # --------------------------------------------------------------------------- text
@@ -433,6 +470,9 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
 
     The font of the pages for the mixed-script sweep draws those pages alone: every other page comes out as if
     the corpus didn't list it, and it doesn't count towards ``MIN_FONTS_PER_SCRIPT``.
+
+    The scanned pages (``corpus.scans``) and their texts are fetched before anything is drawn, one after another,
+    and kept in ``cache`` (or in ``outdir``, without one).
     """
     sweep = corpus.sweep_mixed
     sweep_font: Path | None = None
@@ -494,6 +534,9 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
     if sweep is not None and sweep_font is not None:
         foreign = [_sweep_font(corpus, sweep_font, loaded, scripts or [word_scripts[0] or "Latin"])]
         counts.append((SWEEP_KIND, sweep.pages))
+    kept = Path(cache) if cache is not None else outdir / "scans"
+    scans = [(fetch_scan(s, place=scan_place(i), cache=kept), fetch_scan_text(s, place=scan_place(i), cache=kept))
+             for i, s in enumerate(corpus.scans)]
     pages: list[BenchPage] = []
     for kind, count in counts:
         for i in range(count):
@@ -540,8 +583,40 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
                     out.save(png, format="PNG", dpi=(dpi, dpi), compress_level=6)
                 pages.append(BenchPage(f"{base}-{cond}", cond, kind, png, truth, dpi,  # type: ignore[arg-type]
                                        page_langs, letters))
+    for i, (s, (pdf, truth)) in enumerate(zip(corpus.scans, scans)):
+        base = f"{SCAN_KIND}-{i}-{SCAN_COND}"
+        png = outdir / f"{base}.png"
+        dpi = _render_scan(pdf, s.page, png, scan_place(i))
+        pages.append(BenchPage(base, SCAN_COND, SCAN_KIND, png, truth, dpi, (s.lang,), book=s.sha256))  # type: ignore[arg-type]
     _write_index(outdir, pages, seed)
     return pages
+
+
+def _render_scan(pdf: Path, number: int, dest: Path, place: str) -> float:
+    """Draw page ``number`` (from 1) of a scanned book into ``dest``; the dpi it came out at: ``SCAN_DPI``, or less
+    on a page so large that the renderer's limits lower it."""
+    from ..pdf.render import Renderer
+
+    r = Renderer(pdf)
+    try:
+        try:
+            r.open()
+            n = r.page_count()
+        except Exception as exc:
+            raise PackError("kit_scan", f"{place}: the scan can't be opened as a PDF ({type(exc).__name__}); it may be "
+                                        "broken or need a password") from None
+        if number > n:
+            raise PackError("kit_scan", f"{place}: page {number} of a PDF with {n} page{'' if n == 1 else 's'}")
+        try:
+            dpi = _render_page(r, number - 1, SCAN_DPI, dest, at_least=MIN_SCAN_DPI)
+        except _TooCoarse as exc:
+            raise PackError("kit_scan", f"{place}: the page is so large that it can only be drawn at {exc.dpi:.0f} dpi, "
+                                        f"and a scanned page needs {MIN_SCAN_DPI:.0f}; take another book") from None
+        except Exception as exc:
+            raise PackError("kit_scan", f"{place}: page {number} can't be drawn ({type(exc).__name__})") from None
+    finally:
+        r.close()
+    return dpi
 
 
 def _sweep_font(corpus: "Corpus", path: Path, loaded: Sequence[_Font], own_scripts: Sequence[str]) -> _Font:
@@ -586,7 +661,8 @@ def _write_index(outdir: Path, pages: Sequence[BenchPage], seed: int) -> None:
     data = {"seed": seed, "pages": [{"id": p.id, "cond": p.cond, "kind": p.kind, "png": p.png.name,
                                      "dpi": p.dpi, "truth": p.truth,
                                      **({"languages": list(p.languages)} if p.languages else {}),
-                                     **({"letters": p.letters} if p.letters else {})} for p in pages]}
+                                     **({"letters": p.letters} if p.letters else {}),
+                                     **({"book": p.book} if p.book else {})} for p in pages]}
     (Path(outdir) / PAGES_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
@@ -605,7 +681,8 @@ def load_pages(outdir: Path) -> list[BenchPage]:
         if not png.is_file():
             raise PackError("kit_no_pages", f"{png} is missing; run `pdfintake kit render` again")
         out.append(BenchPage(str(p["id"]), p["cond"], p["kind"], png, str(p["truth"]), float(p["dpi"]),
-                             tuple(str(x) for x in p.get("languages") or ()), str(p.get("letters") or "")))
+                             tuple(str(x) for x in p.get("languages") or ()), str(p.get("letters") or ""),
+                             str(p.get("book") or "")))
     return out
 
 

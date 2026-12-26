@@ -1,0 +1,275 @@
+{
+  "corpus_id": "public-v1",
+  "texts": [
+    {
+      "source": "wikipedia",
+      "lang": "nb",
+      "title": "Vann",
+      "revid": 26031210,
+      "url": "https://no.wikipedia.org/w/index.php?oldid=26031210&action=raw",
+      "sha256": "8406a9f0ecf4eef0f3413ff45ccb8e2b75cf2aaf5b52a61d583278b940919b93",
+      "licence": "CC-BY-SA-4.0"
+    },
+    {
+      "source": "wikipedia",
+      "lang": "nb",
+      "title": "Sjakk",
+      "revid": 25901479,
+      "url": "https://no.wikipedia.org/w/index.php?oldid=25901479&action=raw",
+      "sha256": "0aad5064935c40ffab49b7f6898e41ca1625049795ce684a653bf38045cd6251",
+      "licence": "CC-BY-SA-4.0"
+    },
+    {
+      "source": "wikipedia",
+      "lang": "nb",
+      "title": "Månen",
+      "revid": 26076140,
+      "url": "https://no.wikipedia.org/w/index.php?oldid=26076140&action=raw",
+      "sha256": "c322438c458275c0bdb7600a21938bb4075015b2be95133c9afa68e1f80a887f",
+      "licence": "CC-BY-SA-4.0"
+    },
+    {
+      "source": "wikipedia",
+      "lang": "nb",
+      "title": "Vulkan",
+      "revid": 26082457,
+      "url": "https://no.wikipedia.org/w/index.php?oldid=26082457&action=raw",
+      "sha256": "ad8886218cc3a6e137035aa9d2dd195d08fae1a509004ab547a05fccced9d77b",
+      "licence": "CC-BY-SA-4.0"
+    },
+    {
+      "source": "wikipedia",
+      "lang": "nn",
+      "title": "Vatn",
+      "revid": 3544403,
+      "url": "https://nn.wikipedia.org/w/index.php?oldid=3544403&action=raw",
+      "sha256": "145be1a196c547895879756717ead4be02a230332a736b9aa62c922fce04ecfc",
+      "licence": "CC-BY-SA-4.0"
+    },
+    {
+      "source": "wikipedia",
+      "lang": "nn",
+      "title": "Sjakk",
+      "revid": 3426045,
+      "url": "https://nn.wikipedia.org/w/index.php?oldid=3426045&action=raw",
+      "sha256": "18cbd600f618c00aeb350bd6f088f91af91797a1a0412ffac397959bcfd0df7f",
+      "licence": "CC-BY-SA-4.0"
+    },
+    {
+      "source": "wikipedia",
+      "lang": "nn",
+      "title": "Månen",
+      "revid": 3582629,
+      "url": "https://nn.wikipedia.org/w/index.php?oldid=3582629&action=raw",
+      "sha256": "93a452f27622f44935f6b97ccfad2c40913be01ab1f664644659a2f28ff470ab",
+      "licence": "CC-BY-SA-4.0"
+    },
+    {
+      "source": "wikipedia",
+      "lang": "nn",
+      "title": "Vulkan",
+      "revid": 3613942,
+      "url": "https://nn.wikipedia.org/w/index.php?oldid=3613942&action=raw",
+      "sha256": "a325df821a86403ea74df7223819b4aaaf48c986d5b596dc401cda906216df01",
+      "licence": "CC-BY-SA-4.0"
+    },
+    {
+      "source": "wikipedia",
+      "lang": "da",
+      "title": "Vand",
+      "revid": 12197446,
+      "url": "https://da.wikipedia.org/w/index.php?oldid=12197446&action=raw",
+      "sha256": "8b9091747d530555449c2b203844dcdc86a49e583a67876eb32db232009f163b",
+      "licence": "CC-BY-SA-4.0"
+    },
+    {
+      "source": "wikipedia",
+      "lang": "da",
+      "title": "Skak",
+      "revid": 12375780,
+      "url": "https://da.wikipedia.org/w/index.php?oldid=12375780&action=raw",
+      "sha256": "c72cb2ad8379628e48e2277998aa875469676e827d48ca8817d2cc96bd75f0bd",
+      "licence": "CC-BY-SA-4.0"
+    },
+    {
+      "source": "wikipedia",
+      "lang": "da",
+      "title": "Månen",
+      "revid": 12406841,
+      "url": "https://da.wikipedia.org/w/index.php?oldid=12406841&action=raw",
+      "sha256": "349edf1f5ae1641417f8616972b3b63ac9172cedb9180d598f9595a520f74b7f",
+      "licence": "CC-BY-SA-4.0"
+    },
+    {
+      "source": "wikipedia",
+      "lang": "da",
+      "title": "Vulkan",
+      "revid": 12430513,
+      "url": "https://da.wikipedia.org/w/index.php?oldid=12430513&action=raw",
+      "sha256": "03b07eec99192ad516ecbf4ffe1176940692068df9402f9f8ddaba93fc711038",
+      "licence": "CC-BY-SA-4.0"
+    }
+  ],
+  "fonts": [
+    {
+      "family": "NotoSans",
+      "url": "https://github.com/notofonts/notofonts.github.io/raw/28b15b4b43b7bed62b5cf6e6b0b5ff5846270535/fonts/NotoSans/unhinted/ttf/NotoSans-Regular.ttf",
+      "sha256": "f3961a9cde016d41a4879aecda1474d3a36d6bf54fa0e4643de029cc2248b0e8",
+      "bytes": 431364,
+      "licence": "OFL-1.1"
+    },
+    {
+      "family": "NotoSerif",
+      "url": "https://github.com/notofonts/notofonts.github.io/raw/28b15b4b43b7bed62b5cf6e6b0b5ff5846270535/fonts/NotoSerif/unhinted/ttf/NotoSerif-Regular.ttf",
+      "sha256": "a15cfbbc1539d707115111d672d590a3d70d4f74b4c0a315956da20ae19a14e1",
+      "bytes": 482540,
+      "licence": "OFL-1.1"
+    },
+    {
+      "family": "NotoSansThai",
+      "url": "https://github.com/notofonts/notofonts.github.io/raw/6da9d59fd18f429cb8dbfa87e87669204f77ddab/fonts/NotoSansThai/unhinted/ttf/NotoSansThai-Regular.ttf",
+      "sha256": "d4303fe9c63ebb72759ca8b6d2040c8ae81689f7d08d7b91c656154382b49313",
+      "bytes": 20960,
+      "licence": "OFL-1.1"
+    }
+  ],
+  "pages": {
+    "prose": 6,
+    "form": 3,
+    "microprint": 3,
+    "mixed_script": 2
+  },
+  "sweep_mixed": {
+    "script": "Thai",
+    "pages": 2,
+    "font": "NotoSansThai"
+  },
+  "scans": [
+    {
+      "lang": "nb",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/5/5e/Zweig_Amok.pdf",
+      "sha256": "f51976b009d7407ff77b2932d46053ba3c83ee070410e41194f855258b8b2ce7",
+      "bytes": 13970357,
+      "file_licence": "public-domain",
+      "page": 40,
+      "wiki": "no",
+      "title": "Side:Zweig Amok.pdf/40",
+      "revid": 262711,
+      "text_sha256": "e68bc91da284b525bc2cb89b9b052493e42d82d84a6258e1fea96ae3282d3772",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "da",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/3/36/Den_%C3%A6ldste_Danmarkskr%C3%B8nike_%28Roskildekr%C3%B8niken%29.pdf",
+      "sha256": "2b8138d485658149fbaef1f0ee215c65eb2079ef4b924e4e7e56875b38dca841",
+      "bytes": 2255119,
+      "file_licence": "public-domain",
+      "page": 12,
+      "wiki": "da",
+      "title": "Side:Den ældste Danmarkskrønike (Roskildekrøniken).pdf/12",
+      "revid": 471843,
+      "text_sha256": "a668f13389791c8be21c5734fe4b4b009a2996f3087fa2a21fb9338e81f54206",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "da",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/6/60/Hjortefarmer-sagen-dom.pdf",
+      "sha256": "6fb0430af78a715ed95cb8ebb694f3da719639c9889146f68116441a83d5f1bd",
+      "bytes": 1129428,
+      "file_licence": "public-domain",
+      "page": 21,
+      "wiki": "da",
+      "title": "Side:Hjortefarmer-sagen-dom.pdf/21",
+      "revid": 83482,
+      "text_sha256": "21d91483dc4933319b632945a5d45b62bec206e9b64369de3f48b25d113be94e",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "nb",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/5/5e/Zweig_Amok.pdf",
+      "sha256": "f51976b009d7407ff77b2932d46053ba3c83ee070410e41194f855258b8b2ce7",
+      "bytes": 13970357,
+      "file_licence": "public-domain",
+      "page": 52,
+      "wiki": "no",
+      "title": "Side:Zweig Amok.pdf/52",
+      "revid": 264295,
+      "text_sha256": "d46ddde050eda11544cc129c9d6c192b8c6ce04d9ab3211c0c2e1aba6b978e63",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "nb",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/5/5e/Zweig_Amok.pdf",
+      "sha256": "f51976b009d7407ff77b2932d46053ba3c83ee070410e41194f855258b8b2ce7",
+      "bytes": 13970357,
+      "file_licence": "public-domain",
+      "page": 61,
+      "wiki": "no",
+      "title": "Side:Zweig Amok.pdf/61",
+      "revid": 264297,
+      "text_sha256": "9527061115184ae3b35f547f6996e311777c171dc90400d9c987af5aafa62432",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "nn",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/8/8c/%22Haustbragd%22_av_Marthine_Emilie_Str%C3%B8mme_%281930%29.pdf",
+      "sha256": "e98b8457115317ca4d10ee3d6e5a61aa4d89941ca82f263b1eb1d0240b40616e",
+      "bytes": 23845687,
+      "file_licence": "public-domain",
+      "page": 39,
+      "wiki": "no",
+      "title": "Side:\"Haustbragd\" av Marthine Emilie Strømme (1930).pdf/39",
+      "revid": 183720,
+      "text_sha256": "9dd9e40671eaf7dbfbbb9560bfc49165704311ab669ff896d4cd227977c8321f",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "da",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/6/60/Hjortefarmer-sagen-dom.pdf",
+      "sha256": "6fb0430af78a715ed95cb8ebb694f3da719639c9889146f68116441a83d5f1bd",
+      "bytes": 1129428,
+      "file_licence": "public-domain",
+      "page": 22,
+      "wiki": "da",
+      "title": "Side:Hjortefarmer-sagen-dom.pdf/22",
+      "revid": 83483,
+      "text_sha256": "9fa562ec29577292c90df8ce4922318b8998e183264b29d23d9ee0c1cddf9fdd",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "nn",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/8/8c/%22Haustbragd%22_av_Marthine_Emilie_Str%C3%B8mme_%281930%29.pdf",
+      "sha256": "e98b8457115317ca4d10ee3d6e5a61aa4d89941ca82f263b1eb1d0240b40616e",
+      "bytes": 23845687,
+      "file_licence": "public-domain",
+      "page": 29,
+      "wiki": "no",
+      "title": "Side:\"Haustbragd\" av Marthine Emilie Strømme (1930).pdf/29",
+      "revid": 183709,
+      "text_sha256": "9ae6c6432082850cea653edb8bb26faaaf9ef32c4f0a5f85fd53a1f44d1009a3",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "da",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/3/36/Den_%C3%A6ldste_Danmarkskr%C3%B8nike_%28Roskildekr%C3%B8niken%29.pdf",
+      "sha256": "2b8138d485658149fbaef1f0ee215c65eb2079ef4b924e4e7e56875b38dca841",
+      "bytes": 2255119,
+      "file_licence": "public-domain",
+      "page": 16,
+      "wiki": "da",
+      "title": "Side:Den ældste Danmarkskrønike (Roskildekrøniken).pdf/16",
+      "revid": 471798,
+      "text_sha256": "8ffdbde17fb1d645b4435c777950e5061af8840bb9a89c7e13fe4f1c34405c3a",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    }
+  ]
+}

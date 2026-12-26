@@ -1,0 +1,203 @@
+{
+  "schema": 1,
+  "id": "nor",
+  "version": "1.0.0",
+  "requires_core": ">=0.6.0",
+  "title": "Norwegian and Danish",
+  "languages": [
+    {
+      "tag": "nb",
+      "iso639_3": "nor",
+      "role": "primary"
+    },
+    {
+      "tag": "nn",
+      "iso639_3": "nor",
+      "role": "primary"
+    },
+    {
+      "tag": "da",
+      "iso639_3": "dan",
+      "role": "primary"
+    }
+  ],
+  "scripts": [
+    "Latin"
+  ],
+  "detect": {
+    "osd_scripts": [
+      "Latin"
+    ],
+    "langid": {
+      "codes": [
+        "no",
+        "nn",
+        "da"
+      ],
+      "close_group": [
+        "nb"
+      ]
+    }
+  },
+  "readers": {
+    "default": {
+      "engines": [
+        {
+          "id": "tesseract3",
+          "engine": "tesseract",
+          "role": "reader",
+          "params": {
+            "lang": "nor",
+            "psm": 3,
+            "timeout_s": 300.0
+          },
+          "models": [
+            "nor"
+          ]
+        },
+        {
+          "id": "rapidocr",
+          "engine": "rapidocr",
+          "role": "checker",
+          "params": {
+            "rec": "en:rapid-rec-latin",
+            "use_cls": false,
+            "min_score": 0.5
+          },
+          "models": [
+            "en:rapid-rec-latin",
+            "en:rapid-cls",
+            "en:rapid-det"
+          ]
+        }
+      ],
+      "pick": {
+        "rule": "single",
+        "version": 1,
+        "params": {
+          "reader": "tesseract3"
+        }
+      },
+      "fallback": "none"
+    }
+  },
+  "normalize": [
+    "nfc"
+  ],
+  "repairs": [],
+  "fills": [
+    {
+      "name": "numbers",
+      "version": 2
+    },
+    {
+      "name": "ids",
+      "version": 1
+    }
+  ],
+  "models": [
+    {
+      "key": "nor",
+      "file": "nor.traineddata",
+      "engine": "tesseract",
+      "kind": "traineddata",
+      "bytes": 14312333,
+      "sha256": "451d52ba1559aa1aecf163ccbfdeced2b9605fbd49480f5e8a53ace29b9eb0e7",
+      "source": "https://github.com/tesseract-ocr/tessdata_best/raw/e12c65a915945e4c28e237a9b52bc4a8f39a0cec/nor.traineddata",
+      "licence": "Apache-2.0",
+      "notice": "NOTICE-tessdata"
+    }
+  ],
+  "fonts": [],
+  "must_survive": [
+    {
+      "name": "a-ring",
+      "chars": "åÅ",
+      "unit": "word",
+      "floor": 0.9
+    },
+    {
+      "name": "ae-oe",
+      "chars": "æøÆØ",
+      "unit": "word",
+      "floor": 0.9
+    }
+  ],
+  "bench": {
+    "kit": "1.1",
+    "corpus": "public-v1@22a25737aa1eb525e66c09e5e9cec2c192a6c72ae886464a6ced4ee290ad23c4",
+    "engine_versions": {
+      "rapidocr": "3.10.1",
+      "tesseract": "5.5.4 (tesserocr 2.13.0)",
+      "vision": "rev3 (macOS 27.3)"
+    },
+    "platforms": {
+      "darwin-arm64": {
+        "metrics": {
+          "words": [
+            0.9746,
+            0.9658,
+            0.8402
+          ],
+          "trigrams": [
+            0.9962,
+            0.9851,
+            0.8958
+          ],
+          "digits": [
+            0.9948,
+            0.9924,
+            0.9283
+          ],
+          "words-nb": [
+            0.994,
+            0.9951,
+            0.9935
+          ],
+          "words-nn": [
+            0.9939,
+            0.9939,
+            0.9939
+          ],
+          "words-da": [
+            0.9957,
+            0.9945,
+            0.9951
+          ],
+          "must-a-ring": [
+            1.0,
+            0.9985,
+            0.9941
+          ],
+          "must-ae-oe": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "worst_page": 0.344,
+        "seconds_per_page": 9.2654,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": 0.0036
+        },
+        "scans": {
+          "pages": 9,
+          "books": 4,
+          "words": 0.982,
+          "digits": 1.0,
+          "must": {
+            "a-ring": {
+              "kept": 127,
+              "of": 127
+            },
+            "ae-oe": {
+              "kept": 172,
+              "of": 172
+            }
+          }
+        }
+      }
+    }
+  }
+}

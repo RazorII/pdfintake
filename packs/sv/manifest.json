@@ -1,0 +1,178 @@
+{
+  "schema": 1,
+  "id": "sv",
+  "version": "1.0.0",
+  "requires_core": ">=0.6.0",
+  "title": "Swedish",
+  "languages": [
+    {
+      "tag": "sv",
+      "iso639_3": "swe",
+      "role": "primary"
+    }
+  ],
+  "scripts": [
+    "Latin"
+  ],
+  "detect": {
+    "osd_scripts": [
+      "Latin"
+    ],
+    "langid": {
+      "codes": [
+        "sv"
+      ]
+    }
+  },
+  "readers": {
+    "default": {
+      "engines": [
+        {
+          "id": "tesseract",
+          "engine": "tesseract",
+          "role": "reader",
+          "params": {
+            "lang": "swe",
+            "psm": 3,
+            "timeout_s": 300.0
+          },
+          "models": [
+            "swe"
+          ]
+        },
+        {
+          "id": "rapidocr",
+          "engine": "rapidocr",
+          "role": "checker",
+          "params": {
+            "rec": "en:rapid-rec-latin",
+            "use_cls": false,
+            "min_score": 0.5
+          },
+          "models": [
+            "en:rapid-det",
+            "en:rapid-cls",
+            "en:rapid-rec-latin"
+          ]
+        }
+      ],
+      "pick": {
+        "rule": "primary_with_floor",
+        "version": 1,
+        "params": {
+          "primary": "tesseract",
+          "checker": "rapidocr",
+          "floor": 0.5,
+          "min_words": 20,
+          "word_conf": 0.8,
+          "min_len": 4
+        }
+      },
+      "fallback": "none"
+    }
+  },
+  "normalize": [
+    "nfc"
+  ],
+  "repairs": [],
+  "fills": [
+    {
+      "name": "numbers",
+      "version": 2
+    },
+    {
+      "name": "ids",
+      "version": 1
+    }
+  ],
+  "models": [
+    {
+      "key": "swe",
+      "file": "swe.traineddata",
+      "engine": "tesseract",
+      "kind": "traineddata",
+      "bytes": 14325549,
+      "sha256": "360303308aa5d4a912ac3b3637691152b7532d9bd6e960639db1affb83db7ea9",
+      "source": "https://github.com/tesseract-ocr/tessdata_best/raw/e12c65a915945e4c28e237a9b52bc4a8f39a0cec/swe.traineddata",
+      "licence": "Apache-2.0",
+      "notice": "NOTICE-tessdata"
+    }
+  ],
+  "fonts": [],
+  "must_survive": [
+    {
+      "name": "a-ring",
+      "chars": "åÅ",
+      "unit": "word",
+      "floor": 0.9
+    },
+    {
+      "name": "a-o-dots",
+      "chars": "äöÄÖ",
+      "unit": "word",
+      "floor": 0.9
+    }
+  ],
+  "bench": {
+    "kit": "1.1",
+    "corpus": "public-v1@2b6a6d484d57a55eff9d6f4cc056390dc13e65649cf5e34b3a61a8fa01b38361",
+    "engine_versions": {
+      "rapidocr": "3.10.1",
+      "tesseract": "5.5.4 (tesserocr 2.13.0)",
+      "vision": "rev3 (macOS 27.3)"
+    },
+    "platforms": {
+      "darwin-arm64": {
+        "metrics": {
+          "words": [
+            0.9811,
+            0.9747,
+            0.8706
+          ],
+          "trigrams": [
+            0.9975,
+            0.988,
+            0.921
+          ],
+          "digits": [
+            0.9719,
+            0.9617,
+            0.9329
+          ],
+          "must-a-ring": [
+            1.0,
+            0.9981,
+            0.985
+          ],
+          "must-a-o-dots": [
+            1.0,
+            0.9992,
+            0.9512
+          ]
+        },
+        "worst_page": 0.438,
+        "seconds_per_page": 16.8768,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": 0.0009
+        },
+        "scans": {
+          "pages": 11,
+          "books": 4,
+          "words": 0.9897,
+          "digits": 1.0,
+          "must": {
+            "a-ring": {
+              "kept": 273,
+              "of": 273
+            },
+            "a-o-dots": {
+              "kept": 642,
+              "of": 642
+            }
+          }
+        }
+      }
+    }
+  }
+}

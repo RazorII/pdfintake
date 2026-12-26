@@ -202,16 +202,20 @@ def _init_languages(args: argparse.Namespace, pack_id: str) -> tuple[list[tuple[
         return [(tags[0], iso3)], [iso3], title
     if not args.title:
         raise UsageError("kit_usage", "a pack for several languages needs --title")
-    pairs = []
-    for i, t in enumerate(tags):
-        # A language the kit doesn't know takes the model at its own place, when there is one for each.
-        iso3 = LANGUAGES.get(t, (names[i] if len(names) == len(tags) else None,))[0]
-        if iso3 is None:
-            raise UsageError("kit_usage", f"the kit doesn't know {t!r}; name one model per language in --iso639-3, "
-                                          "in the order of --languages")
+    reads = {t: LANGUAGES[t][0] for t in tags if t in LANGUAGES}
+    for t, iso3 in reads.items():
         if names and iso3 not in names:
             raise UsageError("kit_usage", f"{t} is read by Tesseract's {iso3}, which --iso639-3 doesn't name")
-        pairs.append((t, iso3))
+    unknown = [t for t in tags if t not in reads]
+    if unknown:
+        # Languages the kit doesn't know take the models no other language is read by, in order.
+        spare = [n for n in names if n not in reads.values()]
+        if len(spare) != len(unknown):
+            raise UsageError("kit_usage", f"the kit doesn't know {', '.join(map(repr, unknown))}; name every model of the "
+                                          "pack once in --iso639-3, and one of its own for each language the kit "
+                                          "doesn't know, in the order of --languages")
+        reads.update(zip(unknown, spare))
+    pairs = [(t, reads[t]) for t in tags]
     return pairs, names or list(dict.fromkeys(m for _t, m in pairs)), args.title
 
 
@@ -292,9 +296,14 @@ def _init_from_manifest(args: argparse.Namespace, packs: Path, pdir: Path, pack_
     pinned = [_tessdata_model(n, args.tessdata_commit) for n in names
               if not any(m.get("file") == f"{n}.traineddata" for m in models)]
     models += pinned
-    if several:                          # the joined models are built in this order: the languages', as in a new draft
+    if several:
+        # The joined models are built in this order: the one --iso639-3 names. Without it the manifest's order
+        # stays, and models pinned again take the languages' order, as in a new draft, unless the ones the
+        # manifest holds show that the pack was started with another.
         order = {f"{n}.traineddata": i for i, n in enumerate(names)}
-        models.sort(key=lambda m: order.get(str(m.get("file")), len(order)))
+        held = [order[f] for f in (str(m.get("file")) for m in raw.get("models") or ()) if f in order]
+        if args.iso639_3 or (pinned and held == sorted(held)):
+            models.sort(key=lambda m: order.get(str(m.get("file")), len(order)))
     draft["models"] = models
     again = _pinned(pinned)
     problems = M.check(draft, base=B.base_manifest(packs, pack_id))
@@ -302,9 +311,16 @@ def _init_from_manifest(args: argparse.Namespace, packs: Path, pdir: Path, pack_
         raise KitFailed("kit_invalid_draft", f"the draft wouldn't load: {'; '.join(problems)}", problems=problems)
     B.write_json(pdir / B.DRAFT_FILE, draft)
     notice = _sync_notice(packs, pdir, draft)
+    todo = _init_next(pdir, pack_id, draft, ofl_copied=False)
+    if several and pinned and not args.iso639_3:
+        files = [str(m.get("file")) for m in models]
+        now = ",".join(f.removesuffix(".traineddata") for f in files if f in order)
+        todo.append(f"the bench joins the models in the order {now}; manifest.json doesn't say where the models pinned "
+                    "again stood. If the pack was started with another --iso639-3, run this command again with --force "
+                    "and that --iso639-3")
     return {"draft": str(pdir / B.DRAFT_FILE), "from_manifest": str(mfile),
             **({"models": again} if several else {"model": again[0] if again else None}),
-            "notice": notice, "next": _init_next(pdir, pack_id, draft, ofl_copied=False)}
+            "notice": notice, "next": todo}
 
 
 def cmd_init(args: argparse.Namespace) -> dict[str, Any]:

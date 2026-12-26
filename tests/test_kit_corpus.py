@@ -394,6 +394,8 @@ def test_kit_init_writes_no_draft_when_one_of_several_models_is_missing(tmp_path
     (["--languages", "nb,nn,nb"], "each once"), (["--languages", "nb,nn,da,sv,is"], "up to 4"),
     (["--languages", "Danish,sv"], "two or three letters"), (["--iso639-3", "nor,dan"], "sv is read by Tesseract's swe"),
     (["--iso639-3", "nor,nor,dan,swe"], "each model once"), (["--languages", "da,is"], "doesn't know 'is'"),
+    (["--languages", "nb,nn,da,fo", "--iso639-3", "nor,dan"], "one of its own for each language the kit doesn't know"),
+    (["--languages", "da,fo,is", "--iso639-3", "dan,fao"], "doesn't know 'fo', 'is'"),
     (["--title", ""], "needs --title"), (["--languages", "", "--iso639-3", "nor,dan"], "with --languages"),
 ])
 def test_kit_init_refuses_languages_it_cant_draft(extra: list[str], words: str, tmp_path: Path,
@@ -415,6 +417,22 @@ def test_a_language_the_kit_doesnt_know_takes_the_model_at_its_place(tmp_path: P
     draft = json.loads((packs / "gmq" / "manifest.draft.json").read_text(encoding="utf-8"))
     assert [(x["tag"], x["iso639_3"]) for x in draft["languages"]] == [("da", "dan"), ("xx", "xxx")]
     assert draft["detect"]["langid"] == {"codes": ["da", "xx"]}
+
+
+@pytest.mark.parametrize("languages, models, read_by", [
+    ("nb,nn,da,xx", "nor,dan,xxx", ["nor", "nor", "dan", "xxx"]),              # two languages share a model
+    ("xx,nb,yy,nn", "nor,xxx,yyy", ["xxx", "nor", "yyy", "nor"]),
+])
+def test_unknown_languages_take_the_models_no_other_language_is_read_by(
+        languages: str, models: str, read_by: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str]):
+    packs = _packs(tmp_path)
+    monkeypatch.setattr(C, "_http_get", FakeWeb({_model_url(n): b"made-up model" for n in models.split(",")}))
+    assert cli.main(["kit", "init", "gmq", "--script", "Latin", "--languages", languages, "--iso639-3", models,
+                     "--title", "Example", "--packs", str(packs)]) == 0
+    draft = json.loads((packs / "gmq" / "manifest.draft.json").read_text(encoding="utf-8"))
+    assert [(x["tag"], x["iso639_3"]) for x in draft["languages"]] == list(zip(languages.split(","), read_by))
+    assert [m["key"] for m in draft["models"]] == models.split(",")
 
 
 def test_a_draft_for_one_language_is_written_as_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

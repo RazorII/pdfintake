@@ -462,3 +462,44 @@ def test_init_from_manifest_pins_every_model_the_languages_need(tmp_path: Path, 
     code, out, _err = _run(capsys, "kit", "init", "gmq", "--from-manifest", "--force", "--languages", "da,sv",
                            "--packs", str(packs))
     assert code == 2 and "leave out --script, --title, --languages and --font" in out["error"]["message"]
+
+
+def test_init_from_manifest_keeps_the_order_the_pack_was_started_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                      capsys: pytest.CaptureFixture[str]):
+    """The joined models the bench proposes follow the order of the models, so it may not change by itself."""
+    packs = _packs(tmp_path)
+    pdir = packs / "gmq"
+    urls = {n: cli.TESSDATA_URL.format(commit=cli.TESSDATA_BEST_COMMIT, name=n) for n in ("nor", "dan", "swe")}
+    monkeypatch.setattr(C, "_http_get", FakeWeb({u: f"made-up {n}".encode() for n, u in urls.items()}))
+    assert _run(capsys, "kit", "init", "gmq", "--script", "Latin", "--languages", "nb,nn,da,sv", "--iso639-3",
+                "swe,nor,dan", "--title", "Scandinavian", "--packs", str(packs))[0] == 0
+    first = json.loads((pdir / B.DRAFT_FILE).read_text(encoding="utf-8"))
+
+    def again(*held: str, more: tuple[str, ...] = (), tags: str = "nb,nn,da,sv") -> tuple[list[str], list[str], str]:
+        """The rebuilt draft's models, the ones pinned again and ``next``, from a manifest that holds ``held``."""
+        models = {m["key"]: m for m in first["models"]}
+        raw = {**first, "models": [models[k] for k in held],
+               "languages": [x for x in first["languages"] if x["tag"] in tags.split(",")]}
+        if len(held) < 3:
+            raw["readers"] = {"default": RAPID_ONLY}
+        (pdir / "manifest.json").write_text(json.dumps(raw), encoding="utf-8")
+        code, out, _err = _run(capsys, "kit", "init", "gmq", "--from-manifest", "--force", *more, "--packs", str(packs))
+        assert code == 0, out
+        draft = json.loads((pdir / B.DRAFT_FILE).read_text(encoding="utf-8"))
+        return [m["key"] for m in draft["models"]], [m["file"][:3] for m in out["models"]], " ".join(out["next"])
+
+    models, pinned, todo = again("swe", "nor", "dan")
+    assert (models, pinned) == (["swe", "nor", "dan"], []) and "joins the models" not in todo
+    models, pinned, todo = again("nor", "dan", "swe", tags="nb,nn,sv")             # one more model than languages need
+    assert (models, pinned) == (["nor", "dan", "swe"], [])
+    models, pinned, todo = again("swe", "nor", "dan", more=("--iso639-3", "dan,swe,nor"))              # asked for
+    assert (models, pinned) == (["dan", "swe", "nor"], [])
+    # The manifest shows that swe came before nor: what is pinned again goes behind them.
+    models, pinned, todo = again("swe", "nor")
+    assert (models, pinned) == (["swe", "nor", "dan"], ["dan"]) and "in the order swe,nor,dan" in todo
+    # Here it shows nothing: the languages' order, and the person is told.
+    models, pinned, todo = again("swe")
+    assert (models, pinned) == (["nor", "dan", "swe"], ["nor", "dan"])
+    assert "in the order nor,dan,swe" in todo and "with --force and that --iso639-3" in todo
+    models, pinned, todo = again("swe", more=("--iso639-3", "swe,nor,dan"))
+    assert (models, pinned) == (["swe", "nor", "dan"], ["nor", "dan"]) and "joins the models" not in todo

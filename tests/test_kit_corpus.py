@@ -1301,6 +1301,7 @@ def test_a_proofread_page_keeps_the_words_the_scan_shows(raw: str, want: str):
     ('<span title="hem<b">ord</span>', "markup the kit can't read"), ("hemmelig <span ord", "markup the kit can't read"),
     # A note like that, or one without an end, takes the page's words with it up to the next note's end.
     ('<ref name="hem>melig" /> ord<ref>note</ref>', "markup the kit can't read"),
+    ('ord<ref name="hem/>melig" /> ord', "markup the kit can't read"),
     ("<ref>hemmelig ord <ref>note</ref>", "markup the kit can't read")])
 def test_a_page_the_kit_cant_compare_is_refused_without_its_words(raw: str, said: str):
     with pytest.raises(PackError) as info:

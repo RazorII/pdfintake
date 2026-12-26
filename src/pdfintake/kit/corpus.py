@@ -924,6 +924,8 @@ _KNOWN_TAGS = frozenset({"table", "tr", "td", "th", "math", "chem", "ce", "score
 # ``_REF`` takes ``<ref name="s. 3/4" />`` for an opening tag, because of the slash in the name, and everything up
 # to the next note's end with it. It stays as it is for the articles; a scanned page has this one.
 _PAGE_REF = re.compile(r"<ref\b[^>]*/>|<ref\b[^>]*>.*?</ref\s*>", re.S | re.I)
+# A "/>" inside a quoted value would end the tag there and leave the rest of the value as words.
+_REF_CUT = re.compile(r'<ref\b[^<>]*="[^"<>\n]*/>[^"<\n]*"', re.I)
 # A table that runs over several pages is opened in the page's header; its rows are what is left in the body.
 _TABLE_OPENS = re.compile(r"(?<!\{)\{\|")
 _TABLE_ENDS = re.compile(r"\|\}(?!\})")
@@ -976,7 +978,10 @@ def wikisource_page_text(raw: str, place: str) -> str:
     t = _COMMENT.sub("", raw.replace("\r\n", "\n"))
     if "<!--" in t:
         raise refuse("a comment without an end")
-    t = _PAGE_REF.sub(note, _NOINCLUDE.sub(outside, t))
+    t = _NOINCLUDE.sub(outside, t)
+    if _REF_CUT.search(t):
+        raise refuse("markup the kit can't read")
+    t = _PAGE_REF.sub(note, t)
     t = re.sub(r"<nowiki\s*/>", "", t, flags=re.I)
 
     def tag(m: re.Match[str]) -> str:

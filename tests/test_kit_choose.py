@@ -452,8 +452,10 @@ PROPOSED = {
     "fr": {"darwin-arm64": (34, "7a85f55085de118e"), "linux-x86_64": (7, "eb44305c59f2107c")},
     "hu": {"darwin-arm64": (11, "165f28c246bc3b83"), "linux-x86_64": (11, "165f28c246bc3b83")},
     "it": {"darwin-arm64": (34, "2138a852c2165221"), "linux-x86_64": (7, "eb44305c59f2107c")},
+    "nor": {"darwin-arm64": (53, "f84448eb52f8dad5"), "linux-x86_64": (13, "6905f7ecb9f4ca01")},
     "pl": {"darwin-arm64": (53, "d49ecd4877da94e3"), "linux-x86_64": (13, "fe42bbf52680ffbc")},
     "pt": {"darwin-arm64": (34, "117f958ecc816f96"), "linux-x86_64": (7, "eb44305c59f2107c")},
+    "sv": {"darwin-arm64": (13, "361c7f150a6f2ad2"), "linux-x86_64": (13, "361c7f150a6f2ad2")},
     "th": {"darwin-arm64": (71, "79694ed6efee1493"), "linux-x86_64": (23, "a8c205b1600ddf06")},
     "vi": {"darwin-arm64": (53, "af88667e0dd74a76"), "linux-x86_64": (13, "2112e4477ebf2217")},
 }
@@ -467,7 +469,7 @@ def _vision_reads(monkeypatch: pytest.MonkeyPatch, tags: tuple[str, ...]) -> Non
     monkeypatch.setattr(vision, "supported_languages", lambda revision, level: tags)
 
 
-@pytest.mark.parametrize("pack", ["de", "en", "es", "fr", "hu", "it", "pl", "pt", "th", "vi"])
+@pytest.mark.parametrize("pack", sorted(PROPOSED))
 def test_a_shipped_pack_is_still_proposed_the_same_sets_in_the_same_order(pack: str, monkeypatch: pytest.MonkeyPatch):
     _vision_reads(monkeypatch, VISION_TAGS)
     _m, raw, _ = B.load_manifest(REAL_PACKS, pack, draft=False)

@@ -44,7 +44,7 @@ pdfintake read INPUT... [--paths-from FILE] [-o FILE|-] [--format jsonl|txt] [--
 | `--paths-from FILE` | As for `text`. |
 | `-o FILE`, `--out FILE` | As for `text`. |
 | `--format jsonl\|txt` | As for `text`. |
-| `--lang CODE[,CODE]\|none` | The language of pages detection was unsure about. With `none`, those pages get no text. A code no language pack answers to is exit 2 before any input is opened (`unknown_language`), where `run` finds it at the first page it has to read. |
+| `--lang CODE[,CODE]\|none` | The language of pages detection was unsure about, which most pages under about 120 characters are. With `none`, those pages get no text. A code no language pack answers to is exit 2 before any input is opened (`unknown_language`), where `run` finds it at the first page it has to read. |
 | `--force-lang CODE[,CODE]\|none` | The language of every page that is read. With `none`, no page is. |
 | `--keep-existing-layer` | Take the text of pages that carry another tool's invisible text layer from that layer. |
 | `--fetch auto\|never` | `auto` (the default) downloads the language packs a file needs. `never` stays offline, and a page whose pack isn't installed is read with English. |

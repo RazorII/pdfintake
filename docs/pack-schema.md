@@ -26,7 +26,7 @@ $.models[0].source: has a query string
 | `version` | yes | The pack's own version, `MAJOR.MINOR.PATCH`. |
 | `requires_core` | yes | `>=MAJOR.MINOR.PATCH`: the oldest pdfintake that understands every field and every name the pack uses. |
 | `base` | no | `true` only on the base pack, `en`, which ships with the install. |
-| `title` | yes | The language's English name (`Portuguese`), at most 40 letters, spaces, brackets and hyphens. |
+| `title` | yes | The language's English name (`Portuguese`), or every language of a pack for several (`Norwegian and Danish`), at most 40 letters, spaces, brackets and hyphens. |
 | `languages` | yes | 1 to 4 `{tag, iso639_3, role}`; at least one has role `primary`. Tags are unique. |
 | `scripts` | yes | 1 to 4 script names this core knows, the primary script first. |
 | `detect` | yes | How a page is recognised as this pack's: see below. |
@@ -43,7 +43,7 @@ $.models[0].source: has a query string
 ### `detect`
 
 - `osd_scripts`: the Tesseract OSD scripts that point to this pack.
-- `langid`: `{codes, close_group?}`: language identifier codes for this pack, and the close group (languages that always need the user's answer).
+- `langid`: `{codes, close_group?}`: language identifier codes for this pack, and the close group: languages the identifier mixes up with one of `codes`. When one pack holds the whole group, the page goes to it. When no single pack does, the page counts as unsure.
 - `function_words`: `{words, rivals?, min_hits?, ratio?, shared?}` for a function-word page score (defaults: `min_hits` 3, `ratio` 1/3, the exact third: the pack's words must reach a third of the rival words; a manifest that writes it out gives `0.3333333333333333`). `shared` marks the words of `words` that other languages have too (at most 40): when they are a page's only hits, the language identifier decides the page if it has enough text, and on a shorter page `--lang` wins over the words, also on pages that took their language from it.
 - `probe`: `{use, min_chars, min_conf, min_line_chars?}`: a cheap engine read that trips on this pack's script. The `use` has role `probe`. `min_line_chars` defaults to 2. A line counts only when the pack's script is at least `detect.PROBE_LINE_MIN_SHARE` (0.5) of the line's letters, so the stray characters a probe reads into Latin text don't add up.
 
@@ -64,6 +64,25 @@ $.models[0].source: has a query string
 - Each engine use has a unique `id` and a role: `reader` competes for the page; `checker` doesn't compete but feeds fills and repairs. A set has at least one reader and at most one checker.
 - `models` lists asset references: a key of this pack's `models`, or `en:<key>` for a model of the base pack.
 - `pick` names a registered pick rule and version. `fallback` is `checker` (keep the checker's read, named, when every reader fails) or `none` (no layer for that page).
+
+### `bench.platforms.<key>`
+
+The claims `kit choose` writes, and `kit verify --rebench` measures again: at most 12 figures per platform.
+
+- `metrics` holds each figure as `[clean, scan, small]`: `words`, `trigrams`, `digits` and one `must-<group>` per must-survive group. Where they apply there are also `words-<language>` (the words of one language, in a pack with several), `words-second` (the second script's words on the mixed-script pages) and `words-bilingual` (words that hold a letter of the second language, on bilingual pages).
+- `scans`, optional: the figures of the scanned book pages, all of them together. `pages` and `books` count them, `words` and `digits` are shares from 0 to 1 (null when there was nothing to measure), and `must` says for each group how many of the `of` characters inside read words were `kept`. A manifest with it needs `requires_core` `>=0.6.0`.
+
+## The files beside the manifest
+
+`corpus.json` and `bench.json` stay in the repo and never go into the wheel. The kit writes both.
+
+**`corpus.json`** says what the bench reads: `corpus_id`, `texts`, `fonts` and `pages`. Three keys are there only when a pack uses them:
+
+- `bilingual`: pages that hold the pack's language and a second one in the same script: `lang`, `pages`, `letters` and `floor`.
+- `scans`: one entry per page of a scanned book: `lang`, `url`, `sha256`, `bytes`, `file_licence`, `page`, `wiki`, `title`, `revid`, `text_sha256`, `licence` and `quality`. `sha256` is the PDF's, `text_sha256` that of the page's raw wikitext.
+- `sweep_mixed`: pages with lines in another script, used only by the mixed-script sweep: `script` (Greek, Cyrillic or Thai), `pages` (1 to 50) and `font`.
+
+**`bench.json`** holds every benched set's numbers per platform. `steps` beside them says what they were made with: the names of the pack's `normalize`, `repairs` and `fills`, a `sha256` over all three with their settings, one hash per must-survive group's characters (`letters`), and the second script, if there is one (`second_script`). When any of these has changed since, `kit choose` refuses the numbers until the pack is benched again. `kit verify` fails such a pack too, and only warns when `steps` is missing, as in packs benched before 0.6.0.
 
 ## What the loader checks beyond the schema
 

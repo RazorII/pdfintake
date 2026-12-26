@@ -44,8 +44,8 @@ These keep the repo publishable and every user's files safe. CI enforces most of
 ## Pull requests
 
 - Use the matching template: **language pack** or **code**. A pack PR that touches anything outside `packs/<id>/**` is a code PR.
-- **Pack PRs** are re-benchmarked by CI on Linux, Windows and macOS against the numbers the pack claims, with its downloads checked against the allowed sources. A result outside tolerance fails; an override needs a reason and gets a maintainer review.
-- **Code PRs** run the full suite on all three operating systems. A new engine, pick rule, fill or repair must pass its contract suite.
+- **Pack PRs** are re-benchmarked by CI on Linux, Windows and macOS against the numbers the pack claims, with its downloads checked against the allowed sources. A result outside tolerance fails, with more room where Apple Vision's version differs from the one the numbers came from; an override needs a reason and gets a maintainer review.
+- **Code PRs** run the full suite on all three operating systems. A change to the OCR code or the kit also benches every pack again. A new engine, pick rule, fill or repair must pass its contract suite.
 - Every PR is reviewed by the maintainer before it merges.
 - Corpus texts for a pack must allow it: public domain, CC0, CC BY, CC BY-SA, or government text the law excludes from copyright. They're fetched by revision id at bench time and never committed.
 
@@ -57,7 +57,8 @@ The maintainer cuts each release. Besides the data wheels a release may host, ev
 
 1. Bump the version in one commit: `src/pdfintake/__init__.py`, `claude-plugin/.claude-plugin/plugin.json`, and the version in the root README's install lines (`tests/test_release.py` lists them). The skill and the plugin README name the oldest pdfintake the skill works with; raise that only when the skill needs a newer pdfintake.
 2. `python3 tools/build_wheel.py` builds the wheel with `uv build --wheel` from a clean export of HEAD, so an uncommitted edit never reaches it, and prints its SHA-256 and file name.
-3. Cut the release with `RELEASE_SCAN='<command> [args...]' scripts/release.sh X.Y.Z`. Before anything is tagged, the script runs its gates (its header lists them), builds the wheel with `tools/build_wheel.py` and scans it with the data wheels the release hosts. After the tag it creates the release as a draft, has `pack-publish.yml` attach any data wheels, uploads the pdfintake wheel, checks that the draft holds exactly the files it built and pinned, at their digests, publishes, and checks the published release is immutable with the same digests. A published release never changes: a mistake is fixed by the next patch version.
+3. Push that exact commit and wait until its `ci-ok` check is green: the script refuses a commit GitHub hasn't tested. On a branch, start the tests with `gh workflow run test.yml --ref BRANCH`.
+4. Cut the release with `PYTHONPATH="$PWD/src" RELEASE_SCAN='<command> [args...]' scripts/release.sh X.Y.Z`, so that its gates test this checkout and not an installed copy. Before anything is tagged, the script runs its gates (its header lists them), builds the wheel with `tools/build_wheel.py` and scans it with the data wheels the release hosts. After the tag it creates the release as a draft, has `pack-publish.yml` attach any data wheels, uploads the pdfintake wheel, checks that the draft holds exactly the files it built and pinned, at their digests, publishes, and checks the published release is immutable with the same digests. A published release never changes: a mistake is fixed by the next patch version.
 
 ## Questions
 

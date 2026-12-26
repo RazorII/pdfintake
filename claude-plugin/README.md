@@ -4,7 +4,7 @@ Turns scans, phone photos and PDFs into small, searchable PDFs, on your own comp
 
 It works through a whole pile of files without stopping to ask you anything. Claude reads what you asked for, runs the batch, and gives you one short summary at the end: what was written, which files it skipped and why, and what it could still do if you want.
 
-English is built in, and French, German, Hungarian, Italian, Polish, Portuguese, Spanish, Thai and Vietnamese are language packs, downloaded the first time a document needs one.
+English is built in, and French, German, Hungarian, Italian, Norwegian and Danish, Polish, Portuguese, Spanish, Swedish, Thai and Vietnamese are language packs, downloaded the first time a document needs one.
 
 ## Requirements
 

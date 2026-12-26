@@ -19,7 +19,7 @@ pdfintake run 'Receipt.pdf'
 - **The text comes back out, page by page** (`pdfintake text`), for a search index, a script or `grep`: exactly the layer pdfintake verified, with each page's languages and anything that makes its text doubtful.
 - **Or you get only the words** (`pdfintake read`): the text of a scan, a photo or any other PDF, without writing a PDF.
 
-English is built in, and French, German, Hungarian, Italian, Polish, Portuguese, Spanish, Thai and Vietnamese are language packs, downloaded the first time a document needs one. Anyone can add a language with the kit in this repo ([docs/add-a-language.md](docs/add-a-language.md)).
+English is built in, and French, German, Hungarian, Italian, Norwegian and Danish, Polish, Portuguese, Spanish, Swedish, Thai and Vietnamese are language packs, downloaded the first time a document needs one. Anyone can add a language with the kit in this repo ([docs/add-a-language.md](docs/add-a-language.md)).
 
 ## Why
 
@@ -79,7 +79,7 @@ pdfintake --version
 
 **Inputs.** Images given together become one PDF, in the order given (`--separate` for one each). PDFs are never merged, and a run takes either PDFs or images, not both. `--paths-from FILE` reads one UTF-8 path per line, for names that are awkward to quote. Only regular files are read: a folder, a pipe or a device such as `/dev/stdin` is never opened, so it can't make a run wait (its record says `input_not_file`, exit 2, and the rest of the batch carries on).
 
-**Languages.** pdfintake detects each page's writing system and language. `--lang CODE` sets the language of pages it was unsure about, `--force-lang CODE` sets every page, and `none` means no text layer for those pages. When detection isn't sure, the likeliest language reads the page, and the record says so and offers to read it again as another. `--fetch auto` (the default) downloads every pack a document needs, without asking. `--fetch never` works offline and reads pages whose pack isn't installed with English, with a warning.
+**Languages.** pdfintake detects each page's writing system and language. `--lang CODE` sets the language of pages it was unsure about, most short notes included, `--force-lang CODE` sets every page, and `none` means no text layer for those pages. When detection isn't sure, the likeliest language reads the page, and the record says so and offers to read it again as another. `--fetch auto` (the default) downloads every pack a document needs, without asking. `--fetch never` works offline and reads pages whose pack isn't installed with English, with a warning.
 
 **Existing text layers.** A page whose only text is an invisible layer from another tool has that layer replaced (`--keep-existing-layer` leaves it). `--add-only` keeps every page's layer as it is and adds only the numbers and codes that two of pdfintake's readers read the same way and the layer lacks: for a layer someone has already checked, where a fresh read would trade values it has right for new mistakes. A page pdfintake already read is left alone (`--redo-ocr` reads it again).
 
@@ -149,7 +149,7 @@ Example Furniture Company, Sample Street 12
 ```
 
 - **Many files in one call.** `pdfintake read 'a.pdf' 'b.jpg'` prints JSON lines, each file's as soon as it's read. A file that can't be read gets one error line and the rest carry on. The last line counts them; without it, the output isn't complete.
-- **OCR never replaces real text.** A page that has it keeps it. A scan that already carries another tool's invisible text is read again, as in `run`. You get the old words back if the new read finds nothing or its text fails the final check, or if it's much shorter and pdfintake couldn't tell the page's language or had no pack for it. Otherwise you get the new words, and a page that's now much shorter has the flag `layer_shrank`. Flags are in the JSON lines; plain text leaves them out.
+- **OCR never replaces real text.** A page that has it keeps it. A scan that already carries another tool's invisible text is read again, as in `run`. You get the old words back if the new read finds nothing or its text fails the final check, or if it's much shorter and pdfintake couldn't tell the language from the page itself or had no pack for it. Otherwise you get the new words, and a page that's now much shorter has the flag `layer_shrank`. Flags are in the JSON lines; plain text leaves them out.
 - **Nothing is kept.** `read` writes no PDF and no record, and deletes its working files when it ends.
 - **Thorough mode** is used only with `--thorough`, even if you turned it on for `run`.
 
@@ -161,7 +161,7 @@ If you want the searchable PDF as well, use `run` and then `text`, so the pages 
 |---|---|
 | 0 | Done (read the warnings and offers anyway), including a file skipped because no saved password opened it |
 | 1 | A file failed, including a failed check or an input pdfintake can't place without losing data; for `text` and `read`, also when the program reading the output stops early, as `head` does |
-| 2 | Bad arguments, an output that exists or would hit an input, mixed PDFs and images, an input that is missing or isn't a regular file (`input_not_file`: a folder, a pipe or a device), `--overwrite` where a searchable copy is already in the way (`copy_never_overwrites`), an output open in another program on Windows (`output_in_use`), a saved passwords file pdfintake won't use (`passwords_file_unsafe`); for `apply`, an unknown record or a flag that doesn't fit the offer; for `text`, an image or anything else that isn't a PDF (`unsupported_input`), a page range the PDF doesn't have (`bad_pages`) or an unknown record; for `read`, also a language code no pack answers to (`unknown_language`) |
+| 2 | Bad arguments, an output that exists or would hit an input or the list of paths, mixed PDFs and images, an input that is missing or isn't a regular file (`input_not_file`: a folder, a pipe or a device), `--overwrite` where a searchable copy is already in the way (`copy_never_overwrites`), an output open in another program on Windows (`output_in_use`), a saved passwords file pdfintake won't use (`passwords_file_unsafe`); for `apply`, an unknown record or a flag that doesn't fit the offer; for `text`, an image or anything else that isn't a PDF (`unsupported_input`), a page range the PDF doesn't have (`bad_pages`) or an unknown record; for `read`, also a language code no pack answers to (`unknown_language`) |
 | 3 | Setup: the English data missing or broken, an unsupported platform, a broken model; for `pdfintake thorough enable`, a machine that can't run it, its libraries missing, no room, or a failed download or test read; for `apply --choice thorough`, thorough mode not set up yet (`thorough_not_ready`) |
 | 4 | Refused, nothing written: for `run`, an XFA form, metadata that can't be read, a damaged file, or one the two detectors disagree about; for `apply --choice smaller`, the same checks on the original again, or a file kept as a searchable copy, which never gets a smaller version (`no_smaller_for_a_copy`); for `text`, a PDF that needs a password (`encrypted`) or can't be read (`damaged`); for `read`, the same when no saved password opens it, where `run` skips the file with exit 0 |
 | 5 | Stale: the input changed during the run, or since the record; for `text --record`, a PDF that isn't that record's output (`record_mismatch`) |
@@ -230,11 +230,8 @@ The limits we plan to fix, with what to do meanwhile, are in SUPPORT.md's [Known
 
 The plan release by release is in [What's next for pdfintake](https://github.com/RazorII/pdfintake/issues/1). Nothing here has a date yet.
 
-- Every dash between digits read like a hyphen in the other language packs too, as English does since 0.5.7, so a range such as 08–16 isn't added to the text layer a second time.
 - A newer mlx for thorough mode, once it reads real scans at least as well as the current one.
-- A Scandinavian pack: Norwegian (Bokmål and Nynorsk), Danish and Swedish.
 - Small Thai print read better on Linux and Windows, if the digits stay as accurate as they are now.
-- Pages that mix two languages tested on every change like single-language pages, and a second test set of real scanned pages with checked text, from Wikisource's proofread books.
 - Text inside photos and figures on pages that already carry text.
 - Later, when someone needs it: signing or certifying an exported copy, straightening and cropping phone photos of documents, and installing from PyPI.
 

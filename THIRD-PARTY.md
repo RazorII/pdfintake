@@ -66,13 +66,15 @@ What each wheel carries, as its pack's `manifest.json` pins it:
 | `pdfintake-lang-de` | Tesseract `deu` (tessdata_best) |
 | `pdfintake-lang-es`, `pdfintake-lang-fr`, `pdfintake-lang-it`, `pdfintake-lang-pt` | none of their own: they read with the English data's RapidOCR Latin model |
 | `pdfintake-lang-hu` | Tesseract `hun` (tessdata_best) |
+| `pdfintake-lang-nor` | Tesseract `nor` (tessdata_best) |
 | `pdfintake-lang-pl` | Tesseract `pol` (tessdata_best) |
+| `pdfintake-lang-sv` | Tesseract `swe` (tessdata_best) |
 | `pdfintake-lang-th` | Tesseract `tha` (tessdata_best); RapidOCR's Thai recognition model; Noto Sans Thai |
 | `pdfintake-lang-vi` | Tesseract `vie` (tessdata_best) |
 
 The test image in each wheel is rendered by this project from made-up text and is MIT licensed like the code.
 
-Each pack's `corpus.json` names the Wikipedia article revisions (CC-BY-SA-4.0) and the Noto fonts (OFL-1.1) its benchmark pages were rendered from. The kit downloads them when it benchmarks a pack; no article text and no benchmark page is stored in this repository or in a wheel.
+Each pack's `corpus.json` names the Wikipedia article revisions (CC-BY-SA-4.0) and the Noto fonts (OFL-1.1) its benchmark pages were rendered from. For the Norwegian and Danish pack and the Swedish one it also names pages of scanned books on Wikimedia Commons (public domain) and their proofread text on Wikisource (CC-BY-SA-4.0). The kit downloads them when it benchmarks a pack; no article text, no scan and no benchmark page is stored in this repository or in a wheel.
 
 ## Code ported from elsewhere
 

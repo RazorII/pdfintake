@@ -219,8 +219,10 @@ def _http_get(url: str, *, cap: int) -> bytes:
     class _HttpsOnly(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
             if urllib.parse.urlsplit(newurl).scheme != "https":
+                fp.close()
                 raise PackError("kit_download", f"{url} redirects off https")
             if text_host and not text_host_allowed(newurl):     # a corpus text stays on the allowlist
+                fp.close()
                 raise PackError("kit_download", f"{url} redirects off the corpus text hosts")
             return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -299,6 +301,7 @@ def _download_scan(url: str, dest: Path) -> tuple[str, int]:
     class _ScanHost(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
             if not scan_host_allowed(newurl):
+                fp.close()
                 raise PackError("kit_download", f"{url} redirects off {SCAN_HOST}")
             return super().redirect_request(req, fp, code, msg, headers, newurl)
 

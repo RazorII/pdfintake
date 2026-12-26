@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import io
 import json
 import re
 import shutil
@@ -318,11 +319,16 @@ def test_a_corpus_text_never_redirects_off_the_allowlist(monkeypatch: pytest.Mon
     def redirect(url: str, new: str) -> None:
         with pytest.raises(PackError):
             C._http_get(url, cap=10)                          # the capture stops it before any request
-        captured["h"].redirect_request(urllib.request.Request(url), None, 302, "Found", {}, new)
+        captured["fp"] = io.BytesIO()
+        captured["h"].redirect_request(urllib.request.Request(url), captured["fp"], 302, "Found", {}, new)
 
     text = "https://www.gutenberg.org/cache/epub/0/example.txt"
     with pytest.raises(PackError, match="redirects off the corpus text hosts"):
         redirect(text, "https://mirror.example.com/example.txt")
+    assert captured["fp"].closed                                 # a refused answer isn't left open
+    with pytest.raises(PackError, match="redirects off https"):
+        redirect(text, "http://www.gutenberg.org/files/0/example.txt")
+    assert captured["fp"].closed
     redirect(text, "https://www.gutenberg.org/files/0/example.txt")
     font = "https://github.com/notofonts/latin-greek-cyrillic/releases/download/example-v1/ExampleSans-Regular.ttf"
     redirect(font, "https://objects.example.com/ExampleSans-Regular.ttf")   # fonts are checked by their pin
@@ -1086,8 +1092,9 @@ def test_a_scan_never_redirects_off_its_host(hop: int, tmp_path: Path, monkeypat
     for off in ("https://mirror.wikimedia.org/x.pdf", "http://upload.wikimedia.org/x.pdf"):
         web.answer[here if hop == 1 else there] = lambda off=off: web.reply(here, code=302, Location=off)
         web.files.clear()
-        with pytest.raises(PackError, match=r"scans\[0\].* redirects off upload.wikimedia.org"):
+        with pytest.raises(PackError, match=r"scans\[0\].* redirects off upload.wikimedia.org") as _held:
             _fetch(web, tmp_path)
+        assert web.open == 0                                     # closed, not left to the garbage collector
         assert len(web.files) == hop and not list((tmp_path / "cache").iterdir())
 
 
@@ -1141,8 +1148,9 @@ def test_a_book_is_fetched_once_for_all_its_pages(tmp_path: Path, monkeypatch: p
     web = ScanWeb(monkeypatch, {"Bok 0.pdf": scan_pdf(3), "Bok 1.pdf": scan_pdf(4)},
                   {**raws, "Side:Bok 1.pdf/1": scan_raw("En annen bok.")})
     c = dataclasses.replace(corpus_for(pages={"prose": 1}), scans=tuple(web.scan(t) for t in web.pages))
+    fonts = font_files(tmp_path)                # once: Windows can't write over a font that is still in use
     for _again in range(2):                     # the web refuses two files at a time (``ScanWeb._file``)
-        pages = R.render_pages(c, font_files(tmp_path), tmp_path / "pages", texts={c.texts[0].sha256: TEXT},
+        pages = R.render_pages(c, fonts, tmp_path / "pages", texts={c.texts[0].sha256: TEXT},
                                cache=tmp_path / "cache")
         assert web.files == [web.url("Bok 0.pdf"), web.url("Bok 1.pdf")] and len(web.asked) == 2 + 4
         assert sum(p.kind == "scan" for p in pages) == 4

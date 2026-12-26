@@ -782,10 +782,11 @@ def test_letters_that_the_packs_own_texts_hold_are_refused(tmp_path: Path):
     asked = dataclasses.replace(c, bilingual=C.Bilingual("de", 8, "äÄÖß", 0.3))
     # A few names from the other language are no reason to refuse.
     stray = {**texts, own: texts[own] + " Gößchen" * C.STRAY_WORDS}
-    drawn = R.render_pages(asked, two_fonts(tmp_path), tmp_path / "pages", texts=stray)
+    fonts = two_fonts(tmp_path)                 # once: Windows can't write over a font that is still in use
+    drawn = R.render_pages(asked, fonts, tmp_path / "pages", texts=stray)
     assert sum(p.kind == "bilingual" for p in drawn) == 24
     with pytest.raises(PdfIntakeError, match="hold the letters Ö too.*only letters that hu doesn't have") as info:
-        R.render_pages(asked, two_fonts(tmp_path), tmp_path / "none", texts={**texts, own: texts[own] + " zöld" * 6})
+        R.render_pages(asked, fonts, tmp_path / "none", texts={**texts, own: texts[own] + " zöld" * 6})
     assert info.value.code == "kit_bilingual" and not list((tmp_path / "none").iterdir())   # before any page is drawn
 
 

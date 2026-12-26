@@ -1427,9 +1427,12 @@ def test_the_thresholds_are_the_designs_starting_values():
 # --------------------------------------------------------------------------- one pack for several languages
 
 def real_index(*more: FakeEntry) -> FakeIndex:
+    """The shipped index and ``more``; a shipped pack for a language one of ``more`` reads makes way for it."""
     from pdfintake.langpacks import index as real
 
-    return FakeIndex(1, (*real.load().entries, *more))  # type: ignore[arg-type]
+    codes = {c for e in more for c in e.langid_codes}
+    shipped = (e for e in real.load().entries if not codes & set(e.langid_codes))
+    return FakeIndex(1, (*shipped, *more))  # type: ignore[arg-type]
 
 
 def test_a_code_only_a_close_group_lists_takes_its_pack(stub_ident):
@@ -1604,7 +1607,7 @@ def test_the_index_finds_a_close_group_code_only_when_one_pack_lists_it():
     from pdfintake.langpacks import index as real
 
     def index(*more: FakeEntry) -> real.Index:
-        shipped = (e for e in real.load().entries if e.id != GMQ_ENTRY.id)
+        shipped = (e for e in real.load().entries if not set(e.langid_codes) & set(GMQ_ENTRY.langid_codes))
         return real.Index(1, (*shipped, *more))                         # type: ignore[arg-type]
 
     other = replace(GMQ_ENTRY, id="gmr", langid_codes=("fo",))          # its close group holds nb, too

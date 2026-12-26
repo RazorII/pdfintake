@@ -143,10 +143,10 @@
           ]
         },
         "worst_page": 0.099,
-        "seconds_per_page": 5.7168,
+        "seconds_per_page": 4.9943,
         "selection": {
           "policy": "maximin-v2",
-          "margin": 0.0009
+          "margin": 0.0
         }
       }
     }

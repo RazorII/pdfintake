@@ -578,6 +578,28 @@ def test_each_pack_reads_a_page_in_its_language(packs: Packs, pack_id: str, tmp_
         assert got >= ms.floor, f"{ms.name}: {got:.3f} < {ms.floor}\n{text}"
 
 
+# Languages whose Tesseract model has no section sign: section_sign brings it back from RapidOCR's read.
+SECTION_SIGNS = {
+    "de": ["Nach § 28 der Verordnung antwortet der Eigentümer schriftlich,", "siehe auch §§ 38 und 39 sowie § 7 des Gesetzes."],
+    "nor": ["Etter § 28 i forskriften må eieren svare på spørsmålet,", "se også §§ 38 og 39 samt § 7 i loven."],
+    "pl": ["Zgodnie z § 28 rozporządzenia właściciel musi odpowiedzieć,", "zobacz także §§ 38 i 39 oraz § 7 ustawy."],
+    "sv": ["Enligt § 28 i förordningen måste ägaren svara på frågan,", "se även §§ 38 och 39 samt § 7 i lagen."],
+}
+
+
+@pytest.mark.parametrize("pack_id", sorted(SECTION_SIGNS))
+def test_the_section_sign_stays_a_section_sign(packs: Packs, pack_id: str, tmp_path: Path):
+    if pack_id not in packs.installed:
+        pytest.skip(packs.missing.get(pack_id, f"the {pack_id} pack isn't installed"))
+    font = _base().asset_path("noto-sans")
+    page = shaped_page(tmp_path / f"{pack_id} sections.png", [(t, font) for t in PAGES[pack_id] + SECTION_SIGNS[pack_id]])
+    rec = run_one(page)
+    assert detection(rec)["pack"] == pack_id, rec["language"]
+    text = " ".join(pdf_text(Path(rec["output"]["path"])).split())
+    for want in ("§ 28", "§§ 38", "§ 7"):
+        assert want in text, text
+
+
 def test_a_shaped_thai_page_is_read_by_the_thai_pack(packs: Packs, tmp_path: Path):
     if "th" not in packs.installed:
         pytest.skip(packs.missing.get("th", "the Thai pack isn't installed"))

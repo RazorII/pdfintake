@@ -119,27 +119,27 @@
     "kit": "1.1",
     "corpus": "public-v1@206dada958f67e019d61463f244b60888960efa879be1108627074f08d529bcc",
     "engine_versions": {
-      "rapidocr": "3.10.0",
-      "tesseract": "5.5.3 (tesserocr 2.12.0)",
-      "vision": "rev3 (macOS 27.2)"
+      "rapidocr": "3.10.1",
+      "tesseract": "5.5.4 (tesserocr 2.13.0)",
+      "vision": "rev3 (macOS 27.3)"
     },
     "platforms": {
       "darwin-arm64": {
         "metrics": {
           "words": [
             0.9846,
-            0.9818,
-            0.9476
+            0.9817,
+            0.9479
           ],
           "trigrams": [
             0.9996,
-            0.9993,
-            0.9734
+            0.9992,
+            0.974
           ],
           "digits": [
             1.0,
             1.0,
-            0.9899
+            0.991
           ],
           "must-umlauts-sharp-s": [
             1.0,
@@ -147,8 +147,8 @@
             0.9935
           ]
         },
-        "worst_page": 0.7285,
-        "seconds_per_page": 4.3948,
+        "worst_page": 0.731,
+        "seconds_per_page": 5.4827,
         "selection": {
           "policy": "maximin-v2",
           "margin": -0.0028

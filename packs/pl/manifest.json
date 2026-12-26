@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "pl",
-  "version": "1.0.0",
-  "requires_core": ">=0.1.0",
+  "version": "1.0.1",
+  "requires_core": ">=0.5.6",
   "title": "Polish",
   "languages": [
     {
@@ -73,7 +73,7 @@
   "fills": [
     {
       "name": "numbers",
-      "version": 1
+      "version": 2
     },
     {
       "name": "ids",
@@ -106,9 +106,9 @@
     "kit": "1.1",
     "corpus": "public-v1@49da6e0cc96f4f10d8e42ad5b7358ea357410dbd0fba6fc95f1760e53b44e21a",
     "engine_versions": {
-      "rapidocr": "3.10.0",
-      "tesseract": "5.5.3 (tesserocr 2.12.0)",
-      "vision": "rev3 (macOS 27.2)"
+      "rapidocr": "3.10.1",
+      "tesseract": "5.5.4 (tesserocr 2.13.0)",
+      "vision": "rev3 (macOS 27.3)"
     },
     "platforms": {
       "darwin-arm64": {
@@ -116,7 +116,7 @@
           "words": [
             0.9751,
             0.9696,
-            0.863
+            0.8632
           ],
           "trigrams": [
             0.9952,
@@ -126,19 +126,19 @@
           "digits": [
             0.9743,
             0.9661,
-            0.9095
+            0.9131
           ],
           "must-ogonek-kreska": [
             1.0,
             1.0,
-            0.9966
+            0.9967
           ]
         },
-        "worst_page": 0.098,
-        "seconds_per_page": 4.7771,
+        "worst_page": 0.099,
+        "seconds_per_page": 5.7168,
         "selection": {
           "policy": "maximin-v2",
-          "margin": 0.0007
+          "margin": 0.0009
         }
       }
     }

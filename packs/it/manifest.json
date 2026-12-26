@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "it",
-  "version": "1.0.0",
-  "requires_core": ">=0.1.0",
+  "version": "1.0.1",
+  "requires_core": ">=0.5.6",
   "title": "Italian",
   "languages": [
     {
@@ -103,7 +103,7 @@
   "fills": [
     {
       "name": "numbers",
-      "version": 1
+      "version": 2
     },
     {
       "name": "ids",
@@ -124,9 +124,9 @@
     "kit": "1.1",
     "corpus": "public-v1@dd83571921cb07c4262d3b1d41271b212be75e3cb335f62e95ff196e093d3b8c",
     "engine_versions": {
-      "rapidocr": "3.10.0",
-      "tesseract": "5.5.3 (tesserocr 2.12.0)",
-      "vision": "rev3 (macOS 27.2)"
+      "rapidocr": "3.10.1",
+      "tesseract": "5.5.4 (tesserocr 2.13.0)",
+      "vision": "rev3 (macOS 27.3)"
     },
     "platforms": {
       "darwin-arm64": {
@@ -134,26 +134,26 @@
           "words": [
             0.9885,
             0.9814,
-            0.9401
+            0.9399
           ],
           "trigrams": [
             0.9995,
-            0.998,
-            0.965
+            0.9979,
+            0.9649
           ],
           "digits": [
+            0.9984,
             0.9951,
-            0.9951,
-            0.9789
+            0.9773
           ],
           "must-accents": [
             1.0,
-            1.0,
+            0.9949,
             0.9811
           ]
         },
-        "worst_page": 0.6325,
-        "seconds_per_page": 2.251,
+        "worst_page": 0.631,
+        "seconds_per_page": 6.2058,
         "selection": {
           "policy": "maximin-v2",
           "margin": -0.0001

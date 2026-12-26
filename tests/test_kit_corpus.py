@@ -843,6 +843,13 @@ HOST = "https://upload.wikimedia.org/wikipedia/commons/a/ab/"
     ({"url": HOST + "Bok_1.pdf#page=2"}, "url: nothing may follow the file's name"),
     ({"url": HOST + "Bok_1.djvu"}, "url: pdfium can't open a DjVu file"),
     ({"url": HOST + "Bok_1.jpg"}, "url: a PDF: the address must end in .pdf"),
+    ({"url": HOST.replace(".org", ".org:443") + "Bok_1.pdf"}, "url: written as Commons gives it"),
+    ({"url": HOST.replace("upload", "UPLOAD") + "Bok_1.pdf"}, "url: written as Commons gives it"),
+    ({"url": HOST + "Bok\n_1.pdf"}, "url: written as Commons gives it"),
+    ({"url": HOST + "Bok 1.pdf"}, "url: written as Commons gives it"),
+    ({"url": HOST + "Bøk_1.pdf"}, "url: written as Commons gives it"),
+    ({"url": HOST + "%2E%2E/ab/Bok_1.pdf"}, "url: written as Commons gives it"),
+    ({"url": HOST + "/Bok_1.pdf"}, "url: written as Commons gives it"),
     ({"lang": "Norwegian"}, "lang: a two- or three-letter code"),
     ({"sha256": "ABC"}, "sha256: 64 hex"), ({"text_sha256": None}, "text_sha256: 64 hex"),
     ({"bytes": 0}, "bytes: a size from 1 to 60000000"), ({"bytes": 60000001}, "bytes: a size from 1 to 60000000"),
@@ -868,6 +875,15 @@ def test_the_same_scanned_page_twice_or_none_at_all_is_refused(monkeypatch: pyte
     data = _scans_json(scan_web(monkeypatch))
     data["scans"].append(dict(data["scans"][0]))
     with pytest.raises(PackError, match=r"scans\[3\]: the same page of the same url twice"):
+        C.from_json(data)
+    # Another spelling of the address is the same address.
+    data["scans"][3]["url"] = data["scans"][3]["url"].replace("Bok", "%42ok").replace("/ab/", "/a%62/")
+    with pytest.raises(PackError, match=r"scans\[3\]: the same page of the same url twice"):
+        C.from_json(data)
+    data["scans"][3].update(page=3, title="Side:Bok 0.pdf/3")
+    assert len(C.from_json(data).scans) == 4
+    data["scans"][3]["sha256"] = "0" * 64
+    with pytest.raises(PackError, match=r"scans\[3\]: an earlier page of the same url has another sha256"):
         C.from_json(data)
     for nothing in ([], None, {}):
         with pytest.raises(PackError, match="leave the key out"):
@@ -1255,13 +1271,15 @@ def test_a_changed_text_is_drift_and_no_message_names_the_proofreader(tmp_path: 
     ("== 12 ==\n* 7\n", "12\n7"),
     ("fore\u00adtrekke bla\u030a", "foretrekke blå"),
     ('ord<ref name="s. 3/4" /> mer tekst her<ref>note</ref> slutt', "ord mer tekst her slutt"),
+    ('ord<ref name="a>b">note</ref> mer', "ord mer"),
     ("ord<ref name=a>http://example.com/</ref> mer<ref name=a/> slutt", "ord mer slutt"),
     # A centred line is a line of its own, like <center>.
     ("{{sentrert|KAPITTEL II}}Det var en gang", "KAPITTEL II\nDet var en gang"),
     ("Slutt{{midtstilt|I.}}{{midtstilt|1=Det var en gang}}", "Slutt\nI.\nDet var en gang"),
     # The wiki keeps the spaces of an argument without a name, and drops those of one with it.
     ("side{{mindre| 5}} og{{nowrap| Kr. }}7", "side 5 og Kr. 7"), ("side {{mindre|1= 5 }}. slutt", "side 5. slutt"),
-    ("se [[Oslo\n|byen]] | her", "se byen | her")])
+    ("se [[Oslo\n|byen]] | her", "se byen | her"),
+    ("""et <span title="d'Arc" class='a "b"'>ord</span> 3 < 4<!-- <b --> her""", "et ord 3 < 4 her")])
 def test_a_proofread_page_keeps_the_words_the_scan_shows(raw: str, want: str):
     assert C.wikisource_page_text(scan_raw(raw), "page") == want
 
@@ -1275,7 +1293,15 @@ def test_a_proofread_page_keeps_the_words_the_scan_shows(raw: str, want: str):
     ("<score>hemmelig</score>", "the tag <score>"), ("<math>hemmelig</math>", "the tag <math>"),
     ("<hemmelig>", "a tag the kit doesn't know"),
     ("[[Fil:hemmelig.jpg|thumb|hemmelig]]", "a picture"), ("[[Xyz:hemmelig.png]]", "a picture"),
-    ("[[Forfatter:hemmelig]]", "a link without words of its own"), ("hemmelig }}", "markup the kit can't read")])
+    ("[[Forfatter:hemmelig]]", "a link without words of its own"), ("hemmelig }}", "markup the kit can't read"),
+    ("<!-- hemmelig", "a comment without an end"), ("<!-- a --> ord <!-- hemmelig <b>ord</b>", "a comment without an end"),
+    # A tag cut short by its own value, or by the next tag, would leave a part of itself as words.
+    ('<span title="hem>melig">ord</span>', "markup the kit can't read"),
+    ("<span title='hem>melig'>ord</span>", "markup the kit can't read"),
+    ('<span title="hem<b">ord</span>', "markup the kit can't read"), ("hemmelig <span ord", "markup the kit can't read"),
+    # A note like that, or one without an end, takes the page's words with it up to the next note's end.
+    ('<ref name="hem>melig" /> ord<ref>note</ref>', "markup the kit can't read"),
+    ("<ref>hemmelig ord <ref>note</ref>", "markup the kit can't read")])
 def test_a_page_the_kit_cant_compare_is_refused_without_its_words(raw: str, said: str):
     with pytest.raises(PackError) as info:
         C.wikisource_page_text(scan_raw(f"Et ord. {raw}"), "$.scans[4] of corpus.json")

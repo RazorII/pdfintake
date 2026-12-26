@@ -929,6 +929,10 @@ _TABLE_OPENS = re.compile(r"(?<!\{)\{\|")
 _TABLE_ENDS = re.compile(r"\|\}(?!\})")
 _TABLE_ROW = re.compile(r"^\s*\|", re.M)
 _ANY_TAG = re.compile(r"</?([A-Za-z][A-Za-z0-9]*)\b[^<>]*>")
+_TAG_LEFT = re.compile(r"</?[A-Za-z]")
+# A tag ends at its first ``>``. One inside a quoted value ends it too early, and the rest would pass for words.
+_QUOTED_VALUE = re.compile(r"""=\s*(?:"[^"]*"|'[^']*')""")
+_OPEN_VALUE = re.compile(r"""=\s*["']""")
 # The templates a scanned page may use: those that show their one argument, in place or centred on a line of its
 # own, and those that show no words.
 # One that corrects the print, or marks a word cut by the end of the page, never belongs here.
@@ -964,17 +968,28 @@ def wikisource_page_text(raw: str, place: str) -> str:
             raise refuse("a table")
         return ""
 
-    t = _NOINCLUDE.sub(outside, raw.replace("\r\n", "\n"))
-    t = _PAGE_REF.sub("", _COMMENT.sub("", t))
+    def note(m: re.Match[str]) -> str:
+        if re.search(r"<ref\b", m.group(0)[1:], re.I):     # the first one isn't closed, and took words of the page along
+            raise refuse("markup the kit can't read")
+        return ""
+
+    t = _COMMENT.sub("", raw.replace("\r\n", "\n"))
+    if "<!--" in t:
+        raise refuse("a comment without an end")
+    t = _PAGE_REF.sub(note, _NOINCLUDE.sub(outside, t))
     t = re.sub(r"<nowiki\s*/>", "", t, flags=re.I)
 
     def tag(m: re.Match[str]) -> str:
         name = m.group(1).lower()
         if name not in _PLAIN_TAGS:
             raise refuse(f"the tag <{name}>" if name in _KNOWN_TAGS else "a tag the kit doesn't know")
+        if _OPEN_VALUE.search(_QUOTED_VALUE.sub("", m.group(0))):
+            raise refuse("markup the kit can't read")
         return "\n" if name in _BREAK_TAGS else ""
 
     t = _ANY_TAG.sub(tag, t)
+    if _TAG_LEFT.search(t):
+        raise refuse("markup the kit can't read")
     if "{|" in t:
         raise refuse("a table")
 
@@ -1031,9 +1046,19 @@ def _scan_url_problem(url: Any) -> str | None:
     u = urllib.parse.urlsplit(url)
     if u.query or u.fragment or "?" in url or "#" in url:
         return "nothing may follow the file's name (no query)"
+    # ``urlsplit`` drops a line break and lowers the host, so the address itself is asked too.
+    if (not re.fullmatch(r"[!-~]+", url) or not url.startswith(f"https://{SCAN_HOST}/")
+            or {"", ".", ".."} & set(_scan_path(url).split("/")[1:])):
+        return (f"written as Commons gives it: https://{SCAN_HOST}/ and the file's path, without a port, a space, "
+                "a line break or an empty part, and other letters as %xx")
     if u.path.lower().endswith((".djvu", ".djv")):
         return _NO_DJVU
     return None if u.path.lower().endswith(".pdf") else "a PDF: the address must end in .pdf"
+
+
+def _scan_path(url: str) -> str:
+    """The path in ``url``, the same however the address spells it (``%42ok`` is ``Bok``)."""
+    return _file_title(urllib.parse.unquote(urllib.parse.urlsplit(url).path))
 
 
 def scans_problems(scans: Any) -> list[str]:
@@ -1087,11 +1112,12 @@ def scans_problems(scans: Any) -> list[str]:
         if _file_title(name) != _file_title(m.group(2)):
             out.append(f"{p}.title: it names another file than the url")
         file = (s["sha256"], s["bytes"], s["file_licence"])
-        if files.setdefault(s["url"], file) != file:
+        path = _scan_path(s["url"])
+        if files.setdefault(path, file) != file:
             out.append(f"{p}: an earlier page of the same url has another sha256, bytes or file_licence")
-        if (s["url"], s["page"]) in seen:
+        if (path, s["page"]) in seen:
             out.append(f"{p}: the same page of the same url twice")
-        seen.add((s["url"], s["page"]))
+        seen.add((path, s["page"]))
     return out
 
 

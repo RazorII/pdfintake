@@ -217,6 +217,7 @@ def _rebench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Cap
     claim.update({f"must-{ms['name']}": [0.99, 0.98, 0.97] for ms in raw["must_survive"]})
     raw["bench"]["platforms"] = {key: {"metrics": claim, "worst_page": 0.5, "seconds_per_page": 1.0,
                                        "selection": {"policy": "maximin-v2", "margin": 0.01}}}
+    raw["bench"]["corpus"] = C.corpus_ref(C.load(pdir / C.CORPUS_FILE))
     raw["bench"]["engine_versions"].pop("vision", None)
     if claimed is not None:
         raw["bench"]["engine_versions"]["vision"] = claimed
@@ -557,6 +558,28 @@ def test_a_rebench_holds_the_pack_to_its_bilingual_floor(share: float, code: int
     got, out = _rebench(tmp_path, monkeypatch, capsys, "hu", here=CLAIMED_VISION)
     assert got == code and out["rebench"]["drift"] == [], out
     assert out["rebench"]["floors"] == (["bilingual-letters small: 0.2900 is below the floor 0.3"] if code else [])
+
+
+@pytest.mark.parametrize("now", [C.Bilingual("de", 8, "äÄß", 0.01), C.Bilingual("de", 8)])
+def test_a_rebench_refuses_a_bilingual_floor_changed_after_the_bench(now: C.Bilingual, tmp_path: Path,
+                                                                     monkeypatch: pytest.MonkeyPatch,
+                                                                     capsys: pytest.CaptureFixture[str]):
+    """Lowered, or taken out: a set far under the floor it was chosen with passed, with no figure to say so."""
+    entry, load, asked = _entry, C.load, [C.Bilingual("de", 8, "äÄß", 0.3)]
+    share = [0.5]
+
+    def measured(*a: Any) -> dict[str, Any]:
+        return {**entry(*a), "bilingual": {c: {"right": 0, "words": 100, "share": share[0]} for c in CONDS}}
+
+    monkeypatch.setitem(globals(), "_entry", measured)
+    monkeypatch.setattr(C, "load", lambda path: dataclasses.replace(load(path), bilingual=asked[0]))
+    code, out = _rebench(tmp_path, monkeypatch, capsys, "hu", here=CLAIMED_VISION)
+    assert code == 0, out
+    asked[0], share[0] = now, 0.05
+    code, out = _run(capsys, "kit", "verify", "hu", "--packs", str(tmp_path / "packs"), "--work", str(tmp_path / "work"),
+                     "--rebench", "--platform", MAC)
+    assert code == 1 and out["rebench"]["error"]["code"] == "kit_corpus_changed", out
+    assert any("made with another corpus than corpus.json holds now" in p for p in out["problems"]), out
 
 
 # --------------------------------------------------------------------------- the scanned pages' figures

@@ -630,6 +630,18 @@ def test_bilingual_pages_are_for_a_pack_with_one_language():
     assert C.pack_problem(C.empty(), ["hu", "sv"]) is None
 
 
+def test_a_bilingual_floor_belongs_to_the_corpus_the_claims_name():
+    c, lower = (C.from_json(_bilingual_json(floor=floor)) for floor in (0.3, 0.01))
+    bench = {"corpus": C.corpus_ref(c), "platforms": {"linux-x86_64": {}}}
+    assert C.claims_problem(c, bench) is None and C.claimed_floor(c, bench) == 0.3
+    assert "made with another corpus" in str(C.claims_problem(lower, bench))
+    with pytest.raises(UsageError, match="put corpus.json back"):
+        C.claimed_floor(lower, bench)
+    # No claims yet, or no bilingual pages: nothing the floor could contradict.
+    assert C.claimed_floor(lower, {**bench, "platforms": {}}) == C.claimed_floor(lower, None) == 0.01
+    assert C.claimed_floor(C.empty(), bench) is None
+
+
 # --------------------------------------------------------------------------- pages for the mixed-script sweep
 
 SWEEP = {"script": "Thai", "pages": 2, "font": "ExampleThai"}

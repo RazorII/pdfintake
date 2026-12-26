@@ -1412,7 +1412,9 @@ def test_a_set_under_the_bilingual_floor_is_dropped_and_the_figures_rank_nothing
     r = B.BenchResult(KEY, {}, [under, over, plain])
     sel = CH.choose(r, [], bilingual_floor=0.3)
     assert (sel.chosen, sel.runner_up, sel.margin) == (1, 2, 0.02)
-    assert CH.choose(r, []).chosen == 0
+    # Whoever forgets the floor would get the set it drops.
+    with pytest.raises(UsageError, match="no floor from corpus.json came with it"):
+        CH.choose(r, [])
     assert CH.platform_claim(r, sel)["metrics"]["words-bilingual"] == [0.5, 0.5, 0.5]
     with pytest.raises(CH.FloorFailed, match=r"bilingual-letters scan 0\.290 < 0\.3"):
         CH.choose(r, [], bilingual_floor=0.3, override=0, override_reason="made up")

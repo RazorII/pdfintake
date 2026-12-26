@@ -20,6 +20,7 @@ from pdfintake import platforms
 from pdfintake.kit import bench as B
 from pdfintake.kit import choose as CH
 from pdfintake.kit import cli
+from pdfintake.kit import corpus as C
 from pdfintake.kit import render as R
 from pdfintake.kit import report as REP
 from pdfintake.kit import score as S
@@ -608,6 +609,25 @@ def test_report_shows_coverage_per_condition_and_the_digits_that_decided(tmp_pat
     raw["platforms"][KEY]["sets"][1]["metrics"]["words"]["small"] = 0.80
     (pdir / B.BENCH_FILE).write_text(json.dumps(raw), encoding="utf-8")
     assert "- Tie-break" not in REP.pr_body(pdir)
+
+
+def test_the_report_never_says_a_set_under_the_bilingual_floor_lost_on_digits(tmp_path: Path,
+                                                                              capsys: pytest.CaptureFixture[str]):
+    """Without the floor set 1 is in the tie window; with it, it was dropped and no tie-break happened."""
+    pdir = _report_pack(tmp_path)
+    texts = tuple(C.CorpusText("wikipedia", lang, "Example", 1, C.wikipedia_raw_url(lang, 1), "ab" * 32,
+                               C.WIKIPEDIA_LICENCE) for lang in ("hu", "de"))
+    corpus = C.Corpus("test-v1", texts, (), dict(C.DEFAULT_PAGES), bilingual=C.Bilingual("de", 8, "äÄß", 0.3))
+    (pdir / C.CORPUS_FILE).write_text(json.dumps(C.to_json(corpus)), encoding="utf-8")
+    raw = json.loads((pdir / B.BENCH_FILE).read_text(encoding="utf-8"))
+    raw["corpus"] = C.corpus_ref(corpus)
+    for s, right in zip(raw["platforms"][KEY]["sets"], (90, 0)):
+        s["bilingual"] = {c: {"right": right, "words": 100, "share": right / 100} for c in CONDS}
+    (pdir / B.BENCH_FILE).write_text(json.dumps(raw), encoding="utf-8")
+    code, out = _run(capsys, "kit", "choose", "hu", "--packs", str(pdir.parent))
+    assert code == 0 and out["selections"][KEY]["chosen"] == 0 and "tie_break" not in out["selections"][KEY], out
+    body = REP.pr_body(pdir)
+    assert f"- `{KEY}` reads with set 0 of its bench" in body and "- Tie-break" not in body
 
 
 # --------------------------------------------------------------------------- kit wheel and tools/canary-env.txt

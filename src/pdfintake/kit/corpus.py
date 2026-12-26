@@ -1189,6 +1189,27 @@ def pack_problem(c: Corpus, primary: Sequence[str]) -> str | None:
     return None
 
 
+def claims_problem(c: Corpus, bench: Any) -> str | None:
+    """Why the floor for ``c``'s bilingual pages can't be held against figures claimed in ``bench`` (the
+    manifest's), or None. The floor stands in corpus.json, so one that was changed after the bench shows in
+    the digest the claims name."""
+    if c.bilingual is None or not isinstance(bench, dict) or not bench.get("platforms"):
+        return None
+    if bench.get("corpus") == corpus_ref(c):
+        return None
+    return ("the pack's figures were made with another corpus than corpus.json holds now, so the floor for its "
+            "bilingual pages isn't the one they were chosen with; put corpus.json back, or run `pdfintake kit render`, "
+            "`kit bench` and `kit choose` again")
+
+
+def claimed_floor(c: Corpus, bench: Any) -> float | None:
+    """The floor for ``c``'s bilingual pages (None without one), refused when the claims are another corpus's."""
+    problem = claims_problem(c, bench)
+    if problem:
+        raise UsageError("kit_corpus_changed", problem)
+    return c.bilingual.floor if c.bilingual is not None else None
+
+
 def shared_letters(letters: str, words: Sequence[str]) -> list[str]:
     """Those of ``letters`` that the pack's own ``words`` hold too, in either case: in more than ``STRAY_WORDS``
     words and in more than one of a thousand. A name from another language may stand in any text."""

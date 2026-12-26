@@ -666,7 +666,7 @@ def _rebench(pack_dir: Path, manifest: "Manifest", raw: Mapping[str, Any], wroot
     worse, better, note = _vision_limits(rs, versions["claimed"], versions["here"], tol)
     found = compare(claim, measured, manifest.must_survive, tolerance=tol, worse=worse, better=better,
                     languages=B.primary_languages(manifest),
-                    bilingual_floor=corpus.bilingual.floor if corpus.bilingual is not None else None)
+                    bilingual_floor=C.claimed_floor(corpus, raw.get("bench")))
     out = {"platform": key, "tolerance": tol,
            "allowed": {"worse": worse, "better": None if math.isinf(better) else better}, "claimed": claim or None,
            "measured": {"metrics": measured.get("metrics"), "must": measured.get("must"),

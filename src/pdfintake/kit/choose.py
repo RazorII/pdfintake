@@ -298,9 +298,14 @@ def choose(result: BenchResult, must: Sequence["MustSurvive"], *, policy: str = 
            languages: Sequence[str] = (), bilingual_floor: float | None = None) -> Selection:
     """The ``maximin-v2`` selection for one platform's bench (FloorFailed when no set passes the floors, or
     when one of ``languages``, the manifest's own list, has no word figure to hold against its bar).
-    ``bilingual_floor`` is the corpus's, for a pack with bilingual pages."""
+    ``bilingual_floor`` is the corpus's, for a pack with bilingual pages. A bench that counted their words was
+    asked to hold them to a floor, so without it this refuses: it would rank sets the floor drops."""
     if policy != POLICY:
         raise UsageError("kit_policy", policy_message(policy))
+    if bilingual_floor is None and any(s.get("bilingual") for s in result.sets):
+        raise UsageError("kit_bench_stale", f"the {result.platform} bench counted the words with the second language's "
+                                            "letters, and no floor from corpus.json came with it; run `pdfintake kit "
+                                            "render` and `pdfintake kit bench` again, then choose")
     absent = [t for t in languages if any(t in missing_languages(s, languages) for s in result.sets)]
     if absent:
         lines = [missing_line(t) for t in absent]

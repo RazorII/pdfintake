@@ -258,6 +258,12 @@ The authoritative tables are each member's `PARAMS` in the code (`ParamTable.des
 | `never` | str | no | `""` | up to 40 letters |
 | `context` | str_list | no |  | 1 to 64 words of letters, up to 20 each, matched ignoring case |
 
+**`section_sign` v`1`** (since 0.6.0). For a reader whose model doesn't have `§`, as Tesseract's `deu`, `nor`, `swe` and `pol` (tessdata_best) don't: they write `§ 28` as `8 28` or `$ 28`. The sign comes back where the `source` read has it at the same place of the line, the number beside it is the same in both reads, and the line holds one of the forms those models write for it (`8`, `$`, `&`, `S`, `5` or `9`). Counts in the record: `fixed` and `unpartnered`.
+
+| Parameter | Kind | Required | Default | Allowed |
+|---|---|---|---|---|
+| `source` | use_ref | yes |  |  |
+
 ### Normalisers
 
 `nfc` (Unicode NFC) and `thai_sara_am` (Thai sara am put back together). Normalisers take no parameters.

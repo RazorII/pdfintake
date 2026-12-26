@@ -29,8 +29,15 @@ Repairs (``REPAIRS``) run on the picked lines with the checker's read:
   Counts: ``fixed``, ``unpartnered``, ``refused`` (words the ``never`` letters kept out) and
   ``no_context`` (words on a line without a ``context`` word).
 
+* ``section_sign`` v1: the section sign for a reader whose model doesn't have it. Several
+  tessdata_best models (deu, nor, swe, pol) write ``§ 28`` as ``8 28`` or ``$ 28``, a wrong number in
+  a contract or a law. The sign comes back only where three things agree: the ``source`` read has
+  it at that place of the same text row, the number beside it is the same in both reads, and the
+  picked line holds one of the forms the models were seen to write there (``_SIGN_FORM``).
+  Counts: ``fixed`` and ``unpartnered``.
+
 Repairs take the page's detected languages (ISO 639-1 tags, primary first) as ``languages``;
-v1 ignores them.
+``diacritic_word`` v1 and ``section_sign`` ignore them.
 """
 
 from __future__ import annotations
@@ -255,6 +262,141 @@ class _DiacriticWordV2:
         return _diacritic_words(lines, checker, params.get("table") or {}, never, context)
 
 
+# What a model without the sign was seen to write for one: a digit or a symbol, or two symbols (measured on
+# made-up pages in four fonts at 300, 200 and 110 dpi, 2026-12-26).
+_SIGN_FORM = r"(?:[$&S]{2}|8\$|\$8|[8$&S59])"
+_SIGNED = re.compile(r"([^\w§]*)(§+)(.*)", re.DOTALL)
+_AFTER = re.compile(r"\W*\w*\d\w*\W*?(§+)\W*", re.DOTALL)
+_SIGN_REACH = 3.0                                        # how far apart the two may stand, in line heights
+
+
+def _placed(ln: Line) -> list[tuple[str, float]]:
+    """The line's tokens, each with the middle of its place across: its own box, or its share of the line's."""
+    toks = ln.text.split(" ")
+    if len(ln.words) == len(toks):
+        rects = [_rect(w.box) for w in ln.words]
+        return [(t, (r[0] + r[2]) / 2) for t, r in zip(toks, rects)]
+    x0, _, x1, _ = _rect(ln.box)
+    step, at, out = (x1 - x0) / max(1, len(ln.text)), 0, []
+    for t in toks:
+        out.append((t, x0 + (at + len(t) / 2) * step))
+        at += len(t) + 1
+    return out
+
+
+def _beside(a: list[tuple[str, float]], i: int, b: list[tuple[str, float]], k: int) -> int:
+    """How many of the two neighbours of ``a[i]`` and ``b[k]`` are the same word."""
+    n = 0
+    for d in (-1, 1):
+        if 0 <= i + d < len(a) and 0 <= k + d < len(b):
+            x, y = _core(a[i + d][0]).lower(), _core(b[k + d][0]).lower()
+            n += bool(x) and x == y
+    return n
+
+
+def _number_beside(a: list[tuple[str, float]], i: int, b: list[tuple[str, float]], k: int) -> bool:
+    """Whether ``a[i]`` and ``b[k]`` stand before or after the same number."""
+    for d in (1, -1):
+        if 0 <= i + d < len(a) and 0 <= k + d < len(b):
+            x = _core(a[i + d][0])
+            if any(c.isdigit() for c in x) and x == _core(b[k + d][0]):
+                return True
+    return False
+
+
+def _section_signs(lines: list[Line], source: EngineRead | None) -> tuple[list[Line], dict[str, int]]:
+    """``lines`` with the section signs ``source`` read put back, and counts."""
+    counts = {"fixed": 0, "unpartnered": 0}
+    if source is None or source.status != "ok":
+        return list(lines), counts
+    placed: dict[int, list[tuple[str, float]]] = {}
+    claimed: set[tuple[int, int]] = set()
+    new: dict[int, dict[int, str]] = {}
+    for sl in source.lines:
+        if "§" not in (sl.text or ""):
+            continue
+        rows = [i for i, ln in enumerate(lines) if _same_row(sl.box, ln.box)]
+        for i in rows:
+            placed.setdefault(i, _placed(lines[i]))
+        theirs = _placed(sl)
+        x0, y0, x1, y1 = _rect(sl.box)
+        reach = _SIGN_REACH * (y1 - y0)
+        for i, (tok, x) in enumerate(theirs):
+            m = _SIGNED.fullmatch(tok)
+            behind = None if m else _AFTER.fullmatch(tok)
+            if m is None and behind is None:
+                continue
+            signs = (m[2] if m else behind[1])  # type: ignore[index]
+            forms = f"{_SIGN_FORM}{{1,{len(signs)}}}"
+            rest = _core(m[3]) if m else ""
+            best: tuple[int, float, int, int, str] | None = None
+            for li in rows:
+                ours = placed[li]
+                for k, (t, at) in enumerate(ours):
+                    if (li, k) in claimed or abs(at - x) > reach:
+                        continue
+                    put, same = None, _beside(theirs, i, ours, k)
+                    if "§" in t:
+                        if same or _core(t.replace("§", "")) == _core(tok.replace("§", "")) != "":
+                            put, same = t, same + 3                     # the reader has it already
+                    elif m is None:                                     # 4§ in the source: 48 or 4$ in the line
+                        num = _core(tok.replace("§", ""))
+                        c = re.fullmatch(rf"(\W*{re.escape(num)}\W*?){forms}([^\w$&]*)", t)
+                        if c:
+                            put, same = f"{c[1]}{signs}{c[2]}", same + 1
+                    elif rest and not any(ch.isdigit() for ch in rest):
+                        continue                                        # a sign on a word: no number to agree on
+                    elif rest:                                          # §4: 84, or 8 and 4 as two words
+                        c = re.fullmatch(rf"([^\w$&]*){forms}({re.escape(rest)}[^\w$&]*)", t)
+                        after = _core(ours[k + 1][0]) if k + 1 < len(ours) else ""
+                        if c:
+                            put, same = f"{c[1]}{signs}{c[2]}", same + 1
+                        elif after == rest and (c := re.fullmatch(rf"([^\w$&]*){forms}", t)):
+                            put, same = f"{c[1]}{signs}", same + 1
+                    else:                                               # § 4, or 4 §
+                        after = _core(theirs[i + 1][0]) if i + 1 < len(theirs) else ""
+                        c = re.fullmatch(rf"([^\w$&]*){forms}([^\w$&]*)", t)
+                        if c and _number_beside(theirs, i, ours, k):
+                            put = f"{c[1]}{signs}{c[2]}"
+                        elif after[:1].isdigit() and (
+                                c := re.fullmatch(rf"([^\w$&]*){forms}({re.escape(after)}[^\w$&]*)", t)):
+                            put, same = f"{c[1]}{signs}{c[2]}", same + 1     # § 4 read as one word, 84
+                    if put is not None and (best is None or (same, -abs(at - x)) > best[:2]):
+                        best = (same, -abs(at - x), li, k, put)
+            if best is None:
+                counts["unpartnered"] += 1
+                continue
+            _, _, li, k, put = best
+            claimed.add((li, k))
+            if put != placed[li][k][0]:
+                new.setdefault(li, {})[k] = put
+                counts["fixed"] += 1
+    out: list[Line] = []
+    for li, ln in enumerate(lines):
+        if li not in new:
+            out.append(ln)
+            continue
+        toks = [new[li].get(k, t) for k, t in enumerate(ln.text.split(" "))]
+        words: tuple[Word, ...] = ()
+        if len(ln.words) == len(toks):
+            words = tuple(Word(t, w.conf, w.box) for t, w in zip(toks, ln.words))
+        out.append(Line(" ".join(toks), ln.conf, ln.box, words))
+    return out, counts
+
+
+class _SectionSignV1:
+    name: ClassVar[str] = "section_sign"
+    version: ClassVar[int] = 1
+    PARAMS: ClassVar[ParamTable] = ParamTable(
+        Param("source", "use_ref", required=True),       # the use whose read has the sign
+    )
+
+    def repair(self, lines: list[Line], checker: EngineRead | None, params: Mapping[str, Any], *,
+               languages: Sequence[str] = ()) -> tuple[list[Line], dict[str, int]]:
+        """The picked lines with the source's section signs, and counts ``fixed`` and ``unpartnered``."""
+        return _section_signs(lines, checker)
+
+
 REPAIRS: Mapping[tuple[str, int], Repair] = MappingProxyType({
-    (r.name, r.version): r for r in (_DiacriticWordV1(), _DiacriticWordV2())
+    (r.name, r.version): r for r in (_DiacriticWordV1(), _DiacriticWordV2(), _SectionSignV1())
 })

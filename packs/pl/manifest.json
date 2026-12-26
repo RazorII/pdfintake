@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "pl",
   "version": "1.0.1",
-  "requires_core": ">=0.5.6",
+  "requires_core": ">=0.6.0",
   "title": "Polish",
   "languages": [
     {
@@ -69,7 +69,15 @@
   "normalize": [
     "nfc"
   ],
-  "repairs": [],
+  "repairs": [
+    {
+      "name": "section_sign",
+      "version": 1,
+      "params": {
+        "source": "rapidocr"
+      }
+    }
+  ],
   "fills": [
     {
       "name": "numbers",

@@ -1,4 +1,4 @@
-"""ocr/textfix.py: the normalisers and the diacritic_word repair (synthetic reads only)."""
+"""ocr/textfix.py: the normalisers and the repairs (synthetic reads only)."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def test_registry_members_follow_the_protocols() -> None:
     assert set(NORMALIZERS) == {"nfc", "thai_sara_am"}
     for name, n in NORMALIZERS.items():
         assert isinstance(n, Normalizer) and n.name == name
-    assert set(REPAIRS) == {("diacritic_word", 1), ("diacritic_word", 2)}
+    assert set(REPAIRS) == {("diacritic_word", 1), ("diacritic_word", 2), ("section_sign", 1)}
     for (name, version), r in REPAIRS.items():
         assert isinstance(r, Repair) and (r.name, r.version) == (name, version)
 
@@ -251,3 +251,65 @@ def test_diacritic_word_params() -> None:
         rep.PARAMS.validate({"source": "rapidocr", "table": {"ab": ["x"]}}, ctx)
     with pytest.raises(PackError):
         rep.PARAMS.validate({"source": "rapidocr"}, ctx)
+
+
+# --------------------------------------------------------------------------- section_sign
+
+def signs(line: str, source: str | None, *, at: float = 10, status: str = "ok"):
+    rep = REPAIRS[("section_sign", 1)]
+    ctx = ValidationContext(frozenset({"tesseract", "rapidocr"}), frozenset(), {}, frozenset(), "repairs[0].params")
+    params = rep.PARAMS.validate({"source": "rapidocr"}, ctx)
+    read = None if source is None else build.engine_read(
+        "rapidocr", role="checker", lines=[ln(source, box(at, 10, 12 * len(source)))], status=status)
+    out, counts = rep.repair([ln(line, box(10, 10, 12 * len(line)))], read, params, languages=["de"])
+    return out[0].text, counts["fixed"], counts["unpartnered"]
+
+
+@pytest.mark.parametrize(("line", "source", "want"), [
+    ("nach 8 28 des Gesetzes", "nach § 28 des Gesetzes", "nach § 28 des Gesetzes"),
+    ("nach $ 28 des Gesetzes", "nach § 28 des Gesetzes", "nach § 28 des Gesetzes"),
+    ("nach & 28 des Gesetzes", "nach § 28 des Gesetzes", "nach § 28 des Gesetzes"),
+    ("nach $S 28 des Gesetzes", "nach § 28 des Gesetzes", "nach § 28 des Gesetzes"),
+    ("nach 88 38 und 39", "nach §§ 38 und 39", "nach §§ 38 und 39"),
+    ("nach 828 des Gesetzes", "nach §28 des Gesetzes", "nach §28 des Gesetzes"),
+    ("nach 828 des Gesetzes", "nach § 28 des Gesetzes", "nach §28 des Gesetzes"),
+    ("nach 8 28 des Gesetzes", "nach §28 des Gesetzes", "nach § 28 des Gesetzes"),
+    ("siehe (8 7) und", "siehe (§ 7) und", "siehe (§ 7) und"),
+    ("enligt 4 8 lagen", "enligt 4 § lagen", "enligt 4 § lagen"),
+    ("enligt 4$ lagen", "enligt 4§ lagen", "enligt 4§ lagen"),
+])
+def test_section_sign_comes_back_from_the_other_reader(line: str, source: str, want: str) -> None:
+    assert signs(line, source) == (want, 1, 0)
+
+
+@pytest.mark.parametrize(("line", "source"), [
+    ("nach 8 28 des Gesetzes", "nach § 31 der Ordnung"),          # nothing beside it agrees
+    ("Preis 8 Euro 28", "des § Rechts"),                          # another text
+    ("nach 7 28 des Gesetzes", "nach § 28 des Gesetzes"),         # not a form the models write
+    ("des 8 Rechts", "des § Rechts"),                             # no number beside it
+    ("nach 838 des Gesetzes", "nach §28 des Gesetzes"),           # the numbers differ
+])
+def test_section_sign_needs_agreement(line: str, source: str) -> None:
+    assert signs(line, source) == (line, 0, 1)
+
+
+def test_section_sign_leaves_the_rest_alone() -> None:
+    assert signs("nach § 28 des Gesetzes", "nach § 28 des Gesetzes") == ("nach § 28 des Gesetzes", 0, 0)
+    assert signs("nach 8 28 Euro", "nach 8 28 Euro") == ("nach 8 28 Euro", 0, 0)          # the source has no sign
+    assert signs("nach 8 28 des", None) == ("nach 8 28 des", 0, 0)
+    assert signs("nach 8 28 des", "nach § 28 des", status="failed") == ("nach 8 28 des", 0, 0)
+    assert signs("nach 8 28 des", "nach § 28 des", at=900) == ("nach 8 28 des", 0, 1)     # elsewhere on the row
+
+
+def test_section_sign_takes_the_right_one_of_two() -> None:
+    assert signs("8 Euro nach 8 8 und 8 Tage", "8 Euro nach § 8 und 8 Tage")[0] == "8 Euro nach § 8 und 8 Tage"
+    assert signs("nach 8 4 und 8 4", "nach § 4 und § 4") == ("nach § 4 und § 4", 2, 0)
+
+
+def test_section_sign_keeps_word_boxes() -> None:
+    b = box(10, 10, 300)
+    words = tuple(Word(t, 0.9, box(x, 10, 40)) for t, x in (("nach", 60), ("8", 175), ("28", 260)))
+    src = build.engine_read("rapidocr", role="checker", lines=[ln("nach § 28", b)])
+    out, _ = REPAIRS[("section_sign", 1)].repair([Line("nach 8 28", 0.9, b, words)], src, {"source": "rapidocr"})
+    assert [w.text for w in out[0].words] == ["nach", "§", "28"]
+    assert [w.box for w in out[0].words] == [w.box for w in words]

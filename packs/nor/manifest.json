@@ -84,7 +84,15 @@
   "normalize": [
     "nfc"
   ],
-  "repairs": [],
+  "repairs": [
+    {
+      "name": "section_sign",
+      "version": 1,
+      "params": {
+        "source": "rapidocr"
+      }
+    }
+  ],
   "fills": [
     {
       "name": "numbers",

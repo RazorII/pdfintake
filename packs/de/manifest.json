@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "de",
-  "version": "1.0.0",
-  "requires_core": ">=0.1.0",
+  "version": "1.0.1",
+  "requires_core": ">=0.6.0",
   "title": "German",
   "languages": [
     {
@@ -74,7 +74,15 @@
   "normalize": [
     "nfc"
   ],
-  "repairs": [],
+  "repairs": [
+    {
+      "name": "section_sign",
+      "version": 1,
+      "params": {
+        "source": "rapidocr"
+      }
+    }
+  ],
   "fills": [
     {
       "name": "numbers",

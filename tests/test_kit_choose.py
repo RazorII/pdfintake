@@ -37,6 +37,7 @@ from test_kit_render import (
     fake_pack,
     font_files,
     register_fake,
+    scan_raw,
     scan_web,
 )
 from test_kit_rules import _bench_file, _hu_set, _hu_tess, write_canary_env
@@ -1484,6 +1485,45 @@ def test_a_bench_without_the_bilingual_pages_the_corpus_asks_for_stops_before_re
     assert code == 2 and out["error"]["code"] == "kit_pages_stale", out
     assert "run `pdfintake kit render en` again" in out["error"]["message"]
     assert not (packs / "en" / B.BENCH_FILE).exists()
+
+
+def test_after_a_render_that_stopped_halfway_there_are_no_pages_to_bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                         capsys: pytest.CaptureFixture[str]):
+    """The pages before it are another page of the same book, which the books' hashes don't show."""
+    from pdfintake.errors import PackError
+    from pdfintake.kit import corpus as C
+
+    packs, work, web = fake_pack(tmp_path, monkeypatch, texts=["example 4521"])
+    scans = scan_web(monkeypatch, other=web)
+    common = ("en", "--packs", str(packs), "--work", str(work), "--json")
+    pin = ("--wiki", "no", "--lang", "en", "--file-licence", "public-domain")
+    assert _run(capsys, "kit", "corpus", *common, *LATIN_PAGES)[0] == 0
+    for t in list(scans.pages):
+        assert _run(capsys, "kit", "corpus", *common, "--scan", t, *pin)[0] == 0
+    assert _run(capsys, "kit", "render", *common)[0] == 0
+    bench = ("kit", "bench", *common, "--offline", "--current-only")
+    assert _run(capsys, *bench)[0] == 0
+    bfile, cfile = packs / "en" / B.BENCH_FILE, packs / "en" / C.CORPUS_FILE
+    before = bfile.read_bytes()
+    scans.pages["Side:Bok 0.pdf/3"] = scan_raw("Andre ord på denne siden. Tallet er 1777.")
+    assert _run(capsys, "kit", "corpus", *common, "--scan", "Side:Bok 0.pdf/3", *pin)[0] == 0
+    raw = json.loads(cfile.read_text(encoding="utf-8"))
+    raw["scans"][0] = raw["scans"].pop()
+    cfile.write_text(json.dumps(raw), encoding="utf-8")
+
+    def away(url: str, *, cap: int) -> bytes:
+        raise PackError("kit_download", "made up", url=url)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(C, "_http_get", away)
+        code, out = _run(capsys, "kit", "render", *common)
+        assert code == 3 and out["error"]["code"] == "kit_download", out
+        code, out = _run(capsys, *bench)
+    assert code != 0 and out["error"]["code"] == "kit_no_pages", out
+    assert "run `pdfintake kit render` first" in out["error"]["message"] and bfile.read_bytes() == before
+    assert _run(capsys, "kit", "render", *common)[0] == 0
+    code, out = _run(capsys, *bench)
+    assert code == 0 and out["warnings"] == [] and bfile.read_bytes() != before, out
 
 
 def test_kit_render_refuses_a_corpus_whose_second_language_is_the_packs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

@@ -125,12 +125,15 @@ def pages_dir(work: Path, pack_id: str) -> Path:
 def render_pages(corpus: Any, fonts: Sequence[Path], outdir: Path, *, cache: Path,
                  scripts: Sequence[str]) -> list["BenchPage"]:
     """The kit commands' ``render.render_pages``. It leaves the corpus's digest beside the pages, so that
-    ``kit bench`` never writes the digest of a corpus over the figures of another one's pages."""
+    ``kit bench`` never writes the digest of a corpus over the figures of another one's pages. A render that
+    stops halfway leaves pages of no one corpus, so the list of the pages before it goes first: without it
+    ``kit bench`` asks for a render."""
     from . import corpus as C
     from . import render as R
 
     note = Path(outdir) / PAGES_CORPUS_FILE
-    note.unlink(missing_ok=True)                 # a render that stops halfway leaves pages of no one corpus
+    (Path(outdir) / R.PAGES_FILE).unlink(missing_ok=True)         # before the note: pages without one are read
+    note.unlink(missing_ok=True)
     pages = R.render_pages(corpus, fonts, outdir, seed=R.BENCH_SEED, cache=cache, scripts=scripts)
     note.parent.mkdir(parents=True, exist_ok=True)
     write_json(note, {"corpus": C.corpus_ref(corpus)})

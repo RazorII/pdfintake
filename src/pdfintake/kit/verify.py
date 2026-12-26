@@ -111,16 +111,23 @@ def _numbers_only(v: Any, path: str, out: list[str]) -> None:
 _BENCH_TEXT_KEYS = {"platform", "engine_versions", "reader_set", "primary_metric", "page", "cond",
                     "kit", "corpus", "measured"}
 _ERROR_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,60}")
-# What a platform's "steps" may hold: normaliser names, "name vN", and one SHA-256 (bench.steps_of).
+# What a platform's "steps" may hold: normaliser names, "name vN", checksums, and a script (bench.steps_of).
 _STEP_NAME_RE = r"[a-z][a-z0-9_]{0,60}"
 _STEP_FORMS: Mapping[str, re.Pattern[str]] = {"normalize": re.compile(_STEP_NAME_RE),
                                               "repairs": re.compile(_STEP_NAME_RE + r" v[0-9]{1,4}"),
                                               "fills": re.compile(_STEP_NAME_RE + r" v[0-9]{1,4}")}
+_GROUP_NAME_RE = re.compile(r"[a-z][a-z0-9_-]{0,60}")
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
 
 def _steps_form_ok(steps: Any) -> bool:
-    return (isinstance(steps, Mapping) and set(steps) == {*_STEP_FORMS, "sha256"}
+    from ..ocr.scripts import SCRIPTS
+
+    return (isinstance(steps, Mapping) and set(steps) == {*_STEP_FORMS, "sha256", "letters", "second_script"}
+            and isinstance(steps["letters"], Mapping)
+            and all(isinstance(k, str) and _GROUP_NAME_RE.fullmatch(k) and isinstance(x, str) and _SHA256_RE.fullmatch(x)
+                    for k, x in steps["letters"].items())
+            and (steps["second_script"] is None or steps["second_script"] in SCRIPTS)
             and isinstance(steps["sha256"], str) and _SHA256_RE.fullmatch(steps["sha256"]) is not None
             and all(isinstance(steps[k], list) and all(isinstance(x, str) and form.fullmatch(x) for x in steps[k])
                     for k, form in _STEP_FORMS.items()))
@@ -143,8 +150,8 @@ def _bench_file_problems(data: Any) -> list[str]:
                     continue
                 if k == "steps":
                     if not _steps_form_ok(x):
-                        out.append(f"bench.json{path}.steps holds more than the names, versions and checksum of the "
-                                   "pack's normalisers, repairs and fills")
+                        out.append(f"bench.json{path}.steps holds more than the names, versions and checksums of "
+                                   "the pack's normalisers, repairs, fills and letter groups")
                     continue
                 walk(x, f"{path}.{k}")
         elif isinstance(v, list):
@@ -178,6 +185,11 @@ def steps_findings(pack_dir: Path, manifest: "Manifest") -> tuple[list[str], lis
             problems.append(f"bench.json: the {plat} figures were made with other normalisers, repairs or fills than "
                             f"the manifest names ({differs}); run `pdfintake kit bench {manifest.id}` on {plat} and "
                             f"`pdfintake kit choose {manifest.id}` again")
+        counted = B.counts_difference(steps, manifest)
+        if counted:
+            problems.append(f"bench.json: the {plat} figures count other letters than the manifest names ({counted}); "
+                            f"run `pdfintake kit bench {manifest.id}` on {plat} and `pdfintake kit choose {manifest.id}` "
+                            "again")
     warnings = [f"bench.json doesn't say which normalisers, repairs and fills its figures for {', '.join(silent)} were "
                 "made with, so they weren't compared with the manifest's; the next `pdfintake kit bench` records "
                 "them"] if silent else []
@@ -245,8 +257,11 @@ def _check_manifest(pack_dir: Path, raw: Mapping[str, Any], base: "Manifest | No
             problems.append(f"corpus: {exc.message}")
         else:
             named = [str(x.get("tag")) for x in raw.get("languages") or () if isinstance(x, Mapping)]
-            problems += [f"corpus: {why}" for why in (C.scan_problem(corpus, named), C.scan_books_problem(
-                len({s.sha256 for s in corpus.scans}))) if why]
+            primary = [str(x.get("tag")) for x in raw.get("languages") or () if isinstance(x, Mapping)
+                       and x.get("role") == "primary"]
+            problems += [f"corpus: {why}" for why in (
+                C.pack_problem(corpus, primary), C.claims_problem(corpus, raw.get("bench")),
+                C.scan_problem(corpus, named), C.scan_books_problem(len({s.sha256 for s in corpus.scans}))) if why]
     for name, check in (("bench.json", _bench_file_problems), ("bench.private.json", None)):
         f = pack_dir / name
         if not f.is_file():
@@ -672,6 +687,7 @@ def _rebench(pack_dir: Path, manifest: "Manifest", raw: Mapping[str, Any], wroot
            "measured": {"metrics": measured.get("metrics"), "must": measured.get("must"),
                         "must_coverage": measured.get("must_coverage"),
                         **({"by_language": measured["by_language"]} if measured.get("by_language") else {}),
+                        **({"bilingual": measured["bilingual"]} if measured.get("bilingual") else {}),
                         **({"scans": measured["scans"]} if measured.get("scans") else {}),
                         "worst_page": measured.get("worst_page"), "seconds_per_page": measured.get("seconds_per_page")},
            "engine_versions": result.engine_versions, **found}

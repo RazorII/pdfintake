@@ -834,6 +834,10 @@ def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
         if differs:
             raise UsageError("kit_bench_stale", f"the {plat} bench was made with other normalisers, repairs or fills "
                                                 f"than the manifest names now ({differs}); {again}")
+        counted_other = B.counts_difference(r.steps, m)
+        if counted_other:
+            raise UsageError("kit_bench_stale", f"the {plat} bench counted other letters than the manifest names now "
+                                                f"({counted_other}); {again}")
     languages, second = B.primary_languages(m), B.second_script(m)
     for plat, r in sorted(results.items()):
         # A must-survive group the bench never measured (named after it ran) would pass every floor

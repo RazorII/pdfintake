@@ -750,6 +750,36 @@ def _values(p: Any) -> tuple[Any, Any]:
     raise AssertionError(f"no two values for a {p.kind} parameter")
 
 
+def test_what_a_bench_counted_is_held_against_the_manifest(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    """Other letters or another unit under the old group's name need a new bench; another floor doesn't."""
+    pdir = _hu_pack(tmp_path)
+    _bench_file(pdir, [_hu_set(pdir, 0, _hu_tess())])
+    argv = ("kit", "choose", "hu", "--packs", str(pdir.parent))
+    old = json.loads((pdir / "manifest.json").read_text(encoding="utf-8"))["must_survive"]
+    group = old[0]
+    for change, code in (({}, 0), ({"floor": group["floor"] / 2}, 0), ({"chars": group["chars"][::-1]}, 0),
+                         ({"chars": "éáö"}, 2), ({"unit": "char" if group["unit"] != "char" else "word"}, 2)):
+        _hu_pack(tmp_path, must_survive=[{**group, **change}, *old[1:]])
+        got, out = _run(capsys, *argv)
+        assert got == code, (change, out)
+        if code:
+            assert out["error"]["code"] == "kit_bench_stale"
+            assert f"counted other letters than the manifest names now (the must-survive group {group['name']})" in (
+                out["error"]["message"])
+
+
+def test_a_second_script_put_in_place_of_another_needs_a_new_bench():
+    m = B.load_manifest(REAL_PACKS, "th")[0]
+    steps = B.steps_of(m)
+    assert steps["second_script"] == "Latin" and B.counts_difference(steps, m) is None
+    greek = {**steps, "second_script": "Greek"}
+    assert B.counts_difference(greek, m) == "the second script, Greek then and Latin now"
+    assert B.steps_difference(greek, m) is None                     # its normalisers, repairs and fills are the same
+    assert B.counts_difference({**steps, "second_script": None}, m) is None        # kit choose has its own words for this
+    del greek["second_script"]
+    assert B.counts_difference(greek, m) == "the record of them can't be read"
+
+
 STEPS = [*(("repairs", n, v) for n, v in textfix.REPAIRS), *(("fills", n, v) for n, v in fills.FILLS)]
 
 

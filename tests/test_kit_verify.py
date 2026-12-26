@@ -433,12 +433,14 @@ def test_every_claimed_set_is_found_in_the_packs_own_bench(pack: str):
 
 # --------------------------------------------------------------------------- steps, and the floors a re-bench checks
 
-GOOD_STEPS = {"normalize": ["nfc"], "repairs": ["diacritic_word v2"], "fills": ["numbers v2", "ids v1"], "sha256": "ab" * 32}
+GOOD_STEPS = {"normalize": ["nfc"], "repairs": ["diacritic_word v2"], "fills": ["numbers v2", "ids v1"], "sha256": "ab" * 32,
+              "letters": {"double_acute": "cd" * 32}, "second_script": "Latin"}
 
 
 @pytest.mark.parametrize("bad", [
     {"fills": ["numbers v2", "a sentence about a page"]}, {"repairs": ["diacritic_word"]}, {"normalize": ["Jane Doe"]},
-    {"sha256": "ab" * 31}, {"sha256": 5}, {"note": "a sentence"}, {"fills": "numbers v2"}, {"fills": [{"name": "x"}]},
+    {"letters": {"double_acute": "őű"}}, {"letters": {"Jane Doe": "cd" * 32}}, {"letters": ["double_acute"]},
+    {"second_script": "a sentence"}, {"sha256": "ab" * 31}, {"sha256": 5}, {"note": "a sentence"}, {"fills": "numbers v2"}, {"fills": [{"name": "x"}]},
     # A valid name with text after it.
     {"fills": ["numbers v2 a sentence about a page"]}, {"repairs": ["diacritic_word v2 Jane Doe"]},
     {"normalize": ["nfc Jane Doe"]}, {"sha256": "ab" * 32 + " Jane Doe"}])
@@ -475,6 +477,10 @@ def test_kit_verify_compares_the_steps_and_only_warns_about_an_old_bench(tmp_pat
     assert code == 1 and out["checks"]["manifest"] == "failed", out
     (problem,) = out["problems"]
     assert "(the settings of numbers or ids)" in problem and "`pdfintake kit choose hu`" in problem
+    code, out = verify("letters", {**now, "letters": {k: "ab" * 32 for k in now["letters"]}})
+    assert now["letters"] and code == 1 and out["checks"]["manifest"] == "failed", out
+    (problem,) = out["problems"]
+    assert f"figures count other letters than the manifest names (the must-survive group {[*now['letters']][0]}" in problem
 
 
 def test_kit_verify_names_a_claim_bench_json_has_no_figures_for(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
@@ -558,6 +564,7 @@ def test_a_rebench_holds_the_pack_to_its_bilingual_floor(share: float, code: int
     got, out = _rebench(tmp_path, monkeypatch, capsys, "hu", here=CLAIMED_VISION)
     assert got == code and out["rebench"]["drift"] == [], out
     assert out["rebench"]["floors"] == (["bilingual-letters small: 0.2900 is below the floor 0.3"] if code else [])
+    assert out["rebench"]["measured"]["bilingual"]["small"] == {"right": 0, "words": 100, "share": share}
 
 
 @pytest.mark.parametrize("now", [C.Bilingual("de", 8, "äÄß", 0.01), C.Bilingual("de", 8)])
@@ -578,8 +585,15 @@ def test_a_rebench_refuses_a_bilingual_floor_changed_after_the_bench(now: C.Bili
     asked[0], share[0] = now, 0.05
     code, out = _run(capsys, "kit", "verify", "hu", "--packs", str(tmp_path / "packs"), "--work", str(tmp_path / "work"),
                      "--rebench", "--platform", MAC)
-    assert code == 1 and out["rebench"]["error"]["code"] == "kit_corpus_changed", out
+    assert code == 1 and out["rebench"] is None, out                      # said before anything is read
     assert any("made with another corpus than corpus.json holds now" in p for p in out["problems"]), out
+    # The same without a re-bench, and for a second language that is the pack's own.
+    plain = ("kit", "verify", "hu", "--packs", str(tmp_path / "packs"), "--work", str(tmp_path / "work"))
+    code, out = _run(capsys, *plain)
+    assert code == 1 and [p[:47] for p in out["problems"]] == ["corpus: the pack's figures were made with anoth"], out
+    asked[0] = C.Bilingual("hu", 8)
+    code, out = _run(capsys, *plain)
+    assert code == 1 and any(p.startswith("corpus: hu is the pack's own language") for p in out["problems"]), out
 
 
 # --------------------------------------------------------------------------- the scanned pages' figures

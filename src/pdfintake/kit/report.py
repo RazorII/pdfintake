@@ -203,6 +203,7 @@ def _selection_lines(pack_dir: Path, raw: Mapping[str, Any], plat: str, claim: M
     its must-survive coverage, and, when the tie-break decided the choice, what decided it."""
     from . import bench as B
     from . import choose as CH
+    from . import corpus as C
     from .score import MIN_MEASURABLE
 
     res = ((data.get("platforms") or {}).get(plat)) if isinstance(data.get("platforms"), Mapping) else None
@@ -228,7 +229,9 @@ def _selection_lines(pack_dir: Path, raw: Mapping[str, Any], plat: str, claim: M
     if (claim.get("selection") or {}).get("override_reason"):
         return lines
     try:
-        sel = CH.choose(B.result_from_json(res), must)
+        cfile = Path(pack_dir) / C.CORPUS_FILE
+        floor = C.claimed_floor(C.load(cfile), raw.get("bench")) if cfile.is_file() else None
+        sel = CH.choose(B.result_from_json(res), must, bilingual_floor=floor)
     except Exception:                                   # bench.json no longer passes: kit choose says why
         return lines
     if sel.chosen == found.get("index") and sel.tie_break:
@@ -320,6 +323,12 @@ def pr_body(pack_dir: Path) -> str:
             raise KitFileError("invalid_corpus", f"{corpus_file} must hold a JSON object")
         lines.append(f"- `{c.get('corpus_id')}`: {len(c.get('texts') or [])} texts, {len(c.get('fonts') or [])} fonts, "
                      f"pages {json.dumps(c.get('pages'), sort_keys=True)}")
+        both = c.get("bilingual")
+        if isinstance(both, dict):
+            asked = (f"; of the words with one of the letters `{both.get('letters')}` a reader set must get "
+                     f"{both.get('floor')} exactly right in every condition" if both.get("letters") else "; no floor")
+            lines.append(f"- {both.get('pages')} bilingual pages per condition, with `{both.get('lang')}` as the second "
+                         f"language{asked}")
         for t in c.get("texts") or ():
             title = str(t.get("title") or "").replace("`", "'")
             lines.append(f"  - {title}: {t.get('source')} `{t.get('lang')}` revision {t.get('revid')}, "

@@ -628,6 +628,12 @@ def test_the_report_never_says_a_set_under_the_bilingual_floor_lost_on_digits(tm
     assert code == 0 and out["selections"][KEY]["chosen"] == 0 and "tie_break" not in out["selections"][KEY], out
     body = REP.pr_body(pdir)
     assert f"- `{KEY}` reads with set 0 of its bench" in body and "- Tie-break" not in body
+    assert ("- 8 bilingual pages per condition, with `de` as the second language; of the words with one of the letters "
+            "`äÄß` a reader set must get 0.3 exactly right in every condition") in body
+    # Both over the floor: the digits did decide, and the report says so.
+    raw["platforms"][KEY]["sets"][1]["bilingual"] = raw["platforms"][KEY]["sets"][0]["bilingual"]
+    (pdir / B.BENCH_FILE).write_text(json.dumps(raw), encoding="utf-8")
+    assert "and lost on higher worst-condition digit recall" in REP.pr_body(pdir)
 
 
 # --------------------------------------------------------------------------- kit wheel and tools/canary-env.txt

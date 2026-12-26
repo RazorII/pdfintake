@@ -380,6 +380,8 @@ def _step_uses(m: "Manifest") -> dict[str, list[Any]]:
 def steps_of(m: "Manifest") -> dict[str, Any]:
     """What the pack does to a page after its readers, as ``bench.json`` records it: ``normalize``,
     ``repairs`` and ``fills`` by name and version, and ``sha256`` over all three with their parameters.
+    Beside them stands what was counted: ``letters``, one checksum per must-survive group over its unit and
+    its characters (not its floor, which may move without a new bench), and ``second_script``.
 
     The hash is taken from the manifest as the loader reads it, written as JSON with sorted keys and no
     spaces, so neither the file's line ends nor the order of its keys nor a default written out changes it."""
@@ -387,13 +389,32 @@ def steps_of(m: "Manifest") -> dict[str, Any]:
     text = json.dumps(uses, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return {"normalize": uses["normalize"],
             **{g: [f"{s['name']} v{s['version']}" for s in uses[g]] for g in STEP_GROUPS[1:]},
-            "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+            "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "letters": {ms.name: hashlib.sha256(f"{ms.unit} {''.join(sorted(set(ms.chars)))}".encode()).hexdigest()
+                        for ms in m.must_survive},
+            "second_script": second_script(m)}
+
+
+def counts_difference(steps: Any, m: "Manifest") -> str | None:
+    """What a bench counted otherwise than the manifest asks for now, in words; None when nothing.
+
+    Only what both name is compared: ``kit choose`` has its own answers for a group or a second script
+    that only one of them has."""
+    then = steps if isinstance(steps, Mapping) else {}
+    letters, want = then.get("letters"), steps_of(m)
+    if not isinstance(letters, Mapping) or "second_script" not in then:
+        return "the record of them can't be read"
+    parts = [f"the must-survive group {name}" for name, sha in want["letters"].items() if letters.get(name, sha) != sha]
+    old, new = then["second_script"], want["second_script"]
+    if old and new and old != new:
+        parts.append(f"the second script, {old} then and {new} now")
+    return "; ".join(parts) or None
 
 
 def steps_difference(steps: Any, m: "Manifest") -> str | None:
     """How the ``steps`` of a bench differ from the manifest's, in words; None when they are the same."""
     want = steps_of(m)
-    if steps == want:
+    if isinstance(steps, Mapping) and all(steps.get(k) == want[k] for k in (*STEP_GROUPS, "sha256")):
         return None
     if not isinstance(steps, Mapping) or not all(isinstance(steps.get(g), list) for g in STEP_GROUPS):
         return "the record of them can't be read"

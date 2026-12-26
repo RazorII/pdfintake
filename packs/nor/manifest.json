@@ -199,5 +199,17 @@
         }
       }
     }
+  },
+  "canary": {
+    "file": "canary-nor.png",
+    "bytes": 27152,
+    "sha256": "c0f6c894f0b09a0b7f365ae8fca3fdafc89434a3b2233413f1e18f523522693b",
+    "dpi": 300,
+    "must_find": [
+      "København",
+      "smørbrød",
+      "blåbær",
+      "4521"
+    ]
   }
 }

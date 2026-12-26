@@ -174,5 +174,17 @@
         }
       }
     }
+  },
+  "canary": {
+    "file": "canary-sv.png",
+    "bytes": 22829,
+    "sha256": "674b8a5cb0ff2bbc4c17ca33776357376c948e2724ca6143079c3648ed34953c",
+    "dpi": 300,
+    "must_find": [
+      "Göteborg",
+      "fjällräv",
+      "väder",
+      "4521"
+    ]
   }
 }

@@ -1100,15 +1100,23 @@ def _real_pack(tmp_path: Path, pack: str) -> tuple[Path, dict[str, Any], dict[st
 @pytest.mark.parametrize("pack", sorted(p.parent.name for p in REAL_PACKS.glob("*/manifest.json")))
 def test_choose_picks_what_each_pack_ships(pack: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     """The figures of a pack benched before ``steps`` existed lead to the same readers and claims once
-    they say what they were made with."""
+    they say what they were made with. A pack that reads with another set than the kit's pick says why, and
+    gets the same with that reason given again."""
     pdir, shipped, bench = _real_pack(tmp_path, pack)
+    ships, argv = RP._parsed_readers(pdir, shipped), []
+    for key, claim in shipped["bench"]["platforms"].items():
+        reason = claim["selection"].get("override_reason")
+        if reason:
+            readers = ships.get(key) or ships["default"]
+            at = next(s["index"] for s in bench["platforms"][key]["sets"] if RP._canon(s["reader_set"]) == readers)
+            argv += ["--override", f"{key}={at}", "--override-reason", reason]
     for res in bench["platforms"].values():
         res.setdefault("steps", steps_in(pdir))
         if pack == "th":                    # and that the second script's words were looked for on each page
             for page in (p for s in res["sets"] for p in s.get("pages") or ()):
                 page.setdefault("second_counts", None)
     (pdir / B.BENCH_FILE).write_text(json.dumps(bench), encoding="utf-8")
-    code, out = _run(capsys, "kit", "choose", pack, "--packs", str(pdir.parent))
+    code, out = _run(capsys, "kit", "choose", pack, "--packs", str(pdir.parent), *argv)
     assert code == 0, out
     now = json.loads((pdir / "manifest.json").read_text(encoding="utf-8"))
     assert now["readers"] == shipped["readers"] and now["bench"] == shipped["bench"]
@@ -1684,24 +1692,3 @@ def test_kit_render_refuses_the_sweeps_pages_for_a_pack_in_another_script(tmp_pa
     mfile.write_text(json.dumps(raw), encoding="utf-8")
     code, out = _run(capsys, "kit", "render", *common)
     assert code == 2 and "Thai is one of the pack's own scripts" in out["error"]["message"], out
-
-
-@pytest.mark.parametrize("pack", sorted(p.parent.name for p in REAL_PACKS.glob("*/bench.json")))
-def test_a_shipped_packs_own_bench_still_gives_the_readers_it_ships(pack: str):
-    """For each platform a pack claims, choosing again from its committed bench.json gives the readers in its
-    manifest, or the manifest says in words why it reads with another set."""
-    from pdfintake.kit import corpus as C
-
-    pdir = REAL_PACKS / pack
-    m, raw, _ = B.load_manifest(REAL_PACKS, pack, draft=False)
-    data = json.loads((pdir / "bench.json").read_text(encoding="utf-8"))
-    floor = C.claimed_floor(C.load(pdir / C.CORPUS_FILE), raw.get("bench"))
-    readers = RP._parsed_readers(pdir, raw)
-    assert raw["bench"]["platforms"]
-    for key, claim in raw["bench"]["platforms"].items():
-        res, ships = data["platforms"][key], readers.get(key) or readers["default"]
-        if (claim.get("selection") or {}).get("override_reason"):
-            assert any(s.get("ok") and RP._canon(s["reader_set"]) == ships for s in res["sets"]), key
-            continue
-        sel = CH.choose(B.result_from_json(res), m.must_survive, languages=B.primary_languages(m), bilingual_floor=floor)
-        assert RP._canon(next(s for s in res["sets"] if s["index"] == sel.chosen)["reader_set"]) == ships, key

@@ -492,6 +492,11 @@ def test_shared_words_are_compared_as_the_page_score_compares_them():
     e = entry("hu", detect_block={"osd_scripts": ["Latin"], "function_words": fw})
     assert langplan._only_shared(build.engine_read("rapidocr", ["Még még"]), e)
     assert not langplan._only_shared(build.engine_read("rapidocr", ["Még hogy"]), e)
+    # and in the pack's own list: the two lists may write the same word in different forms
+    fw = {"words": [unicodedata.normalize("NFD", "még"), "hogy"], "shared": ["még"]}
+    other_form = entry("hu", detect_block={"osd_scripts": ["Latin"], "function_words": fw})
+    assert langplan._only_shared(build.engine_read("rapidocr", ["Még még még"]), other_form)
+    assert not langplan._only_shared(build.engine_read("rapidocr", ["Még hogy"]), other_form)
     dotted = entry("tr", detect_block={"osd_scripts": ["Latin"], "function_words": {
         "words": ["bir", "çok"], "shared": ["B\u0130R"]}})                               # a dotted capital I is an i
     assert langplan._only_shared(build.engine_read("rapidocr", ["bir bir bir"]), dotted)

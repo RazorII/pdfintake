@@ -22,6 +22,7 @@ import pytest
 import language_texts
 from fixtures import build
 from pdfintake.errors import SetupError, UsageError
+from pdfintake.langpacks.index import detect_copy
 from pdfintake.ocr import detect, langplan
 from pdfintake.ocr.detect import FWScore, LangWindow, MixedScript, PageSignals, ProbeResult
 from pdfintake.ocr.langplan import Calibration, Candidate, LanguagePlan, document_rule, plan
@@ -343,6 +344,24 @@ GMQ_ENTRY = entry("gmq", codes=("no", "nn", "da", "sv"), detect_block={
 def with_shared(*more: FakeEntry) -> FakeIndex:
     """INDEX with the Hungarian pack marking its shared words, and any more packs."""
     return FakeIndex(1, tuple(HU_SHARED_ENTRY if e.id == "hu" else e for e in INDEX.entries) + more)
+
+
+HU_MANIFEST = Path(__file__).resolve().parents[1] / "packs" / "hu" / "manifest.json"
+
+
+def test_the_hungarian_pack_marks_the_words_other_languages_have():
+    fw = json.loads(HU_MANIFEST.read_text(encoding="utf-8"))["detect"]["function_words"]
+    assert fw["shared"] == HU_SHARED and set(HU_SHARED) <= set(fw["words"])
+
+
+def test_the_hungarian_packs_own_list_lets_scandinavian_notes_go():
+    """The notes above with the word list packs/hu ships, not the one made up for these tests."""
+    detect = detect_copy(json.loads(HU_MANIFEST.read_text(encoding="utf-8"))["detect"])
+    idx = FakeIndex(1, tuple(entry("hu", size=12_350_405, detect_block=detect) if e.id == "hu" else e
+                             for e in INDEX.entries))
+    for code, notes in SCANDINAVIAN_NOTES.items():
+        assert run([sig(0, notes)], index=idx).pages[0].pack != "hu", code
+    assert run([sig(0, HU_NOTES)], index=idx).pages[0].pack == "hu"
 
 
 def note_groups(notes: Sequence[str], size: int, count: int = 20) -> list[list[str]]:

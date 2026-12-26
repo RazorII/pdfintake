@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "hu",
-  "version": "1.0.0",
-  "requires_core": ">=0.1.0",
+  "version": "1.0.1",
+  "requires_core": ">=0.6.0",
   "title": "Hungarian",
   "languages": [
     {
@@ -119,7 +119,13 @@
         "kadar"
       ],
       "min_hits": 3,
-      "ratio": 0.3333333333333333
+      "ratio": 0.3333333333333333,
+      "shared": [
+        "meg",
+        "nem",
+        "volt",
+        "mint"
+      ]
     }
   },
   "readers": {
@@ -235,7 +241,7 @@
   "fills": [
     {
       "name": "numbers",
-      "version": 1
+      "version": 2
     },
     {
       "name": "ids",
@@ -278,40 +284,45 @@
   ],
   "bench": {
     "kit": "1.1",
-    "corpus": "public-v1@0f0737829b0e88393d4247d77d1c090a811ed295fa52a77ec9d441375a7ac245",
+    "corpus": "public-v1@07824fa78c1a1545c69aad47c369e947a51949d7a2b6f1742326c00494d9daf2",
     "engine_versions": {
-      "rapidocr": "3.10.0",
-      "tesseract": "5.5.3 (tesserocr 2.12.0)"
+      "rapidocr": "3.10.1",
+      "tesseract": "5.5.4 (tesserocr 2.13.0)"
     },
     "platforms": {
       "darwin-arm64": {
         "metrics": {
           "words": [
-            0.9623,
+            0.9628,
             0.9581,
-            0.9093
+            0.9094
           ],
           "trigrams": [
-            0.9965,
-            0.9933,
-            0.9758
+            0.9962,
+            0.9925,
+            0.9764
           ],
           "digits": [
-            0.9255,
+            0.9289,
             0.9481,
             0.8951
+          ],
+          "words-bilingual": [
+            0.9924,
+            0.9928,
+            0.9888
           ],
           "must-double-acute": [
             0.9969,
             0.9776,
-            0.9624
+            0.9716
           ]
         },
-        "worst_page": 0.5645,
-        "seconds_per_page": 4.3607,
+        "worst_page": 0.565,
+        "seconds_per_page": 7.656,
         "selection": {
           "policy": "maximin-v2",
-          "margin": 0.0
+          "margin": 0.227
         }
       }
     }

@@ -313,8 +313,10 @@ def choose(result: BenchResult, must: Sequence["MustSurvive"], *, policy: str = 
         if not found:
             raise UsageError("kit_usage", f"there is no set {override} in the {result.platform} bench")
         if found[0] not in passing:
-            raise FloorFailed("kit_floor", f"set {override} didn't run or misses a floor; "
-                                           "an override can't go below a floor", platform=result.platform)
+            lines = _floor_problems(found[0], must)
+            why = f"misses a floor ({'; '.join(lines)})" if lines else "didn't run, or has no score"
+            raise FloorFailed("kit_floor", f"set {override} {why}; an override can't go below a floor",
+                              platform=result.platform, problems=lines)
         chosen = found[0]
         ranked = [chosen] + [s for s in ranked if s is not chosen]
     runner = next((s for s in ranked[1:] if not reads_alike(s, chosen)), None)
@@ -363,49 +365,91 @@ def tie_break_line(tb: Mapping[str, Any], label: Any = None) -> str:
             + "; ".join(parts) + ".")
 
 
-def _unmeasured(s: Mapping[str, Any], must: Sequence["MustSurvive"], languages: Sequence[str],
-                second: str | None) -> list[tuple[str, str]]:
-    """(name, what to tell a person) for every floor ``s`` has no figure for in any condition."""
+_FEW = f"no condition had {MIN_MEASURABLE} of its characters inside words or spans the chosen set read"
+_FEW_THERE = f"fewer than {MIN_MEASURABLE} of its characters were inside words or spans the chosen set read there"
+
+
+def _gaps(cov: Any) -> list[str]:
+    """The conditions in which a group's coverage row isn't measurable."""
+    return [c for c in CONDS if not ((cov or {}).get(c) or {}).get("measurable")]
+
+
+def _unmeasured_groups(s: Mapping[str, Any], must: Sequence["MustSurvive"]) -> list[tuple[str, str]]:
+    """(name, what to tell a person) for every must-survive group ``s`` has no figure for in some condition."""
+    out = []
+    for ms in must:
+        gaps = _gaps((s.get("must_coverage") or {}).get(ms.name))
+        if len(gaps) == len(CONDS):
+            out.append((ms.name, f"the must-survive group {ms.name} couldn't be measured in any condition ({_FEW}), so "
+                                 "its floor wasn't checked"))
+        elif gaps:
+            out.append((f"{ms.name} ({', '.join(gaps)})",
+                        f"the must-survive group {ms.name} couldn't be measured in {' and '.join(gaps)} ({_FEW_THERE}), "
+                        "so its floor wasn't checked there and the manifest claims no figure for it"))
+    return out
+
+
+def _unmeasured_own(s: Mapping[str, Any], must: Sequence["MustSurvive"], languages: Sequence[str],
+                    second: str | None) -> list[tuple[str, str]]:
+    """The same for the floors of one language or of the second script. What ``_unmeasured_groups`` says of
+    all pages isn't said again for each language, and a language whose pages hold none of a group's letters
+    in any condition doesn't have them, so that floor isn't its own."""
     from ..record import language_name
 
-    def measured(cov: Any) -> bool:
-        return any(isinstance(c, Mapping) and c.get("measurable") for c in (cov or {}).values())
-
-    few = f"no condition had {MIN_MEASURABLE} of its characters inside words or spans the chosen set read"
     metrics = s.get("metrics") or {}
     out = []
     for ms in must:
-        if not measured((s.get("must_coverage") or {}).get(ms.name)):
-            out.append((ms.name, f"the must-survive group {ms.name} couldn't be measured in any condition ({few}), so "
-                                 "its floor wasn't checked"))
+        everywhere = _gaps((s.get("must_coverage") or {}).get(ms.name))
+        if len(everywhere) == len(CONDS):
             continue
         for tag in languages:
-            own = ((s.get("by_language") or {}).get(tag) or {}).get("must") or {}
-            if not measured(own.get(ms.name)):
+            own = (((s.get("by_language") or {}).get(tag) or {}).get("must") or {}).get(ms.name) or {}
+            if own and not any((c or {}).get("truth") for c in own.values()):
+                continue
+            gaps = _gaps(own)
+            here = [c for c in gaps if c not in everywhere]
+            if len(gaps) == len(CONDS):
                 out.append((f"{ms.name} in {tag}",
                             f"the must-survive group {ms.name} couldn't be measured on the {language_name(tag)} pages "
-                            f"({few}), so its floor wasn't checked for {language_name(tag)}"))
+                            f"({_FEW}), so its floor wasn't checked for {language_name(tag)}"))
+            elif here:
+                out.append((f"{ms.name} in {tag} ({', '.join(here)})",
+                            f"the must-survive group {ms.name} couldn't be measured on the {language_name(tag)} pages "
+                            f"in {' and '.join(here)} ({_FEW_THERE}), so its floor wasn't checked for "
+                            f"{language_name(tag)} there"))
     for tag in languages:
         if all(v is None for v in (metrics.get(f"words-{tag}") or {}).values()):
             out.append((f"words-{tag}", f"{language_name(tag)} words couldn't be measured, so their bar of "
                                         f"{LANGUAGE_FLOOR} wasn't checked"))
-    if second is not None and all(v is None for v in (metrics.get("words-second") or {}).values()):
+    missing = [c for c in CONDS if (metrics.get("words-second") or {}).get(c) is None] if second is not None else []
+    if len(missing) == len(CONDS):
         out.append(("words-second", f"the words in the pack's second script, {second}, weren't measured on any page, "
                                     f"so their bar of {SECOND_SCRIPT_FLOOR} wasn't checked"))
+    elif missing:
+        out.append((f"words-second ({', '.join(missing)})",
+                    f"the words in the pack's second script, {second}, weren't measured in {' and '.join(missing)}, so "
+                    f"their bar of {SECOND_SCRIPT_FLOOR} wasn't checked there and the manifest claims no figure for them"))
     return out
 
 
 def unmeasured(s: Mapping[str, Any], must: Sequence["MustSurvive"], languages: Sequence[str] = (),
                second: str | None = None) -> list[str]:
-    """The floors ``s`` couldn't be held against, because it has no figure for them in any condition: a
-    must-survive group, ``<group> in <language>``, ``words-<language>`` or ``words-second``."""
-    return [name for name, _line in _unmeasured(s, must, languages, second)]
+    """The floors ``s`` couldn't be held against, because it has no figure for them: a must-survive group,
+    ``<group> in <language>``, ``words-<language>`` or ``words-second``, followed by the conditions in
+    brackets when only some have none."""
+    return [name for name, _line in _unmeasured_groups(s, must) + _unmeasured_own(s, must, languages, second)]
 
 
 def unmeasured_lines(s: Mapping[str, Any], must: Sequence["MustSurvive"], languages: Sequence[str] = (),
                      second: str | None = None) -> list[str]:
     """``unmeasured`` as sentences."""
-    return [line for _name, line in _unmeasured(s, must, languages, second)]
+    return [line for _name, line in _unmeasured_groups(s, must) + _unmeasured_own(s, must, languages, second)]
+
+
+def own_unmeasured_lines(s: Mapping[str, Any], must: Sequence["MustSurvive"], languages: Sequence[str],
+                         second: str | None) -> list[str]:
+    """``unmeasured_lines`` without the groups' own, which ``kit report`` shows with their counts."""
+    return [line for _name, line in _unmeasured_own(s, must, languages, second)]
 
 
 def closest_sets(result: BenchResult, must: Sequence["MustSurvive"], n: int = CLOSEST) -> list[dict[str, Any]]:

@@ -139,7 +139,7 @@ def test_a_condition_with_too_few_read_characters_is_not_measurable(tmp_path: Pa
     assert s["must"]["double-acute"]["small"] is None
     assert s["must_coverage"]["double-acute"]["small"] == {"truth": 7 * 36 + 72, "read": 3, "survived": 3,
                                                            "measurable": False}
-    assert CH._floor_misses(s, [DOUBLE_ACUTE]) == [] and CH.unmeasured(s, [DOUBLE_ACUTE]) == []
+    assert CH._floor_misses(s, [DOUBLE_ACUTE]) == [] and CH.unmeasured(s, [DOUBLE_ACUTE]) == ["double-acute (small)"]
     nowhere = _set(1, pages, [""] * len(pages))
     assert all(v is None for v in nowhere["must"]["double-acute"].values())
     assert CH.unmeasured(nowhere, [DOUBLE_ACUTE]) == ["double-acute"]
@@ -555,7 +555,10 @@ def test_choose_reports_coverage_the_tie_break_and_a_group_measured_nowhere(tmp_
     assert sel["tie_break"]["lost"][0]["decided_by"] == "digits"
     assert "lost on higher worst-condition digit recall" in sel["tie_break"]["summary"]
     assert "set 1 (rapidocr[rapid-rec-latin])" in sel["tie_break"]["summary"]
-    assert out["warnings"] == [f"{KEY}: the must-survive group acute couldn't be measured in any condition (no "
+    assert out["warnings"] == [f"{KEY}: the must-survive group double-acute couldn't be measured in small (fewer than "
+                               "20 of its characters were inside words or spans the chosen set read there), so its "
+                               "floor wasn't checked there and the manifest claims no figure for it",
+                               f"{KEY}: the must-survive group acute couldn't be measured in any condition (no "
                                "condition had 20 of its characters inside words or spans the chosen set read), so "
                                "its floor wasn't checked"]
     manifest = json.loads((pdir / "manifest.json").read_text(encoding="utf-8"))
@@ -588,6 +591,18 @@ def test_report_shows_coverage_per_condition_and_the_digits_that_decided(tmp_pat
     tie = next(ln for ln in REP.pr_body(pdir).splitlines() if ln.startswith("- Tie-break"))
     assert ("set 1 (rapidocr[rapid-rec-latin]) scored 0.8730 with 1 engine at 2.000 s/page, digits 0.816 (scan), "
             "and lost on higher worst-condition digit recall") in tie
+    # Read in several languages, one of them with too few of the letters: said here too, not only by kit choose.
+    named = json.loads((pdir / "manifest.json").read_text(encoding="utf-8"))
+    named["languages"].append({"tag": "de", "iso639_3": "deu", "role": "primary"})
+    (pdir / "manifest.json").write_text(json.dumps(named), encoding="utf-8")
+    counts = {t: {"must": {"double-acute": {c: {"truth": n, "read": n, "survived": n, "measurable": n >= 20}
+                                            for c in CONDS}}} for t, n in (("hu", 100), ("de", 5))}
+    raw["platforms"][KEY]["sets"][0]["by_language"] = counts
+    raw["platforms"][KEY]["sets"][0]["metrics"].update({f"words-{t}": dict.fromkeys(CONDS, 0.97) for t in counts})
+    (pdir / B.BENCH_FILE).write_text(json.dumps(raw), encoding="utf-8")
+    body = REP.pr_body(pdir)
+    assert "- **Warning:** the must-survive group double-acute couldn't be measured on the German pages" in body
+    assert "on the Hungarian pages" not in body and body.count("couldn't be measured in any condition") == 1
     # The score alone decided: no tie-break line.
     raw = json.loads((pdir / B.BENCH_FILE).read_text(encoding="utf-8"))
     raw["platforms"][KEY]["sets"][1]["metrics"]["words"]["small"] = 0.80
@@ -785,6 +800,29 @@ def test_nineteen_letters_of_a_group_in_one_language_are_named_not_judged(tmp_pa
     assert CH.unmeasured(s, [umlauts], ("de", "sv")) == ["umlauts in sv"]
     (line,) = CH.unmeasured_lines(s, [umlauts], ("de", "sv"))
     assert line.startswith("the must-survive group umlauts couldn't be measured on the Swedish pages")
+    # In one condition only: the others were held against the floor, and that one is named.
+    row = s["by_language"]["sv"]["must"]["umlauts"]
+    row["clean"] = row["scan"] = {"truth": 20, "read": 20, "survived": 20, "measurable": True}
+    row["small"] = {"truth": 19, "read": 19, "survived": 0, "measurable": False}
+    assert CH._floor_misses(s, [umlauts]) == []
+    assert CH.unmeasured(s, [umlauts], ("de", "sv")) == ["umlauts in sv (small)"]
+    (line,) = CH.unmeasured_lines(s, [umlauts], ("de", "sv"))
+    assert "on the Swedish pages in small (fewer than 20" in line and line.endswith("wasn't checked for Swedish there")
+    # What holds for all pages together is said once, not again for each language.
+    for cov in (s["must_coverage"]["umlauts"], s["by_language"]["de"]["must"]["umlauts"]):
+        cov["small"] = {"truth": 19, "read": 19, "survived": 19, "measurable": False}
+    assert CH.unmeasured(s, [umlauts], ("de", "sv")) == ["umlauts (small)"]
+
+
+def test_letters_a_language_does_not_have_are_no_unchecked_floor(tmp_path: Path):
+    ring, dots = MustSurvive("ring", "åÅ", "word", 0.9), MustSurvive("dots", "äöÄÖ", "word", 0.9)
+    pages = _pages_in(tmp_path, {"da": " ".join(["små"] * 40), "sv": " ".join(["små", "kött"] * 40)})
+    s = _entry(0, pages, [p.truth for p in pages], [ring, dots], languages=("da", "sv"))
+    assert s["by_language"]["da"]["must"]["dots"]["clean"]["truth"] == 0
+    assert CH.unmeasured(s, [ring, dots], ("da", "sv")) == []
+    # A letter the language has and nobody read is another matter.
+    lost = _entry(0, pages, ["" if p.languages == ("da",) else p.truth for p in pages], [ring, dots], languages=("da", "sv"))
+    assert CH.unmeasured(lost, [ring, dots], ("da", "sv")) == ["ring in da"]
 
 
 THAI_LINE = "ข้อความตัวอย่างสำหรับการทดสอบ"
@@ -808,8 +846,14 @@ def test_a_thai_set_that_loses_the_english_lines_is_dropped(tmp_path: Path):
     assert CH.choose(B.BenchResult(KEY, {}, [loses, keeps]), []).chosen == 62
     with pytest.raises(CH.FloorFailed, match="the second script's words 0.0 in clean, the bar is 0.9"):
         CH.choose(B.BenchResult(KEY, {}, [loses]), [])
-    with pytest.raises(CH.FloorFailed, match="an override can't go below a floor"):
+    with pytest.raises(CH.FloorFailed) as exc:
         CH.choose(B.BenchResult(KEY, {}, [loses, keeps]), [], override=54, override_reason="Reads Thai better.")
+    line = "the second script's words 0.0 in clean, the bar is 0.9"
+    assert exc.value.message.startswith(f"set 54 misses a floor ({line}; ")
+    assert exc.value.message.endswith("an override can't go below a floor") and exc.value.detail["problems"][0] == line
+    with pytest.raises(CH.FloorFailed, match="set 54 didn't run"):
+        CH.choose(B.BenchResult(KEY, {}, [{**loses, "ok": False, "metrics": {}, "must": {}}, keeps]), [], override=54,
+                  override_reason="x")
 
 
 def test_the_second_scripts_words_are_added_up_over_the_mixed_pages():
@@ -819,6 +863,9 @@ def test_the_second_scripts_words_are_added_up_over_the_mixed_pages():
               S.PageScore("c", "scan", None, 1.0, None)]
     s = B._aggregate(scores, [], "trigrams", [], (), "Latin")
     assert s["metrics"]["words-second"] == {"clean": 0.75, "scan": None, "small": None}
+    assert CH.unmeasured(s, [], (), "Latin") == ["words-second (scan, small)"]
+    (line,) = CH.unmeasured_lines(s, [], (), "Latin")
+    assert "Latin, weren't measured in scan and small" in line and line.endswith("the manifest claims no figure for them")
     assert s["pages"][0]["second_counts"] == [10, 9]
 
 

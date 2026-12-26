@@ -7,7 +7,8 @@ the must-survive groups with their characters, the
 corpus (each text's title, source, revision and licence), the bench numbers per platform with the
 selection and its margin, and, from ``bench.json``, which set each platform reads with (and the sets
 merged into it), its must-survive coverage per condition (read / truth characters, with the
-conditions that aren't measurable marked and a warning for a group measurable nowhere) and, when the
+conditions that aren't measurable marked and a warning for a group measurable nowhere), a warning for each
+floor of one language or of the second script that couldn't be checked, and, when the
 tie-break decided, the digit figures that decided it; the numbers of the ``default`` reader set even
 when no benched platform reads with it, the supported platforms with no numbers yet, any override
 reason (flagged for review),
@@ -22,6 +23,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from .bench import BENCH_FILE, MANIFEST_FILE, PRIVATE_FILE, KitFileError, read_json, read_raw, use_label
@@ -220,6 +222,9 @@ def _selection_lines(pack_dir: Path, raw: Mapping[str, Any], plat: str, claim: M
     cov = _coverage_lines(found, must)
     if cov:
         lines += cov + [f"- {COVERAGE_NOTE.format(n=MIN_MEASURABLE)}"]
+    named = SimpleNamespace(languages=raw.get("languages") or (), scripts=raw.get("scripts") or ())
+    lines += [f"- **Warning:** {line}." for line in
+              CH.own_unmeasured_lines(found, must, B.primary_languages(named), B.second_script(named))]
     if (claim.get("selection") or {}).get("override_reason"):
         return lines
     try:

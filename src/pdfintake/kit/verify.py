@@ -160,7 +160,8 @@ def _bench_file_problems(data: Any) -> list[str]:
 def steps_findings(pack_dir: Path, manifest: "Manifest") -> tuple[list[str], list[str]]:
     """(problems, warnings) for the ``steps`` in ``bench.json``: a platform whose figures were made with
     other normalisers, repairs or fills than the manifest names is a problem; one that doesn't record
-    them (every bench from before they were) is a warning."""
+    them (every bench from before they were) is a warning, and so is a platform the manifest claims figures
+    for and ``bench.json`` has none of."""
     from . import bench as B
     from . import report as RP
 
@@ -180,6 +181,11 @@ def steps_findings(pack_dir: Path, manifest: "Manifest") -> tuple[list[str], lis
     warnings = [f"bench.json doesn't say which normalisers, repairs and fills its figures for {', '.join(silent)} were "
                 "made with, so they weren't compared with the manifest's; the next `pdfintake kit bench` records "
                 "them"] if silent else []
+    alone = sorted(set(manifest.bench.get("platforms") or {}) - set(plats)) if isinstance(plats, Mapping) else []
+    if alone:
+        warnings.append(f"bench.json has no figures for {', '.join(alone)}, but the manifest claims some, so nothing says "
+                        "which corpus, normalisers, repairs and fills those were made with; `pdfintake kit choose` "
+                        "refuses such a claim")
     return problems, warnings
 
 
@@ -592,7 +598,6 @@ def _rebench(pack_dir: Path, manifest: "Manifest", raw: Mapping[str, Any], wroot
              tolerance: Mapping[str, float]) -> dict[str, Any]:
     from . import bench as B
     from . import corpus as C
-    from . import render as R
 
     pack_id = manifest.id
     corpus = C.load(pack_dir / C.CORPUS_FILE)
@@ -601,8 +606,8 @@ def _rebench(pack_dir: Path, manifest: "Manifest", raw: Mapping[str, Any], wroot
     draft = B.installed_pack(manifest, files, wroot / pack_id / "pack")
     base = B.base_pack(pack_dir.parent, wroot, draft, download=True)
     fonts = [C.fetch_font(f, wroot / pack_id / "corpus-fonts") for f in corpus.fonts]
-    pages = R.render_pages(corpus, fonts, B.pages_dir(wroot, pack_id), seed=R.BENCH_SEED,
-                           cache=wroot / pack_id / "texts", scripts=manifest.scripts)
+    pages = B.render_pages(corpus, fonts, B.pages_dir(wroot, pack_id), cache=wroot / pack_id / "texts",
+                           scripts=manifest.scripts)
     rs = manifest.readers_for(key)
     result = B.bench(pages, draft, base, key, [rs])
     measured = result.sets[0]

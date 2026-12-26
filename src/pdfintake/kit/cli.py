@@ -461,7 +461,7 @@ def cmd_render(args: argparse.Namespace) -> dict[str, Any]:
         raise UsageError("kit_corpus_empty", "corpus.json pins no fonts yet; run `pdfintake kit corpus --font URL`")
     fonts = [C.fetch_font(f, work / pack_id / "corpus-fonts") for f in c.fonts]
     out = B.pages_dir(work, pack_id)
-    pages = R.render_pages(c, fonts, out, seed=R.BENCH_SEED, cache=work / pack_id / "texts", scripts=m.scripts)
+    pages = B.render_pages(c, fonts, out, cache=work / pack_id / "texts", scripts=m.scripts)
     kinds: dict[str, int] = {}
     for p in pages:
         kinds[p.kind] = kinds.get(p.kind, 0) + 1
@@ -538,15 +538,20 @@ def cmd_bench(args: argparse.Namespace) -> dict[str, Any]:
             merged[len(sets) - 1] = [int(x) for x in listed_merged[str(i)]]
     if not sets:
         raise KitFailed("kit_no_candidates", f"no candidate reader set loads on {key}")
+    # Read before the bench: the figures belong to these pages, whatever corpus.json holds when it ends.
+    pdir = B.pack_dir(packs, pack_id)
+    cfile = pdir / C.CORPUS_FILE
+    corpus_ref = C.corpus_ref(C.load(cfile)) if cfile.is_file() else "none"
+    drawn_from = B.pages_corpus(B.pages_dir(work, pack_id))
+    if drawn_from not in (None, corpus_ref):
+        raise UsageError("kit_pages_stale", "the bench pages were rendered from another corpus than corpus.json holds "
+                                            f"now; run `pdfintake kit render {pack_id}` again, then bench")
     result = B.bench(pages, pack, base, key, sets, workers=args.workers, progress=_progress(len(pages)),
                      merged=merged)
-    pdir = B.pack_dir(packs, pack_id)
     bfile = pdir / B.BENCH_FILE
     old = B.read_json(bfile, code="kit_bench_invalid", what="the bench results") if bfile.is_file() else {}
     if not isinstance(old, dict):
         raise B.KitFileError("kit_bench_invalid", f"{bfile} must hold a JSON object")
-    cfile = pdir / C.CORPUS_FILE
-    corpus_ref = C.corpus_ref(C.load(cfile)) if cfile.is_file() else "none"
     if old.get("corpus") not in (None, corpus_ref) or old.get("kit") not in (None, B.KIT_VERSION):
         old = {}                     # a new corpus or another kit: older platforms' numbers no longer compare
     plats = dict(old.get("platforms") or {})
@@ -564,7 +569,10 @@ def cmd_bench(args: argparse.Namespace) -> dict[str, Any]:
         below = _floor_problems(s, m.must_survive, B.primary_languages(m))
         return {"floors_ok": not below, **({"below_floor": below} if below else {})}
 
-    return {"platform": key, "bench": str(bfile), "pages": len(pages), "candidates": info,
+    # A folder rendered by an older kit doesn't say which corpus its pages are from.
+    unknown = [] if drawn_from else [f"the bench pages don't say which corpus they were rendered from; run `pdfintake "
+                                     f"kit render {pack_id}` and bench again if corpus.json changed since"]
+    return {"platform": key, "bench": str(bfile), "pages": len(pages), "candidates": info, "warnings": unknown,
             "sets": [{"index": s["index"], "ok": s.get("ok"), "engines": s["engines"],
                       "uses": [B.use_label(u) for u in (s.get("reader_set") or {}).get("engines") or ()],
                       "pick": ((s.get("reader_set") or {}).get("pick") or {}).get("rule"), "score": set_score(s),
@@ -606,13 +614,14 @@ def _progress(n_pages: int):
 
 def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
     from ..langpacks import manifest as M
+    from ..record import language_name
     from . import bench as B
     from . import choose as CH
     from . import corpus as C
 
     packs, _work, pack_id = _ctx(args)
     pdir = B.pack_dir(packs, pack_id)
-    m, raw, _path = B.load_manifest(packs, pack_id)
+    m, raw, path = B.load_manifest(packs, pack_id)
     bfile = pdir / B.BENCH_FILE
     if not bfile.is_file():
         raise UsageError("kit_no_bench", f"{bfile} is missing; run `pdfintake kit bench` first")
@@ -628,7 +637,8 @@ def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
                                             f"({B.KIT_VERSION}) measures differently; run `pdfintake kit bench "
                                             f"{pack_id}` again (after `kit candidates`), then choose")
     cfile = pdir / C.CORPUS_FILE
-    corpus_ref = C.corpus_ref(C.load(cfile)) if cfile.is_file() else "none"
+    corpus = C.load(cfile) if cfile.is_file() else None
+    corpus_ref = C.corpus_ref(corpus) if corpus is not None else "none"
     if data.get("corpus") != corpus_ref:
         raise UsageError("kit_bench_stale", "bench.json was made with another corpus than corpus.json holds now; run "
                                             f"`pdfintake kit render {pack_id}` and `pdfintake kit bench {pack_id}` "
@@ -644,15 +654,30 @@ def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
         if differs:
             raise UsageError("kit_bench_stale", f"the {plat} bench was made with other normalisers, repairs or fills "
                                                 f"than the manifest names now ({differs}); {again}")
+    languages, second = B.primary_languages(m), B.second_script(m)
     for plat, r in sorted(results.items()):
         # A must-survive group the bench never measured (named after it ran) would pass every floor
         # unmeasured, so the bench is stale, not passed. A group measured as None (the corpus has
-        # none of its characters) is a different matter, and stays the policy's.
+        # none of its characters) is a different matter, and stays the policy's. A primary language and
+        # the second script are the same: a bench that knew of them has their blocks and counts, even empty.
         ran = [s for s in r.sets if s.get("ok")]
         stale = [ms.name for ms in m.must_survive if ran and not any(ms.name in (s.get("must") or {}) for s in ran)]
         if stale:
             raise UsageError("kit_bench_stale", f"the {plat} bench has no numbers for the must-survive group(s) "
                                                 f"{', '.join(stale)}; run `pdfintake kit bench {pack_id}` again")
+        late = [t for t in languages if ran and all(t not in (s.get("by_language") or {}) for s in ran)]
+        if late:
+            no_text = [t for t in late if corpus is None or all(t != x.lang for x in corpus.texts)]
+            first = (f"pin texts in {', '.join(language_name(t) for t in no_text)} (`pdfintake kit corpus {pack_id} "
+                     f"--lang {no_text[0]}`), run `pdfintake kit render {pack_id}` and then " if no_text else "run ")
+            raise UsageError("kit_bench_stale", f"the {plat} bench was made before the manifest named "
+                                                f"{', '.join(language_name(t) for t in late)} among several primary "
+                                                f"languages, so it has no figures of their own; {first}`pdfintake kit "
+                                                f"bench {pack_id}` on {plat} again, then choose")
+        if second and ran and not any("second_counts" in p for s in ran for p in s.get("pages") or ()):
+            raise UsageError("kit_bench_stale", f"the {plat} bench was made before the words in the pack's second script, "
+                                                f"{second}, were counted; run `pdfintake kit bench {pack_id}` on {plat} "
+                                                "again, then choose")
     overrides: dict[str, int] = {}
     for spec in args.override or ():
         plat, _, idx = spec.partition("=")
@@ -661,7 +686,6 @@ def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
         overrides[plat] = int(idx)
     if overrides and not (args.override_reason or "").strip():
         raise UsageError("kit_override_reason", "an override needs --override-reason")
-    languages, second = B.primary_languages(m), B.second_script(m)
     selections = {p: CH.choose(r, m.must_survive, languages=languages, override=overrides.get(p),
                                override_reason=args.override_reason if p in overrides else None)
                   for p, r in results.items()}
@@ -675,6 +699,16 @@ def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
                                            f"this kit chooses with {CH.POLICY} only; bench.json has no {plat} numbers "
                                            f"to choose them again: bench on {plat}, then run `pdfintake kit choose "
                                            f"{pack_id}` again")
+    kept_claims = [p for p in sorted(out["bench"].get("platforms") or {}) if p not in results]
+    if kept_claims:
+        # Such a claim says nothing about its corpus or its steps, and `kit bench` on a changed corpus drops
+        # the other platforms from bench.json, so it would stand under a corpus nobody measured it with.
+        where = ", ".join(kept_claims)
+        raise UsageError("kit_bench_stale", f"the manifest claims figures for {where}, and bench.json has none, so "
+                                            "nothing says that they were made with this corpus and these normalisers, "
+                                            f"repairs and fills; run `pdfintake kit bench {pack_id}` on {where}, or "
+                                            f"take the entry for {where} out of bench.platforms in {path.name}, then "
+                                            "choose")
     mfile = pdir / B.MANIFEST_FILE
     kept = CH.carry_over(out, B.read_raw(mfile)[1] if mfile.is_file() else None)
     dropped = CH.prune_models(out)

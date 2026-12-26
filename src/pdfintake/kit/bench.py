@@ -71,6 +71,7 @@ KIT_VERSION = "1.1"
 DRAFT_FILE = "manifest.draft.json"
 MANIFEST_FILE = "manifest.json"
 BENCH_FILE = "bench.json"
+PAGES_CORPUS_FILE = "corpus-ref.json"      # beside the rendered pages: the corpus they were drawn from
 PRIVATE_FILE = "bench.private.json"
 # Per pick rule, so no rule's sets crowd out another's. 56 is what a pack with three Tesseract models
 # proposes for its largest rule, so none of its sets is cut (40 cut 28 of them).
@@ -117,6 +118,30 @@ def files_dir(work: Path, pack_id: str) -> Path:
 
 def pages_dir(work: Path, pack_id: str) -> Path:
     return Path(work) / pack_id / "pages"
+
+
+def render_pages(corpus: Any, fonts: Sequence[Path], outdir: Path, *, cache: Path,
+                 scripts: Sequence[str]) -> list["BenchPage"]:
+    """The kit commands' ``render.render_pages``. It leaves the corpus's digest beside the pages, so that
+    ``kit bench`` never writes the digest of a corpus over the figures of another one's pages."""
+    from . import corpus as C
+    from . import render as R
+
+    note = Path(outdir) / PAGES_CORPUS_FILE
+    note.unlink(missing_ok=True)                 # a render that stops halfway leaves pages of no one corpus
+    pages = R.render_pages(corpus, fonts, outdir, seed=R.BENCH_SEED, cache=cache, scripts=scripts)
+    note.parent.mkdir(parents=True, exist_ok=True)
+    write_json(note, {"corpus": C.corpus_ref(corpus)})
+    return pages
+
+
+def pages_corpus(outdir: Path) -> str | None:
+    """The digest ``render_pages`` left beside the pages, or None when there is none."""
+    note = Path(outdir) / PAGES_CORPUS_FILE
+    if not note.is_file():
+        return None
+    data = read_json(note, code="kit_no_pages", what="the note on the bench pages' corpus")
+    return str(data.get("corpus")) if isinstance(data, dict) else None
 
 
 def manifest_file(pdir: Path, *, draft: bool = True) -> Path:

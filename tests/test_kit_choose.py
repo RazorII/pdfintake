@@ -21,6 +21,8 @@ from pdfintake.kit import bench as B
 from pdfintake.kit import choose as CH
 from pdfintake.kit import cli
 from pdfintake.kit import render as R
+from pdfintake.kit import report as RP
+from pdfintake.kit import verify as V
 from pdfintake.langpacks import manifest as M
 from pdfintake.types import OsdResult
 from pdfintake.ocr import fills, pipeline, textfix
@@ -430,7 +432,6 @@ def test_the_candidate_ceiling_applies_per_rule_and_is_reported(tmp_path: Path, 
 
 def test_a_failed_set_keeps_only_its_error_code_in_bench_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from pdfintake.errors import PackError
-    from pdfintake.kit import verify as V
     from pdfintake.ocr import pipeline
 
     packs, work, _web = fake_pack(tmp_path, monkeypatch)
@@ -553,6 +554,57 @@ def test_a_language_without_a_page_stops_the_choice():
     part = _four(0, dict.fromkeys(FOUR, 0.99))
     part["metrics"]["words-da"]["scan"] = None
     assert CH.missing_languages(part, FOUR) == ["da"]
+
+
+def test_only_primary_languages_get_figures_of_their_own():
+    m = M.parse((FIXTURE_PACKS / "en" / "manifest.json").read_bytes())
+    import dataclasses
+
+    def tags(*roles: tuple[str, str]) -> tuple[str, ...]:
+        return B.primary_languages(dataclasses.replace(m, languages=tuple({"tag": t, "role": r} for t, r in roles)))
+
+    assert tags(("de", "primary"), ("en", "secondary")) == ()
+    assert tags(("de", "primary"), ("fr", "primary"), ("en", "secondary")) == ("de", "fr")
+
+
+LATIN_PAGES = ("--wikipedia", "Q1", "--font", FONT_URL, "--font", FONT2_URL)
+
+
+def _two_language_pack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                       capsys: pytest.CaptureFixture[str]) -> tuple[Path, tuple[str, ...]]:
+    """A pack for English and German with texts in both and one prose page, which is in English."""
+    packs, work, _web = fake_pack(tmp_path, monkeypatch, texts=["example words here"])
+    mfile = packs / "en" / "manifest.json"
+    raw = json.loads(mfile.read_text(encoding="utf-8"))
+    raw["languages"].append({"tag": "de", "iso639_3": "deu", "role": "primary"})
+    mfile.write_text(json.dumps(raw), encoding="utf-8")
+    common = ("en", "--packs", str(packs), "--work", str(work), "--json")
+    for argv in (("corpus", *common, *LATIN_PAGES, "--pages", "prose=1,form=0,microprint=0,mixed_script=0"),
+                 ("corpus", *common, "--lang", "de", "--wikipedia", "Q2"), ("render", *common)):
+        code, out = _run(capsys, "kit", *argv)
+        assert code == 0, out
+    return packs / "en", common
+
+
+def test_every_command_asks_for_every_primary_language(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                       capsys: pytest.CaptureFixture[str]):
+    """German is in the manifest and on no page: the bench says so, and neither the choice nor a re-bench passes."""
+    pdir, common = _two_language_pack(tmp_path, monkeypatch, capsys)
+    code, out = _run(capsys, "kit", "bench", *common, "--offline", "--current-only")
+    assert code == 0 and CH.missing_line("de") in out["sets"][0]["below_floor"], out
+    assert out["sets"][0]["floors_ok"] is False
+    # Whatever else was read, it was read well: the missing language alone stops the choice.
+    bench = json.loads((pdir / B.BENCH_FILE).read_text(encoding="utf-8"))
+    for name in ("words", "words-en"):
+        bench["platforms"][KEY]["sets"][0]["metrics"][name] = dict.fromkeys(CONDS, 0.99)
+    (pdir / B.BENCH_FILE).write_text(json.dumps(bench), encoding="utf-8")
+    before = (pdir / "manifest.json").read_bytes()
+    code, out = _run(capsys, "kit", "choose", *common)
+    assert code == 6 and out["error"]["problems"] == [CH.missing_line("de")], out
+    assert (pdir / "manifest.json").read_bytes() == before
+    monkeypatch.setattr(V, "_check_manifest", lambda *a: [])              # it has no canary yet
+    code, out = _run(capsys, "kit", "verify", *common, "--rebench")
+    assert code == 6 and CH.missing_line("de") in out["rebench"]["floors"], out
 
 
 def test_the_bench_gives_each_language_and_the_second_script_their_figures(tmp_path: Path,
@@ -758,6 +810,123 @@ def test_the_steps_hash_is_of_the_manifest_not_of_its_file(tmp_path: Path):
     whole = ('{"fills":[{"name":"numbers","params":{"min_digits":3,"min_score":0.6},"version":2}],'
              '"normalize":["nfc"],"repairs":[]}')
     assert want["sha256"] == hashlib.sha256(whole.encode("utf-8")).hexdigest()
+    # Letters outside ASCII stand in it as they are, in UTF-8: escaped, every such pack's bench would be stale.
+    pdir = _hu_pack(tmp_path, fills=[], repairs=[{"name": "diacritic_word", "version": 2, "params": {
+        "source": "rapidocr", "table": {"ä": ["a", "á"], "ß": ["ss"]}, "languages": ["de"], "never": "őű",
+        "context": ["für"]}}])
+    whole = ('{"fills":[],"normalize":["nfc"],"repairs":[{"name":"diacritic_word","params":{"context":["für"],'
+             '"languages":["de"],"never":"őű","source":"rapidocr","table":{"ß":["ss"],"ä":["a","á"]}},"version":2}]}')
+    assert steps_in(pdir)["sha256"] == hashlib.sha256(whole.encode("utf-8")).hexdigest()
+
+
+def _benched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+             capsys: pytest.CaptureFixture[str]) -> tuple[Path, tuple[str, ...]]:
+    """The fake pack rendered and benched here on one prose page; its folder and the commands' arguments."""
+    packs, work, _web = fake_pack(tmp_path, monkeypatch, texts=["example 4521"])
+    common = ("en", "--packs", str(packs), "--work", str(work), "--json")
+    for argv in (("corpus", *common, *LATIN_PAGES, "--pages", "prose=1,form=0,microprint=0,mixed_script=0"),
+                 ("render", *common), ("bench", *common, "--offline", "--current-only")):
+        code, out = _run(capsys, "kit", *argv)
+        assert code == 0, out
+    return packs / "en", common
+
+
+def _more_prose(pdir: Path) -> None:
+    from pdfintake.kit import corpus as C
+
+    raw = json.loads((pdir / C.CORPUS_FILE).read_text(encoding="utf-8"))
+    raw["pages"]["prose"] += 1
+    (pdir / C.CORPUS_FILE).write_text(json.dumps(raw), encoding="utf-8")
+
+
+def test_a_claim_bench_json_no_longer_covers_makes_choose_refuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                 capsys: pytest.CaptureFixture[str]):
+    """Another corpus empties bench.json of the other platforms. Their old claims would stand under the new
+    corpus's digest as soon as one platform is benched again."""
+    pdir, common = _benched(tmp_path, monkeypatch, capsys)
+    other = next(p.key for p in platforms.PLATFORMS if p.supported and p.key != KEY)
+    assert _run(capsys, "kit", "bench", *common, "--offline", "--current-only", "--platform", other)[0] == 0
+    code, out = _run(capsys, "kit", "choose", *common)
+    assert code == 0 and set(out["selections"]) == {KEY, other}, out
+    _more_prose(pdir)
+    for argv in (("render", *common), ("bench", *common, "--offline", "--current-only")):
+        assert _run(capsys, "kit", *argv)[0] == 0
+    assert list(json.loads((pdir / B.BENCH_FILE).read_text(encoding="utf-8"))["platforms"]) == [KEY]
+    before = (pdir / "manifest.json").read_bytes()
+    for extra in ((), ("--override", f"{KEY}=0", "--override-reason", "Made up.")):
+        code, out = _run(capsys, "kit", "choose", *common, *extra)
+        assert code == 2 and out["error"]["code"] == "kit_bench_stale", out
+        assert f"the manifest claims figures for {other}, and bench.json has none" in out["error"]["message"]
+        assert f"`pdfintake kit bench en` on {other}" in out["error"]["message"]
+    assert (pdir / "manifest.json").read_bytes() == before
+    _code, out = _run(capsys, "kit", "verify", *common)
+    assert not any("bench.json" in p for p in out["problems"])
+    # The two ways out it names: bench there too, or claim nothing for it.
+    raw = json.loads(before)
+    del raw["bench"]["platforms"][other]
+    (pdir / "manifest.json").write_text(json.dumps(raw), encoding="utf-8")
+    assert _run(capsys, "kit", "choose", *common)[0] == 0
+    (pdir / "manifest.json").write_bytes(before)
+    assert _run(capsys, "kit", "bench", *common, "--offline", "--current-only", "--platform", other)[0] == 0
+    assert _run(capsys, "kit", "choose", *common)[0] == 0
+
+
+def test_pages_of_another_corpus_are_not_benched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                 capsys: pytest.CaptureFixture[str]):
+    pdir, common = _benched(tmp_path, monkeypatch, capsys)
+    bench = ("kit", "bench", *common, "--offline", "--current-only")
+    before = (pdir / B.BENCH_FILE).read_bytes()
+    _more_prose(pdir)
+    code, out = _run(capsys, *bench)
+    assert code == 2 and out["error"]["code"] == "kit_pages_stale" and "`pdfintake kit render en`" in out["error"]["message"]
+    assert (pdir / B.BENCH_FILE).read_bytes() == before
+    # A re-bench draws the corpus's pages into the same folder, and says so as `kit render` does.
+    monkeypatch.setattr(V, "_check_manifest", lambda *a: [])              # it has no canary yet
+    assert _run(capsys, "kit", "verify", *common, "--rebench")[1]["rebench"]["measured"]
+    code, out = _run(capsys, *bench)
+    assert code == 0 and out["pages"] == 6 and out["warnings"] == [], out
+    # A folder from before the pages named their corpus is read, with a word about it.
+    (B.pages_dir(Path(common[4]), "en") / B.PAGES_CORPUS_FILE).unlink()
+    code, out = _run(capsys, *bench)
+    assert code == 0 and "don't say which corpus" in out["warnings"][0], out
+
+
+def test_the_corpus_is_the_one_the_bench_started_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                      capsys: pytest.CaptureFixture[str]):
+    pdir, common = _benched(tmp_path, monkeypatch, capsys)
+    started_with = json.loads((pdir / B.BENCH_FILE).read_text(encoding="utf-8"))["corpus"]
+    real = pipeline.read_pages
+
+    def edits(*a: Any, **k: Any) -> Any:
+        _more_prose(pdir)
+        return real(*a, **k)
+
+    monkeypatch.setattr(pipeline, "read_pages", edits)
+    code, out = _run(capsys, "kit", "bench", *common, "--offline", "--current-only")
+    assert code == 0, out
+    assert json.loads((pdir / B.BENCH_FILE).read_text(encoding="utf-8"))["corpus"] == started_with
+    code, out = _run(capsys, "kit", "choose", *common)
+    assert code == 2 and "another corpus" in out["error"]["message"], out
+
+
+def test_a_language_made_primary_after_the_bench_makes_choose_refuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                     capsys: pytest.CaptureFixture[str]):
+    """The pages may be there; the bench just didn't count them per language. A language without a text needs one."""
+    pdir, common = _two_language_pack(tmp_path, monkeypatch, capsys)
+    assert _run(capsys, "kit", "bench", *common, "--offline", "--current-only")[0] == 0
+    bench = json.loads((pdir / B.BENCH_FILE).read_text(encoding="utf-8"))
+    for s in bench["platforms"][KEY]["sets"]:                          # as benched while English was the only one
+        del s["by_language"], s["metrics"]["words-en"]
+    (pdir / B.BENCH_FILE).write_text(json.dumps(bench), encoding="utf-8")
+    code, out = _run(capsys, "kit", "choose", *common)
+    assert code == 2 and out["error"]["code"] == "kit_bench_stale", out
+    assert "before the manifest named English, German among several primary languages" in out["error"]["message"]
+    assert "own; run `pdfintake kit bench en` on" in out["error"]["message"]
+    raw = json.loads((pdir / "manifest.json").read_text(encoding="utf-8"))
+    raw["languages"].append({"tag": "fr", "iso639_3": "fra", "role": "primary"})
+    (pdir / "manifest.json").write_text(json.dumps(raw), encoding="utf-8")
+    code, out = _run(capsys, "kit", "choose", *common)
+    assert code == 2 and "own; pin texts in French (`pdfintake kit corpus en --lang fr`)" in out["error"]["message"], out
 
 
 # --------------------------------------------------------------------------- the packs as they are
@@ -777,6 +946,9 @@ def test_choose_picks_what_each_pack_ships(pack: str, tmp_path: Path, capsys: py
     pdir, shipped, bench = _real_pack(tmp_path, pack)
     for res in bench["platforms"].values():
         res.setdefault("steps", steps_in(pdir))
+        if pack == "th":                    # and that the second script's words were looked for on each page
+            for page in (p for s in res["sets"] for p in s.get("pages") or ()):
+                page.setdefault("second_counts", None)
     (pdir / B.BENCH_FILE).write_text(json.dumps(bench), encoding="utf-8")
     code, out = _run(capsys, "kit", "choose", pack, "--packs", str(pdir.parent))
     assert code == 0, out
@@ -787,12 +959,15 @@ def test_choose_picks_what_each_pack_ships(pack: str, tmp_path: Path, capsys: py
 def test_an_old_thai_bench_names_what_it_never_measured_and_is_refused(tmp_path: Path,
                                                                       capsys: pytest.CaptureFixture[str]):
     """Figures from before the English lines were scored: no miss, because nothing was measured, but named.
-    ``kit choose`` refuses them all the same, because such a file has no ``steps`` either."""
+    ``kit choose`` refuses them all the same, because such a file has no ``steps`` either, and with ``steps``
+    (Latin named after the bench) because its pages have no counts of the second script."""
     pdir, _shipped, bench = _real_pack(tmp_path, "th")
     for res in bench["platforms"].values():
         res.pop("steps", None)
         for s in res["sets"]:
             (s.get("metrics") or {}).pop("words-second", None)
+            for page in s.get("pages") or ():
+                page.pop("second_counts", None)
     (pdir / B.BENCH_FILE).write_text(json.dumps(bench), encoding="utf-8")
     argv = ("kit", "choose", "th", "--packs", str(pdir.parent))
     code, out = _run(capsys, *argv)
@@ -801,7 +976,19 @@ def test_an_old_thai_bench_names_what_it_never_measured_and_is_refused(tmp_path:
         res["steps"] = steps_in(pdir)
         assert not any(x["name"] == "words-second" for s in res["sets"] for x in CH._floor_misses(s, []))
     (pdir / B.BENCH_FILE).write_text(json.dumps(bench), encoding="utf-8")
+    plat = sorted(bench["platforms"])[0]
+    for extra in ((), ("--override", f"{plat}=0", "--override-reason", "Made up.")):
+        code, out = _run(capsys, *argv, *extra)
+        assert code == 2 and out["error"]["code"] == "kit_bench_stale", out
+        assert "before the words in the pack's second script, Latin, were counted" in out["error"]["message"]
+        assert f"`pdfintake kit bench th` on {plat} again" in out["error"]["message"]
+    # Looked for and not there: the pages hold no word of it, and a new bench wouldn't change that.
+    for page in (p for res in bench["platforms"].values() for s in res["sets"] for p in s.get("pages") or ()):
+        page["second_counts"] = None
+    (pdir / B.BENCH_FILE).write_text(json.dumps(bench), encoding="utf-8")
     code, out = _run(capsys, *argv)
     assert code == 0, out
+    line = CH.unmeasured_lines({}, [], (), "Latin")[0]
+    assert f"- **Warning:** {line}." in RP.pr_body(pdir)
     assert [w for w in out["warnings"] if "second script, Latin, weren't measured on any page" in w] == [
-        f"{p}: {CH.unmeasured_lines({}, [], (), 'Latin')[0]}" for p in sorted(bench["platforms"])]
+        f"{p}: {line}" for p in sorted(bench["platforms"])]

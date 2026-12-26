@@ -472,6 +472,19 @@ def test_kit_verify_compares_the_steps_and_only_warns_about_an_old_bench(tmp_pat
     assert "(the settings of numbers or ids)" in problem and "`pdfintake kit choose hu`" in problem
 
 
+def test_kit_verify_names_a_claim_bench_json_has_no_figures_for(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    pdir = _with_bench(tmp_path, steps_in(FIXTURE_PACKS / "hu"))
+    raw = json.loads((pdir / "manifest.json").read_text(encoding="utf-8"))
+    claim = {"metrics": {"words": [0.97, 0.96, 0.9]}, "worst_page": 0.4, "seconds_per_page": 1.0,
+             "selection": {"policy": "maximin-v2", "margin": 0.0}}
+    raw["bench"]["platforms"] = {MAC: claim, "linux-x86_64": claim}
+    (pdir / "manifest.json").write_text(json.dumps(raw), encoding="utf-8")
+    code, out = _run(capsys, "kit", "verify", "hu", "--packs", str(pdir.parent), "--work", str(tmp_path / "w"))
+    assert code == 0, out
+    (line,) = [w for w in out["warnings"] if w.startswith("bench.json")]
+    assert line.startswith("bench.json has no figures for linux-x86_64, but the manifest claims some")
+
+
 @pytest.mark.parametrize("pack", sorted(p.parent.name for p in REAL_PACKS.glob("*/manifest.json")))
 def test_a_pack_benched_before_steps_only_gets_a_warning(pack: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     code, out = _run(capsys, "kit", "verify", pack, "--packs", str(REAL_PACKS), "--work", str(tmp_path))

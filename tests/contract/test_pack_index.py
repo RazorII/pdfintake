@@ -334,6 +334,19 @@ FW_SAMPLES = {
     "th": ["น้ำปกคลุมพื้นผิวโลกส่วนใหญ่ และมหาสมุทรเก็บน้ำไว้เกือบทั้งหมด",
            "ดวงจันทร์ไม่มีแสงในตัวเอง แต่สะท้อนแสงจากดวงอาทิตย์",
            "การทำขนมปังใช้เพียงแป้ง น้ำ เกลือ และเวลาเล็กน้อย"],
+    # Bokmål, Nynorsk and Danish: "meg" and "nem" are Hungarian words too
+    "nor": ["Vannet i elvene renner til slutt ut i havet, der det fordamper og blir til regn.",
+            "Månen lyser ikke selv, den sender bare lyset fra sola tilbake.",
+            "Kan du lære meg å spille sjakk før ferien begynner?",
+            "Vatnet i elvane renn til slutt ut i havet, der det fordampar og blir til regn.",
+            "Månen lyser ikkje sjølv, han sender berre lyset frå sola attende.",
+            "Eit godt brød treng berre mjøl, vatn, salt og litt tid.",
+            "Vandet i floderne løber til sidst ud i havet, hvor det fordamper og bliver til regn.",
+            "Månen lyser ikke selv, den sender kun solens lys tilbage.",
+            "Opskriften er nem og kræver kun mel, vand, salt og lidt tid."],
+    "sv": ["Vattnet i floderna rinner till slut ut i havet, där det avdunstar och blir till regn.",
+           "Månen lyser inte själv, den skickar bara tillbaka solens ljus.",
+           "Ett gott bröd behöver bara mjöl, vatten, salt och lite tid."],
 }
 
 

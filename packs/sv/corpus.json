@@ -1,0 +1,231 @@
+{
+  "corpus_id": "public-v1",
+  "texts": [
+    {
+      "source": "wikipedia",
+      "lang": "sv",
+      "title": "Vatten",
+      "revid": 59984869,
+      "url": "https://sv.wikipedia.org/w/index.php?oldid=59984869&action=raw",
+      "sha256": "7264586b6caf053f167fba7858927e6ba6d43e707fc31edb8091a584c37843a0",
+      "licence": "CC-BY-SA-4.0"
+    },
+    {
+      "source": "wikipedia",
+      "lang": "sv",
+      "title": "Schack",
+      "revid": 59975321,
+      "url": "https://sv.wikipedia.org/w/index.php?oldid=59975321&action=raw",
+      "sha256": "7ae684a110f0af7193d75d9248eb0b5719cf0cd150680ee39f7c60c617dfd225",
+      "licence": "CC-BY-SA-4.0"
+    },
+    {
+      "source": "wikipedia",
+      "lang": "sv",
+      "title": "Månen",
+      "revid": 59944189,
+      "url": "https://sv.wikipedia.org/w/index.php?oldid=59944189&action=raw",
+      "sha256": "0c100da90151dbcfcfd7c9bb73eba97cf4f0ae7aefaa20703a57eeeabcb6b91e",
+      "licence": "CC-BY-SA-4.0"
+    },
+    {
+      "source": "wikipedia",
+      "lang": "sv",
+      "title": "Vulkan",
+      "revid": 59885497,
+      "url": "https://sv.wikipedia.org/w/index.php?oldid=59885497&action=raw",
+      "sha256": "a9480c9d773ba53434c70185456761333500e651c5cafa58de210f545997ab13",
+      "licence": "CC-BY-SA-4.0"
+    }
+  ],
+  "fonts": [
+    {
+      "family": "NotoSans",
+      "url": "https://github.com/notofonts/notofonts.github.io/raw/28b15b4b43b7bed62b5cf6e6b0b5ff5846270535/fonts/NotoSans/unhinted/ttf/NotoSans-Regular.ttf",
+      "sha256": "f3961a9cde016d41a4879aecda1474d3a36d6bf54fa0e4643de029cc2248b0e8",
+      "bytes": 431364,
+      "licence": "OFL-1.1"
+    },
+    {
+      "family": "NotoSerif",
+      "url": "https://github.com/notofonts/notofonts.github.io/raw/28b15b4b43b7bed62b5cf6e6b0b5ff5846270535/fonts/NotoSerif/unhinted/ttf/NotoSerif-Regular.ttf",
+      "sha256": "a15cfbbc1539d707115111d672d590a3d70d4f74b4c0a315956da20ae19a14e1",
+      "bytes": 482540,
+      "licence": "OFL-1.1"
+    },
+    {
+      "family": "NotoSansThai",
+      "url": "https://github.com/notofonts/notofonts.github.io/raw/6da9d59fd18f429cb8dbfa87e87669204f77ddab/fonts/NotoSansThai/unhinted/ttf/NotoSansThai-Regular.ttf",
+      "sha256": "d4303fe9c63ebb72759ca8b6d2040c8ae81689f7d08d7b91c656154382b49313",
+      "bytes": 20960,
+      "licence": "OFL-1.1"
+    }
+  ],
+  "pages": {
+    "prose": 4,
+    "form": 2,
+    "microprint": 2,
+    "mixed_script": 1
+  },
+  "sweep_mixed": {
+    "script": "Thai",
+    "pages": 2,
+    "font": "NotoSansThai"
+  },
+  "scans": [
+    {
+      "lang": "sv",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/9/96/Beowulf_och_Bjarke_%28C_W_von_Sydow_1922%29.pdf",
+      "sha256": "2fac86d93b393b41cd07686632dcf2fba620b4817b4c2321a123952ed68f0be9",
+      "bytes": 25122957,
+      "file_licence": "public-domain",
+      "page": 25,
+      "wiki": "sv",
+      "title": "Sida:Beowulf och Bjarke (C W von Sydow 1922).pdf/25",
+      "revid": 607311,
+      "text_sha256": "affa2fcd0645a41343d940e52cef49439b5e5c461d2152fab9d7579e6458f3ba",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "sv",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/9/96/Beowulf_och_Bjarke_%28C_W_von_Sydow_1922%29.pdf",
+      "sha256": "2fac86d93b393b41cd07686632dcf2fba620b4817b4c2321a123952ed68f0be9",
+      "bytes": 25122957,
+      "file_licence": "public-domain",
+      "page": 30,
+      "wiki": "sv",
+      "title": "Sida:Beowulf och Bjarke (C W von Sydow 1922).pdf/30",
+      "revid": 607317,
+      "text_sha256": "2c9945d94c0a237b32d21c0343cee1a3dea65a67f6835fb72ca256d124e623cb",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "sv",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/9/96/Beowulf_och_Bjarke_%28C_W_von_Sydow_1922%29.pdf",
+      "sha256": "2fac86d93b393b41cd07686632dcf2fba620b4817b4c2321a123952ed68f0be9",
+      "bytes": 25122957,
+      "file_licence": "public-domain",
+      "page": 38,
+      "wiki": "sv",
+      "title": "Sida:Beowulf och Bjarke (C W von Sydow 1922).pdf/38",
+      "revid": 607325,
+      "text_sha256": "271f09f2863fa6858533ba01dc500879272cf857c78691ae753c2293781e0ed6",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "sv",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/5/5a/B_Lidforss_August_Strindberg_1910.pdf",
+      "sha256": "5f90edb7cfee6e7e98548ffcbde0a3fa15639f4b84cc4ece06bd8f81e3d4039d",
+      "bytes": 43256445,
+      "file_licence": "public-domain",
+      "page": 12,
+      "wiki": "sv",
+      "title": "Sida:B Lidforss August Strindberg 1910.pdf/12",
+      "revid": 582405,
+      "text_sha256": "ddabaacbf865546fbb357b7f2fa33a77200cf55f1f8863ce801176c2ba9cf95a",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "sv",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/5/5a/B_Lidforss_August_Strindberg_1910.pdf",
+      "sha256": "5f90edb7cfee6e7e98548ffcbde0a3fa15639f4b84cc4ece06bd8f81e3d4039d",
+      "bytes": 43256445,
+      "file_licence": "public-domain",
+      "page": 20,
+      "wiki": "sv",
+      "title": "Sida:B Lidforss August Strindberg 1910.pdf/20",
+      "revid": 582433,
+      "text_sha256": "7437529c87c660601f6be3fa46b7ba2b717c5682d77131f7410f527a673d1a3a",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "sv",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/5/5a/B_Lidforss_August_Strindberg_1910.pdf",
+      "sha256": "5f90edb7cfee6e7e98548ffcbde0a3fa15639f4b84cc4ece06bd8f81e3d4039d",
+      "bytes": 43256445,
+      "file_licence": "public-domain",
+      "page": 22,
+      "wiki": "sv",
+      "title": "Sida:B Lidforss August Strindberg 1910.pdf/22",
+      "revid": 582435,
+      "text_sha256": "4c582badf62dc832e14e5c85f96ede300c5f32af055389687000d3b896ea8b63",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "sv",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/a1/Flickf%C3%B6rbundet_Silverkorset_1927.pdf",
+      "sha256": "61c3b73d78319ce1da193c5005ca4368a1034b9e7704b60108698f336978b336",
+      "bytes": 46727632,
+      "file_licence": "public-domain",
+      "page": 101,
+      "wiki": "sv",
+      "title": "Sida:Flickförbundet Silverkorset 1927.pdf/101",
+      "revid": 595522,
+      "text_sha256": "515e851e3829300f4508b700ae87887d97fa0f5ead664e8ea7099aa2a3838c5b",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "sv",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/a1/Flickf%C3%B6rbundet_Silverkorset_1927.pdf",
+      "sha256": "61c3b73d78319ce1da193c5005ca4368a1034b9e7704b60108698f336978b336",
+      "bytes": 46727632,
+      "file_licence": "public-domain",
+      "page": 104,
+      "wiki": "sv",
+      "title": "Sida:Flickförbundet Silverkorset 1927.pdf/104",
+      "revid": 595525,
+      "text_sha256": "9b6695b1e4ab3b97427bb60609fc5f9789e51c4daaeecff65a447bb250ef939a",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "sv",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/a1/Flickf%C3%B6rbundet_Silverkorset_1927.pdf",
+      "sha256": "61c3b73d78319ce1da193c5005ca4368a1034b9e7704b60108698f336978b336",
+      "bytes": 46727632,
+      "file_licence": "public-domain",
+      "page": 107,
+      "wiki": "sv",
+      "title": "Sida:Flickförbundet Silverkorset 1927.pdf/107",
+      "revid": 595565,
+      "text_sha256": "0464cc1c7428962a89e71c4f27beb3ae3cbb6e372ea3933912f0474648797437",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "sv",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/7/76/Beckman_1912_-_Ur_v%C3%A5r_%C3%A4ldsta_bok.pdf",
+      "sha256": "b0e973bffc18b462f458e0119b82965fe15f42a785c1e7cad763d162c541d62f",
+      "bytes": 24227068,
+      "file_licence": "public-domain",
+      "page": 10,
+      "wiki": "sv",
+      "title": "Sida:Beckman 1912 - Ur vår äldsta bok.pdf/10",
+      "revid": 525271,
+      "text_sha256": "731a36978f9eb66dc10c40a104728e28a1db19432f1326f95ddba44976d6d7c2",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    },
+    {
+      "lang": "sv",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/7/76/Beckman_1912_-_Ur_v%C3%A5r_%C3%A4ldsta_bok.pdf",
+      "sha256": "b0e973bffc18b462f458e0119b82965fe15f42a785c1e7cad763d162c541d62f",
+      "bytes": 24227068,
+      "file_licence": "public-domain",
+      "page": 21,
+      "wiki": "sv",
+      "title": "Sida:Beckman 1912 - Ur vår äldsta bok.pdf/21",
+      "revid": 525333,
+      "text_sha256": "e89aa4f060c0bc6fa2a3d5a4ff70aed98e735f842ebb72659fa8ca5e8fe80a31",
+      "licence": "CC-BY-SA-4.0",
+      "quality": 3
+    }
+  ]
+}

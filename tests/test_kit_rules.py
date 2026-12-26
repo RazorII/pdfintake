@@ -887,3 +887,18 @@ def test_a_claim_with_a_thirteenth_figure_is_an_error_that_names_it():
     assert exc.value.code == "kit_claim_full"
     s["must"]["one-too-many"] = {**row, "small": None}                # not measured everywhere: never claimed
     assert len(CH._triples(s)) == 12
+
+
+# --------------------------------------------------------------------------- pages for the mixed-script sweep
+
+def test_the_sweeps_pages_move_no_figure_even_when_they_read_as_rubbish(tmp_path: Path):
+    """The bench never reads them (``bench.scored_pages``); this is the second lock."""
+    pages = _hu_like_pages(tmp_path)
+    sweep = [BenchPage(f"mixed_sweep-0-{c}", c, "mixed_sweep", tmp_path / "p.png", SENTENCE, 300.0) for c in CONDS]  # type: ignore[arg-type]
+    good, worse = [p.truth for p in pages], [p.truth.replace("friss", "frizz") for p in pages]
+    alone = [_set(0, pages, good), _set(1, pages, worse)]
+    with_them = [_set(0, [*pages, *sweep], [*good, "xx", "xx", "xx"]), _set(1, [*pages, *sweep], [*worse, *[SENTENCE] * 3])]
+    assert with_them == alone
+    assert len(with_them[0]["pages"]) == 24 and with_them[0]["worst_page"] == 1.0
+    picked = [CH.choose(B.BenchResult(KEY, {}, sets), [DOUBLE_ACUTE]) for sets in (alone, with_them)]
+    assert picked[0] == picked[1] and picked[0].chosen == 0

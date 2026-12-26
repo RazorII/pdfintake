@@ -650,3 +650,118 @@ def test_a_letter_is_shared_when_more_than_stray_words_hold_it():
     assert C.shared_letters("äÖß", ["zöld"] * 6 + ["ház"] * 5994) == []                         # one word of a thousand
     assert C.shared_letters("äÖß", ["zöld"] * 6 + ["ház"] * 5993) == ["Ö"]
     assert C.shared_letters("äÖß", ["zöld"] * 5) == [] and C.shared_letters("", ["zöld"] * 6) == []
+
+
+# --------------------------------------------------------------------------- pages for the mixed-script sweep
+
+def _entry(path: Path, url: str) -> dict[str, Any]:
+    raw = path.read_bytes()
+    return {"family": C.font_family(url), "url": url, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+            "licence": C.FONT_LICENCE}
+
+
+def sweep_corpus(tmp: Path, order: list[str], pages: dict[str, int] | None = None, *,
+                 foreign: str | None = None) -> tuple[C.Corpus, C.Corpus, dict[str, str], list[Path]]:
+    """A corpus with a Latin font that has Greek too, the same one with two pages for the sweep and their font
+    first in its list, the texts by their hash, and the fonts of the second corpus. ``foreign``: the letters of
+    that font (default Thai ones and no others)."""
+    c, texts = corpus_in(order, pages or OLD_KINDS)
+    greek = "".join(sorted({ch for s in R.MIXED_SAMPLES["Greek"] for ch in s}))
+    own = build.write_box_font(tmp / "ExampleSans-Regular.ttf", latin_chars() + greek, family="Example Sans")
+    serif = tmp / "ExampleSerif-Regular.ttf"
+    serif.write_bytes(latin_font2())
+    thai = tmp / "ExampleThai-Regular.ttf"
+    thai.write_bytes(thai_font() if foreign is None else build.box_font(foreign, family="Example Thai"))
+    fonts = (_entry(own, FONT_URL), _entry(serif, FONT2_URL))
+    without = dataclasses.replace(c, fonts=fonts)
+    asked = dataclasses.replace(c, fonts=(_entry(thai, THAI_FONT_URL), *fonts),
+                                sweep_mixed=C.SweepMixed("Thai", 2, "ExampleThai"))
+    assert C.from_json(C.to_json(asked)) == asked
+    return without, asked, texts, [thai, own, serif]
+
+
+def _scripts_in(text: str) -> set[str]:
+    return {s for ch in text if (s := scripts.script_of(ch)) in scripts.SCRIPTS}
+
+
+@pytest.mark.parametrize("latin_too", [False, True], ids=["thai-font", "thai-and-latin-font"])
+def test_the_sweeps_pages_come_last_and_change_none_of_the_others(tmp_path: Path, latin_too: bool):
+    """Their font would draw the older pages too if it could: a Thai one the lines of the mixed page where no
+    other font has a second script, one with Latin letters any page."""
+    foreign = latin_chars() + "".join(map(chr, sorted(scripts.SCRIPTS["Thai"].required))) if latin_too else None
+    without, asked, texts, fonts = sweep_corpus(tmp_path, ["hu", "hu"], foreign=foreign)
+    before = R.render_pages(without, fonts[1:], tmp_path / "before", texts=texts, scripts=["Latin"])
+    after = R.render_pages(asked, fonts, tmp_path / "after", texts=texts, scripts=["Latin"])
+    assert len(before) == 24 and [p.id for p in after[24:]] == [f"mixed_sweep-{i}-{c}" for i in range(2) for c in R.CONDITIONS]
+    for old, new in zip(before, after):
+        assert dataclasses.replace(new, png=old.png) == old and new.png.read_bytes() == old.png.read_bytes(), old.id
+    for pdf in sorted((tmp_path / "before" / "pdf").iterdir()):
+        assert (tmp_path / "after" / "pdf" / pdf.name).read_bytes() == pdf.read_bytes(), pdf.name
+    rows = [json.loads((tmp_path / d / R.PAGES_FILE).read_text(encoding="utf-8"))["pages"] for d in ("before", "after")]
+    assert rows[1][:24] == rows[0]
+    # The older mixed page keeps the script it always had.
+    assert [_scripts_in(p.truth) for p in after if p.kind == "mixed_script"] == [{"Latin", "Greek"}] * 3
+
+
+def test_the_sweeps_font_never_fills_an_empty_mixed_page(tmp_path: Path):
+    """The pack's own fonts have no second script here, so the corpus has no mixed page, with the key or not."""
+    _without, asked, texts, fonts = sweep_corpus(tmp_path, ["hu"])
+    font_files(tmp_path)                                                       # ExampleSans, without Greek
+    pages = R.render_pages(asked, fonts, tmp_path / "pages", texts=texts)
+    assert {p.kind for p in pages} == {"prose", "form", "microprint", "mixed_sweep"}
+
+
+def test_the_sweeps_font_is_none_of_the_packs_two(tmp_path: Path):
+    every = latin_chars() + "".join(map(chr, sorted(scripts.SCRIPTS["Thai"].required)))
+    _without, asked, texts, fonts = sweep_corpus(tmp_path, ["hu"], foreign=every)
+    asked = dataclasses.replace(asked, fonts=asked.fonts[:2])
+    with pytest.raises(PdfIntakeError, match="Latin: 1 corpus font covers it") as info:
+        R.render_pages(asked, fonts[:2], tmp_path / "pages", texts=texts, scripts=["Latin"])
+    assert info.value.code == "kit_fonts_too_few"
+
+
+def test_a_page_for_the_sweep_is_prose_with_thai_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    drawn = fonts_drawn(monkeypatch)
+    _without, asked, texts, fonts = sweep_corpus(tmp_path, FOUR)
+    everything = R.render_pages(asked, fonts, tmp_path / "pages", texts=texts)
+    pages = [p for p in everything if p.kind == "mixed_sweep"]
+    assert [p.languages for p in pages] == [("nb",)] * 3 + [("nn",)] * 3
+    assert [p.dpi for p in pages[:3]] == list(R.CONDITIONS.values())
+    for p in pages:
+        lines = p.truth.split("\n")
+        thai = [ln for ln in lines if "Thai" in _scripts_in(ln)]
+        assert len(lines) == 16 and thai == list(R.MIXED_SAMPLES["Thai"]) * 2, p.id
+        assert {w[:2] for ln in lines if ln not in thai for w in ln.split()} == set(p.languages), p.id
+        assert _scripts_in(p.truth) == {"Latin", "Thai"}
+    assert len({p.truth for p in pages}) == 2
+    # The Thai font has no digits: those of its second line come from a font of the pack.
+    assert all("Thai" in font and "Sans" in font for name, font in drawn if name.startswith("mixed_sweep"))
+    assert not [name for name, font in drawn if "Thai" in font and not name.startswith("mixed_sweep")]
+    assert R.load_pages(tmp_path / "pages") == everything
+
+
+def test_a_font_without_the_sweeps_script_is_an_error_that_names_it(tmp_path: Path):
+    _without, asked, texts, fonts = sweep_corpus(tmp_path, ["hu"], foreign=latin_chars())
+    with pytest.raises(PdfIntakeError, match=r"ExampleThai-Regular\.ttf \(ExampleThai\) can't draw the Thai lines") as info:
+        R.render_pages(asked, fonts, tmp_path / "pages", texts=texts)
+    assert info.value.code == "kit_fonts_too_few" and not list((tmp_path / "pages").iterdir())   # before any page
+    # Another font of the corpus that has the script doesn't stand in for it.
+    also = tmp_path / "ExampleSerif-Regular.ttf"
+    also.write_bytes(build.box_font(latin_chars() + "".join(map(chr, sorted(scripts.SCRIPTS["Thai"].required))),
+                                    family="Example Serif"))
+    with pytest.raises(PdfIntakeError, match="can't draw the Thai lines"):
+        R.render_pages(asked, fonts, tmp_path / "pages", texts=texts)
+    with pytest.raises(PackError, match=r"ExampleThai-Regular\.ttf \(ExampleThai\) isn't among"):
+        R.render_pages(asked, fonts[1:], tmp_path / "pages", texts=texts)
+
+
+def test_the_sweeps_pages_need_a_latin_pack_and_enough_words(tmp_path: Path):
+    _without, asked, _texts, fonts = sweep_corpus(tmp_path, ["hu"], {"prose": 0, "form": 0, "microprint": 0, "mixed_script": 0})
+    only = asked.texts[0].sha256
+    with pytest.raises(PackError, match="too few words in hu for a page with lines in Thai") as info:
+        R.render_pages(asked, fonts, tmp_path / "pages", texts={only: "huord1 huord2"})
+    assert info.value.code == "kit_corpus_empty" and not (tmp_path / "pages" / R.PAGES_FILE).exists()
+    # Texts in Greek, and no manifest at hand to name the scripts: the texts say it.
+    with pytest.raises(PdfIntakeError, match="this one is in Greek") as refused:
+        R.render_pages(asked, fonts, tmp_path / "pages", texts={only: "Ένα παράδειγμα κειμένου " * 90})
+    assert refused.value.code == "kit_sweep_mixed"

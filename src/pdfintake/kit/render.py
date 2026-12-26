@@ -12,6 +12,9 @@
 in the pack's language and in a second one of the same script, in one font at 11 pt. They are what a
 repair for the second language's letters is measured on. No other page uses the second language's texts.
 
+``mixed_sweep`` pages come last, only when the corpus asks for them (``sweep_mixed``): mixed pages whose
+foreign lines are in the script it names. Only the mixed-script sweep reads them.
+
 Any other page holds one language. When the corpus has texts in several, they take turns on the pages of each
 kind, in the order the corpus first names them (``kit corpus`` keeps that the manifest's), and
 ``pages.json`` names each page's.
@@ -34,6 +37,7 @@ Linux, so a pin made on one OS failed to rebuild on another.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import random
@@ -48,7 +52,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from ..errors import PackError, PdfIntakeError, SetupError
-from .corpus import PAGE_KINDS, shared_letters
+from .corpus import PAGE_KINDS, SWEEP_KIND, font_file, shared_letters, sweep_problem
 
 if TYPE_CHECKING:
     import PIL.Image
@@ -86,7 +90,7 @@ MIXED_SAMPLES: Mapping[str, tuple[str, ...]] = {
 class BenchPage:
     id: str
     cond: Literal["clean", "scan", "small"]
-    kind: Literal["prose", "form", "microprint", "mixed_script", "bilingual"]
+    kind: Literal["prose", "form", "microprint", "mixed_script", "bilingual", "mixed_sweep"]
     png: Path
     truth: str
     dpi: float
@@ -293,10 +297,12 @@ def _script_part(text: str, script: str) -> str:
 
 
 def _mixed(pdf: Any, words: Sequence[str], rng: random.Random, fonts: Sequence[_Font], font: _Font,
-           script: str | None) -> _Layout:
+           script: str | None, wanted: str | None = None) -> _Layout:
+    """Prose with a line in another script to every three of its own: ``wanted``, or the first of ``MIXED_SAMPLES``
+    but ``script`` that ``fonts`` can draw. No line at all when no font can."""
     other = None
     for name, samples in MIXED_SAMPLES.items():
-        if name == script:
+        if name == script or wanted not in (None, name):
             continue
         f = next((x for x in fonts if all(_covers(x, _script_part(s, name)) for s in samples)), None)
         if f is not None and all(_covered(fonts, s) for s in samples):
@@ -424,7 +430,18 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
     isn't one of them: its texts are drawn on those pages alone, so asking for them changes no other page.
     Only fonts that can draw every one of the languages take part; without one it is ``kit_fonts_too_few`` as well,
     because a page leaves out the words its font can't draw.
+
+    The font of the pages for the mixed-script sweep draws those pages alone: every other page comes out as if
+    the corpus didn't list it, and it doesn't count towards ``MIN_FONTS_PER_SCRIPT``.
     """
+    sweep = corpus.sweep_mixed
+    sweep_font: Path | None = None
+    if sweep is not None:
+        name = next(font_file(str(f["url"])) for f in corpus.fonts if f["family"] == sweep.font)
+        sweep_font = next((Path(p) for p in fonts if Path(p).name == name), None)
+        if sweep_font is None:
+            raise PackError("kit_font", f"the font {name} ({sweep.font}) isn't among the corpus fonts to render with")
+        fonts = [p for p in fonts if Path(p).name != name]
     if scripts:
         problems = font_coverage_problems(fonts, scripts)
         if problems:
@@ -470,6 +487,10 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
                                  f"{''.join(own)} too, so words with them say nothing about how well the pack reads "
                                  f"{both.lang}; give --bilingual-letters only letters that {langs[0]} doesn't have")
         counts.append(("bilingual", both.pages))
+    foreign: list[_Font] = []
+    if sweep is not None and sweep_font is not None:
+        foreign = [_sweep_font(corpus, sweep_font, loaded, scripts or [word_scripts[0] or "Latin"])]
+        counts.append((SWEEP_KIND, sweep.pages))
     pages: list[BenchPage] = []
     for kind, count in counts:
         for i in range(count):
@@ -478,7 +499,9 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
             font = covering[(i // n) % len(covering)]
             page_langs = (langs[i % n],) if n > 1 else ()
             letters = ""
-            sizer = _new_pdf(loaded)
+            # The sweep's font only on its own pages, and last: the pack's fonts draw the digits of its lines.
+            page_fonts = [*loaded, *foreign] if kind == SWEEP_KIND else loaded
+            sizer = _new_pdf(page_fonts)
             sizer.add_page()
             if kind == "bilingual" and both is not None:
                 layout = _bilingual(sizer, words, second, rng, shared[i % len(shared)])
@@ -489,13 +512,19 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
                 layout = _prose(sizer, words, rng, font, MICRO_SIZE)
             elif kind == "form":
                 layout = _form(sizer, words, rng, font)
+            elif kind == SWEEP_KIND and sweep is not None:
+                # Its font first: another one that has the script too must not draw the lines instead.
+                layout = _mixed(sizer, words, rng, [*foreign, *loaded], font, script, sweep.script)
+                if not any(f is foreign[0] for _t, f, _s in layout.lines):
+                    raise PackError("kit_corpus_empty", f"the corpus has too few words in {langs[i % n]} for a page "
+                                    f"with lines in {sweep.script} (kit corpus pins the texts)")
             else:
                 layout = _mixed(sizer, words, rng, loaded, font, script)
             if not layout.lines:
                 continue
             base = f"{kind}-{i}"
             pdf_path = outdir / "pdf" / f"{base}.pdf"
-            _draw(layout, loaded, pdf_path)
+            _draw(layout, page_fonts, pdf_path)
             truth = "\n".join(t for t, _f, _s in layout.lines)
             for cond, dpi in CONDITIONS.items():
                 png = outdir / f"{base}-{cond}.png"
@@ -510,6 +539,22 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
                                        page_langs, letters))
     _write_index(outdir, pages, seed)
     return pages
+
+
+def _sweep_font(corpus: "Corpus", path: Path, loaded: Sequence[_Font], own_scripts: Sequence[str]) -> _Font:
+    """The font at ``path``, which must be able to draw the lines of the pages for the mixed-script sweep."""
+    sweep = corpus.sweep_mixed
+    assert sweep is not None
+    problem = sweep_problem(corpus, own_scripts)
+    if problem:
+        raise PdfIntakeError("kit_sweep_mixed", problem)
+    font = dataclasses.replace(_load_fonts([path])[0], family=f"KitFont{len(loaded)}")
+    samples = MIXED_SAMPLES[sweep.script]
+    if not all(_covers(font, _script_part(s, sweep.script)) and _covered([font, *loaded], s) for s in samples):
+        raise PdfIntakeError("kit_fonts_too_few", f"the font {path.name} ({sweep.font}) can't draw the {sweep.script} "
+                             "lines of the pages for the mixed-script sweep; pin one that has the script "
+                             f"(`pdfintake kit corpus --sweep-mixed {sweep.script}={sweep.pages} --font URL`)")
+    return font
 
 
 def _bilingual_fonts(fonts: Sequence[_Font], own: Sequence[str], script: str | None, second: Sequence[str],

@@ -27,6 +27,7 @@ returns the exit code. ``main`` runs the group on its own (``python -m pdfintake
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import re
 import shutil
@@ -426,6 +427,34 @@ def _bilingual(args: argparse.Namespace, current: Any) -> Any:
     return C.Bilingual(new["lang"], new["pages"], new.get("letters"), new.get("floor"))
 
 
+def _sweep_mixed(args: argparse.Namespace, current: Any) -> Any:
+    """The corpus's pages for the mixed-script sweep after ``--sweep-mixed``. Their font is the call's one
+    ``--font``; without one it stays, while the script stays."""
+    from . import corpus as C
+
+    if not args.sweep_mixed:
+        return current
+    script, _, pages = args.sweep_mixed.partition("=")
+    script = script.strip()
+    if not script or not pages.strip().isdecimal():
+        raise UsageError("kit_usage", "--sweep-mixed takes SCRIPT=PAGES, such as Thai=2")
+    if args.font and len(args.font) > 1:
+        raise UsageError("kit_usage", "--sweep-mixed takes one --font, the one that draws the lines in that script; "
+                                      "pin the pack's own fonts in a call of their own")
+    if args.font:
+        family = C.font_family(args.font[0])
+    elif current is not None and current.script == script:
+        family = current.font
+    else:
+        raise UsageError("kit_usage", f"--sweep-mixed needs --font URL, a font that has {script}")
+    new = {"script": script, "pages": int(pages), "font": family}
+    problems = C.sweep_mixed_problems(new)
+    if problems:
+        raise UsageError("kit_usage", "the pages for the mixed-script sweep can't be asked for like this: "
+                                      f"{'; '.join(problems)}")
+    return C.SweepMixed(**new)
+
+
 def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
     from . import bench as B
     from . import corpus as C
@@ -439,7 +468,9 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
     c = C.load(cfile) if cfile.is_file() else C.empty()
     # The second language of the bilingual pages is the one language beside them that may have texts.
     both = _bilingual(args, c.bilingual)
-    asked = C.pack_problem(C.Corpus(c.corpus_id, c.texts, c.fonts, c.pages, both), named)
+    sweep = _sweep_mixed(args, c.sweep_mixed)
+    planned = C.Corpus(c.corpus_id, c.texts, c.fonts, c.pages, both, sweep)
+    asked = C.pack_problem(planned, named) or C.sweep_problem(planned, m.scripts)
     if asked:
         raise UsageError("kit_usage", asked)
     if args.lang and args.lang not in named and (both is None or args.lang != both.lang):
@@ -480,10 +511,11 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
         # The bench pages take the languages in the order the corpus first names them: the manifest's.
         texts.sort(key=lambda t: named.index(t.lang) if t.lang in named else len(named))
     new = C.Corpus(args.corpus_id or c.corpus_id, tuple(texts), tuple(fonts), _pages(args.pages, dict(c.pages)),
-                   both)
+                   both, sweep)
     C.save(new, cfile)
     return {"corpus": str(cfile), "added": added, "texts": len(texts), "fonts": len(fonts),
             "pages": dict(new.pages), **({"bilingual": C.bilingual_json(both)} if both is not None else {}),
+            **({"sweep_mixed": dataclasses.asdict(sweep)} if sweep is not None else {}),
             "ref": C.corpus_ref(new),
             # Every pinned text with its title, so each Wikidata id can be checked against the
             # article it led to without opening corpus.json (kit trial es, item 9).
@@ -505,7 +537,8 @@ def cmd_render(args: argparse.Namespace) -> dict[str, Any]:
         raise UsageError("kit_corpus_empty", "corpus.json pins no texts yet; run `pdfintake kit corpus` first")
     if not c.fonts:
         raise UsageError("kit_corpus_empty", "corpus.json pins no fonts yet; run `pdfintake kit corpus --font URL`")
-    problem = C.pack_problem(c, [x["tag"] for x in m.languages if x.get("role") == "primary"])
+    problem = (C.pack_problem(c, [x["tag"] for x in m.languages if x.get("role") == "primary"])
+               or C.sweep_problem(c, m.scripts))
     if problem:
         raise UsageError("kit_usage", f"corpus.json doesn't fit the {pack_id} pack: {problem}")
     fonts = [C.fetch_font(f, work / pack_id / "corpus-fonts") for f in c.fonts]
@@ -605,7 +638,14 @@ def cmd_bench(args: argparse.Namespace) -> dict[str, Any]:
         if there != want.pages * len(R.CONDITIONS):
             raise UsageError("kit_pages_stale", "the bench pages don't hold the bilingual pages that corpus.json asks "
                                                 f"for; run `pdfintake kit render {pack_id}` again, then bench")
-    result = B.bench(pages, pack, base, key, sets, workers=args.workers, progress=_progress(len(pages)),
+    unused = [p for p in pages if p.kind == C.SWEEP_KIND]
+    if args.sweep and corpus is not None and corpus.sweep_mixed is not None \
+            and len(unused) != corpus.sweep_mixed.pages * len(R.CONDITIONS):
+        raise UsageError("kit_pages_stale", "the bench pages don't hold the pages for the mixed-script sweep that "
+                                            f"corpus.json asks for; run `pdfintake kit render {pack_id}` again, then "
+                                            "bench")
+    read = B.scored_pages(pages)
+    result = B.bench(read, pack, base, key, sets, workers=args.workers, progress=_progress(len(read)),
                      merged=merged)
     bfile = pdir / B.BENCH_FILE
     old = B.read_json(bfile, code="kit_bench_invalid", what="the bench results") if bfile.is_file() else {}
@@ -631,7 +671,9 @@ def cmd_bench(args: argparse.Namespace) -> dict[str, Any]:
     # A folder rendered by an older kit doesn't say which corpus its pages are from.
     unknown = [] if drawn_from else [f"the bench pages don't say which corpus they were rendered from; run `pdfintake "
                                      f"kit render {pack_id}` and bench again if corpus.json changed since"]
-    return {"platform": key, "bench": str(bfile), "pages": len(pages), "candidates": info, "warnings": unknown,
+    idle = [f"{len(unused)} pages with lines in another script weren't used: only `kit bench --sweep` reads them"
+            ] if unused and not args.sweep else []
+    return {"platform": key, "bench": str(bfile), "pages": len(read), "candidates": info, "warnings": [*unknown, *idle],
             "sets": [{"index": s["index"], "ok": s.get("ok"), "engines": s["engines"],
                       "uses": [B.use_label(u) for u in (s.get("reader_set") or {}).get("engines") or ()],
                       "pick": ((s.get("reader_set") or {}).get("pick") or {}).get("rule"), "score": set_score(s),
@@ -1136,6 +1178,10 @@ def register(subparsers: "argparse._SubParsersAction") -> None:
                         "Hungarian pack, not ö or ü): the words that hold one are counted on the bilingual pages")
     p.add_argument("--bilingual-floor", metavar="SHARE", type=float,
                    help="the share of those words a reader set must get right in every condition")
+    p.add_argument("--sweep-mixed", metavar="SCRIPT=PAGES",
+                   help="also render pages (1 to 50) of a Latin pack with lines in SCRIPT, drawn with the call's one "
+                        "--font, which no other page uses; only `kit bench --sweep` reads them. To take them back, "
+                        "delete the sweep_mixed key from corpus.json")
     p.add_argument("--corpus-id", help="the corpus id (default public-v1)")
 
     p = sub.add_parser("render", help="render the bench pages into the work folder")

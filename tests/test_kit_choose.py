@@ -249,7 +249,7 @@ def test_mixed_script_sweep_writes_only_numbers(tmp_path: Path):
         reads.append(build.engine_read("eng", ["some line", "another line"], conf=0.3 if low else 0.97))
     out = B.mixed_script_sweep(pages, None, platform_key=KEY, osd=Osd(), eng_reads=reads,  # type: ignore[arg-type]
                                corpus_ref="test-v1@" + "ab" * 32)
-    assert out["pages"] == {"mixed": 3, "latin": 3, "not_counted": 0}
+    assert out["pages"] == {"mixed": 3, "latin": 3, "not_counted": 0, "mixed_by_script": {"Thai": 3}}
     assert out["best"] is not None and out["best"]["recall"] == 1.0 and out["best"]["false_positive_rate"] == 0.0
     # The string calibration.json carries; the loader's pattern accepts it.
     from pdfintake.ocr.langplan import _MEASURED_RE
@@ -272,7 +272,7 @@ def test_mixed_script_sweep_writes_only_numbers(tmp_path: Path):
     thai = next(p for p in pages if p.kind == "mixed_script")
     as_prose = [dataclasses.replace(p, kind="prose") if p.kind == "mixed_script" else p for p in pages]
     out2 = B.mixed_script_sweep(as_prose, None, platform_key=KEY, osd=Osd(), eng_reads=reads)  # type: ignore[arg-type]
-    assert out2["pages"] == {"mixed": 0, "latin": 3, "not_counted": 3} and "measured" not in out2
+    assert out2["pages"] == {"mixed": 0, "latin": 3, "not_counted": 3, "mixed_by_script": {}} and "measured" not in out2
     assert all(g["recall"] is None for g in out2["grid"]) and thai.kind == "mixed_script"
 
 
@@ -1230,3 +1230,113 @@ def test_kit_render_refuses_a_corpus_whose_second_language_is_the_packs(tmp_path
     cfile.write_text(json.dumps(raw), encoding="utf-8")
     code, out = _run(capsys, "kit", "render", *common)
     assert code == 2 and "en is the pack's own language" in out["error"]["message"], out
+
+
+# --------------------------------------------------------------------------- pages for the mixed-script sweep
+
+THAI_LINE = R.MIXED_SAMPLES["Thai"][0]
+
+
+class _ThaiOsd:
+    def detect(self, image: Any, dpi: float) -> OsdResult:
+        return OsdResult("Thai", 9.0, 0, 5.0)
+
+
+def _sweep_pages(tmp_path: Path, truths: dict[str, str]) -> list[R.BenchPage]:
+    """One page per kind of ``truths``."""
+    from PIL import Image
+
+    png = tmp_path / "page.png"
+    Image.new("L", (1200, 1600), 255).save(png)
+    return [R.BenchPage(f"{kind}-0-clean", "clean", kind, png, truth, 300.0) for kind, truth in truths.items()]  # type: ignore[arg-type]
+
+
+def test_the_sweep_counts_its_own_pages_per_script_and_leaves_bilingual_ones_out(tmp_path: Path):
+    """The orientation model says Thai every time: the Greek page is missed, and the recall alone hides which."""
+    pages = _sweep_pages(tmp_path, {
+        "prose": OWN_LINE, "mixed_script": f"{OWN_LINE}\nΈνα παράδειγμα",
+        # A stray letter of another script in the prose doesn't make it the page's script.
+        "mixed_sweep": f"{OWN_LINE} π\n{THAI_LINE}", "bilingual": f"{OWN_LINE}\n{GERMAN_LINE}"})
+    reads = [build.engine_read("eng", ["some line", "another line"], conf=0.3) for _ in pages]
+    out = B.mixed_script_sweep(pages, None, platform_key=KEY, osd=_ThaiOsd(), eng_reads=reads)  # type: ignore[arg-type]
+    assert out["pages"] == {"mixed": 2, "latin": 1, "not_counted": 1, "mixed_by_script": {"Greek": 1, "Thai": 1}}
+    assert {json.dumps(g["hits_by_script"]) for g in out["grid"]} == {'{"Greek": 0, "Thai": 1}'}
+    assert {(g["recall"], g["false_positive_rate"]) for g in out["grid"]} == {(0.5, 1.0)}
+    # Script names are keys, and no line of a page is in it.
+    assert V._bench_file_problems({"mixed_script_sweep": {KEY: out}}) == []
+    assert not any("\u0e00" <= ch <= "\u0e7f" for ch in json.dumps(out, ensure_ascii=False))
+
+
+def _with_sweep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+                ) -> tuple[Path, Path, tuple[str, ...], list[list[str]]]:
+    """A Latin fake pack rendered with two Thai pages for the sweep: (packs, work, the common arguments, the page
+    ids of every call that reads)."""
+    from test_kit_render import THAI_FONT_URL
+
+    packs, work, _web = fake_pack(tmp_path, monkeypatch, texts=["example 4521"])
+    common = ("en", "--packs", str(packs), "--work", str(work), "--json")
+    assert _run(capsys, "kit", "corpus", *common, *LATIN_PAGES, "--pages", "prose=1,form=0,microprint=0,mixed_script=0")[0] == 0
+    code, out = _run(capsys, "kit", "corpus", *common, "--sweep-mixed", "Thai=2", "--font", THAI_FONT_URL)
+    assert code == 0, out
+    code, out = _run(capsys, "kit", "render", *common)
+    assert code == 0 and out["by_kind"] == {"prose": 3, "mixed_sweep": 6}, out
+    calls: list[list[str]] = []
+    real = pipeline.read_pages
+    monkeypatch.setattr(pipeline, "read_pages", lambda images, *a, **k: (calls.append([i.path.stem for i in images]),
+                                                                         real(images, *a, **k))[1])
+    monkeypatch.setattr(pipeline, "_open_osd", lambda base: _ThaiOsd())
+    return packs, work, common, calls
+
+
+def test_only_kit_bench_with_sweep_reads_the_sweeps_pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                         capsys: pytest.CaptureFixture[str]):
+    packs, work, common, calls = _with_sweep(tmp_path, monkeypatch, capsys)
+    prose = [f"prose-0-{c}" for c in CONDS]
+    thai = [f"mixed_sweep-{i}-{c}" for i in range(2) for c in CONDS]
+    code, out = _run(capsys, "kit", "bench", *common, "--offline", "--current-only")
+    assert code == 0 and calls == [prose] and out["pages"] == 3, out
+    assert out["warnings"] == ["6 pages with lines in another script weren't used: only `kit bench --sweep` reads them"]
+    calls.clear()
+    code, out = _run(capsys, "kit", "bench", *common, "--offline", "--current-only", "--sweep")
+    assert code == 0 and calls == [prose, prose + thai] and out["warnings"] == [], out
+    raw = (packs / "en" / B.BENCH_FILE).read_text(encoding="utf-8")
+    data = json.loads(raw)
+    assert data["mixed_script_sweep"][KEY]["pages"] == {"mixed": 6, "latin": 3, "not_counted": 0,
+                                                        "mixed_by_script": {"Thai": 6}}
+    assert [p["page"] for p in data["platforms"][KEY]["sets"][0]["pages"]] == prose
+    assert not any("\u0e00" <= ch <= "\u0e7f" for ch in raw) and V._bench_file_problems(data) == []
+
+
+def test_verifys_bench_leaves_the_sweeps_pages_out_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                       capsys: pytest.CaptureFixture[str]):
+    """``kit verify --rebench`` hands ``bench`` every page it renders."""
+    packs, work, _common, calls = _with_sweep(tmp_path, monkeypatch, capsys)
+    m, _raw, _path = B.load_manifest(packs, "en")
+    pack = B.installed_pack(m, B.files_dir(work, "en"), work / "en" / "pack")
+    got = B.bench(R.load_pages(B.pages_dir(work, "en")), pack, pack, KEY, [m.readers_for(KEY)])
+    assert calls == [[f"prose-0-{c}" for c in CONDS]] and len(got.sets[0]["pages"]) == 3
+
+
+def test_a_sweep_without_the_pages_the_corpus_asks_for_stops_before_reading(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                            capsys: pytest.CaptureFixture[str]):
+    packs, work, common, calls = _with_sweep(tmp_path, monkeypatch, capsys)
+    (B.pages_dir(work, "en") / B.PAGES_CORPUS_FILE).unlink()                 # as an older kit left its folder
+    index = B.pages_dir(work, "en") / R.PAGES_FILE
+    data = json.loads(index.read_text(encoding="utf-8"))
+    data["pages"] = [p for p in data["pages"] if p["kind"] != "mixed_sweep"]
+    index.write_text(json.dumps(data), encoding="utf-8")
+    code, out = _run(capsys, "kit", "bench", *common, "--offline", "--current-only", "--sweep")
+    assert code == 2 and out["error"]["code"] == "kit_pages_stale" and not calls, out
+    assert not (packs / "en" / B.BENCH_FILE).exists()
+    assert _run(capsys, "kit", "bench", *common, "--offline", "--current-only")[0] == 0     # its figures need none of them
+
+
+def test_kit_render_refuses_the_sweeps_pages_for_a_pack_in_another_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                          capsys: pytest.CaptureFixture[str]):
+    packs, work, common, _calls = _with_sweep(tmp_path, monkeypatch, capsys)
+    mfile = packs / "en" / "manifest.json"
+    raw = json.loads(mfile.read_text(encoding="utf-8"))
+    raw["scripts"] = ["Latin", "Thai"]
+    mfile.write_text(json.dumps(raw), encoding="utf-8")
+    code, out = _run(capsys, "kit", "render", *common)
+    assert code == 2 and "Thai is one of the pack's own scripts" in out["error"]["message"], out

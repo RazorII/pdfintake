@@ -9,7 +9,9 @@
 * ``pages``: how many ``prose``, ``form``, ``microprint`` and ``mixed_script`` pages to render;
 * ``bilingual``, only in a corpus that asks for it: pages that hold the pack's language and a second one in
   the same script (``Bilingual``). ``texts`` then holds texts in that second language too, which no other
-  kind of page uses.
+  kind of page uses;
+* ``sweep_mixed``, only in a corpus that asks for it: pages with lines in another script, used only by the
+  mixed-script sweep (``SweepMixed``).
 
 The texts are fetched at bench time by revision id and never committed, so the MIT repo doesn't
 redistribute CC BY-SA text. A Wikipedia text is pinned through Wikidata: the item's article in the
@@ -36,7 +38,7 @@ import re
 import unicodedata
 import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -47,8 +49,9 @@ DEFAULT_CORPUS_ID = "public-v1"
 PAGE_KINDS: tuple[str, ...] = ("prose", "form", "microprint", "mixed_script")
 DEFAULT_PAGES: Mapping[str, int] = {"prose": 4, "form": 2, "microprint": 1, "mixed_script": 1}
 MAX_PAGES_PER_KIND = 50
+SWEEP_KIND = "mixed_sweep"               # the pages ``sweep_mixed`` asks for: ``kit bench --sweep`` alone reads them
 # The kinds of page that count in no average, worst page or time: each has figures of its own instead.
-KINDS_APART: tuple[str, ...] = ("bilingual",)
+KINDS_APART: tuple[str, ...] = ("bilingual", SWEEP_KIND)
 MIN_BILINGUAL_PAGES = 8
 MAX_BILINGUAL_LETTERS = 40
 STRAY_WORDS = 5      # words with a letter of the second language that the pack's own texts may hold (foreign names)
@@ -110,12 +113,24 @@ class Bilingual:
 
 
 @dataclass(frozen=True)
+class SweepMixed:
+    """The pages with lines in ``script`` that a corpus asks for, for the mixed-script sweep alone. ``font`` is the
+    family of the corpus font that draws those lines; no other page is drawn with it, so asking for these
+    pages changes none of the others."""
+
+    script: str
+    pages: int
+    font: str
+
+
+@dataclass(frozen=True)
 class Corpus:
     corpus_id: str
     texts: tuple[CorpusText, ...]
     fonts: tuple[dict[str, Any], ...]
     pages: Mapping[str, int]
     bilingual: Bilingual | None = None
+    sweep_mixed: SweepMixed | None = None
 
 
 # --------------------------------------------------------------------------- the network (tests replace it)
@@ -241,6 +256,17 @@ def pin_url(url: str, *, lang: str, title: str, licence: str) -> CorpusText:
     return CorpusText("url", lang, title, 0, url, hashlib.sha256(raw).hexdigest(), licence)
 
 
+def font_file(url: str) -> str:
+    """The name of the font file at ``url``, which it keeps in the work folder."""
+    return urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1]
+
+
+def font_family(url: str) -> str:
+    """The family ``pin_font`` names the font at ``url``."""
+    name = font_file(url)
+    return re.sub(r"[-_](Regular|Bold|Italic)?\.(ttf|otf)$", "", name, flags=re.I) or name
+
+
 def pin_font(url: str, *, family: str | None = None) -> dict[str, Any]:
     """A corpus font entry for ``url``: a notofonts file at a pinned commit or release (the manifest's
     font allowlist), with its size and SHA-256."""
@@ -250,10 +276,8 @@ def pin_font(url: str, *, family: str | None = None) -> dict[str, Any]:
     if problems:
         raise UsageError("kit_font_source", f"{url} isn't an allowed font source: {'; '.join(problems)}")
     raw = _http_get(url, cap=MAX_FONT_BYTES)
-    name = urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1]
-    fam = family or re.sub(r"[-_](Regular|Bold|Italic)?\.(ttf|otf)$", "", name, flags=re.I) or name
-    return {"family": fam, "url": url, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
-            "licence": FONT_LICENCE}
+    return {"family": family or font_family(url), "url": url, "sha256": hashlib.sha256(raw).hexdigest(),
+            "bytes": len(raw), "licence": FONT_LICENCE}
 
 
 # --------------------------------------------------------------------------- fetching
@@ -293,7 +317,7 @@ def fetch_text(text: CorpusText, *, cache: Path | None = None) -> str:
 
 def fetch_font(font: Mapping[str, Any], dest: Path) -> Path:
     """The corpus font's file in ``dest`` (downloaded when missing or wrong), hash-checked."""
-    name = urllib.parse.urlsplit(str(font["url"])).path.rsplit("/", 1)[-1]
+    name = font_file(str(font["url"]))
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,80}\.(ttf|otf)", name):
         raise PackError("kit_font", f"the corpus font {font['url']} isn't a .ttf or .otf file")
     path = Path(dest) / name
@@ -609,6 +633,37 @@ def bilingual_problems(b: Any) -> list[str]:
     return out
 
 
+def sweep_mixed_problems(s: Any) -> list[str]:
+    """What is wrong with ``corpus.json``'s ``sweep_mixed`` on its own."""
+    from .render import MIXED_SAMPLES
+
+    p = "$.sweep_mixed"
+    if not isinstance(s, dict) or set(s) != {"script", "pages", "font"}:
+        return [f"{p}: needs exactly script, pages and font"]
+    out = []
+    known = [name for name in MIXED_SAMPLES if name != "Latin"]     # the pages are Latin ones (``sweep_problem``)
+    if s["script"] not in known:
+        out.append(f"{p}.script: one of {', '.join(known)}")
+    n = s["pages"]
+    if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= MAX_PAGES_PER_KIND:
+        out.append(f"{p}.pages: a whole number from 1 to {MAX_PAGES_PER_KIND}")
+    if not isinstance(s["font"], str):
+        out.append(f"{p}.font: the family of one of the fonts")
+    return out
+
+
+def sweep_problem(c: Corpus, scripts: Sequence[str]) -> str | None:
+    """Why ``c``'s pages for the mixed-script sweep don't fit a pack that reads these scripts, or None."""
+    if c.sweep_mixed is None:
+        return None
+    if scripts[0] != "Latin":
+        return ("the mixed-script sweep looks for lines in another script on a Latin page, so sweep_mixed is for a "
+                f"pack in Latin script, and this one is in {scripts[0]}")
+    if c.sweep_mixed.script in scripts:
+        return f"{c.sweep_mixed.script} is one of the pack's own scripts, so its lines aren't foreign ones"
+    return None
+
+
 def pack_problem(c: Corpus, primary: Sequence[str]) -> str | None:
     """Why ``c``'s bilingual pages don't fit a pack with these primary languages, or None. corpus.json
     doesn't name the pack's languages, so this needs the manifest's."""
@@ -638,7 +693,7 @@ def _problems(data: Any) -> list[str]:
     out: list[str] = []
     if not isinstance(data, dict):
         return ["$: must be an object"]
-    extra = sorted(set(data) - {"corpus_id", "texts", "fonts", "pages", "bilingual"})
+    extra = sorted(set(data) - {"corpus_id", "texts", "fonts", "pages", "bilingual", "sweep_mixed"})
     if extra:
         out.append("$: unknown fields " + ", ".join(extra))
     if not (isinstance(data.get("corpus_id"), str) and _ID_RE.fullmatch(data["corpus_id"])):
@@ -720,6 +775,15 @@ def _problems(data: Any) -> list[str]:
             elif len(langs - {second}) > 1:
                 out.append(f"$.bilingual: next to {second}, all texts must be in the pack's one language, and these "
                            f"are in {', '.join(sorted(langs - {second}))}")
+    if "sweep_mixed" in data:
+        found = sweep_mixed_problems(data["sweep_mixed"])
+        out += found
+        if not found:
+            family = data["sweep_mixed"]["font"]
+            n = sum(isinstance(f, dict) and f.get("family") == family for f in fonts)
+            if n != 1:
+                out.append(f"$.sweep_mixed.font: it must name one of the fonts, and {n or 'none'} of them "
+                           f"{'are' if n else 'is'} of the family {family!r}")
     return out
 
 
@@ -732,7 +796,8 @@ def from_json(data: Any) -> Corpus:
     pages = {k: int(data["pages"].get(k, 0)) for k in PAGE_KINDS}
     b = data.get("bilingual")
     return Corpus(data["corpus_id"], texts, tuple(dict(f) for f in data["fonts"]), pages,
-                  Bilingual(b["lang"], b["pages"], b.get("letters"), b.get("floor")) if b is not None else None)
+                  Bilingual(b["lang"], b["pages"], b.get("letters"), b.get("floor")) if b is not None else None,
+                  SweepMixed(**data["sweep_mixed"]) if "sweep_mixed" in data else None)
 
 
 def bilingual_json(b: Bilingual) -> dict[str, Any]:
@@ -746,8 +811,9 @@ def to_json(c: Corpus) -> dict[str, Any]:
                        "sha256": t.sha256, "licence": t.licence} for t in c.texts],
             "fonts": [dict(f) for f in c.fonts],
             "pages": {k: int(c.pages.get(k, 0)) for k in PAGE_KINDS},
-            # Written only when it is set: the digest of every corpus without it stays what it was.
-            **({"bilingual": bilingual_json(c.bilingual)} if c.bilingual is not None else {})}
+            # Written only when they are set: the digest of every corpus without them stays what it was.
+            **({"bilingual": bilingual_json(c.bilingual)} if c.bilingual is not None else {}),
+            **({"sweep_mixed": asdict(c.sweep_mixed)} if c.sweep_mixed is not None else {})}
 
 
 def load(path: Path) -> Corpus:

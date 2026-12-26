@@ -18,7 +18,7 @@ from pdfintake.errors import IntegrityError, PackError, UsageError
 from pdfintake.kit import cli
 from pdfintake.kit import corpus as C
 from pdfintake.langpacks import manifest as M
-from test_kit_render import FONT_URL, WIKITEXT, FakeWeb, latin_font
+from test_kit_render import FONT_URL, THAI_FONT_URL, WIKITEXT, FakeWeb, latin_font, thai_font
 
 FIXTURE_PACKS = Path(__file__).resolve().parent / "fixtures" / "packs"
 PACKS = Path(__file__).resolve().parent.parent / "packs"
@@ -594,3 +594,100 @@ def test_bilingual_pages_are_for_a_pack_with_one_language():
     assert "de is the pack's own language" in str(C.pack_problem(c, ["de"]))
     assert "texts in hu" in str(C.pack_problem(c, ["pl"]))
     assert C.pack_problem(C.empty(), ["hu", "sv"]) is None
+
+
+# --------------------------------------------------------------------------- pages for the mixed-script sweep
+
+SWEEP = {"script": "Thai", "pages": 2, "font": "ExampleThai"}
+
+
+def _font_entry(url: str) -> dict:
+    return {"family": C.font_family(url), "url": url, "sha256": "ab" * 32, "bytes": 100, "licence": C.FONT_LICENCE}
+
+
+def _sweep_json(*urls: str, **change: object) -> dict:
+    """A corpus.json with the fonts at ``urls`` and the ``sweep_mixed`` key; None takes a field out."""
+    data = C.to_json(C.Corpus("test-v1", (), tuple(_font_entry(u) for u in urls or (FONT_URL, THAI_FONT_URL)),
+                              dict(C.DEFAULT_PAGES)))
+    return {**data, "sweep_mixed": {k: v for k, v in {**SWEEP, **change}.items() if v is not None}}
+
+
+def test_the_sweep_key_is_read_and_written_as_it_stands(tmp_path: Path):
+    data = _sweep_json()
+    c = C.from_json(data)
+    assert c.sweep_mixed == C.SweepMixed("Thai", 2, "ExampleThai") and C.to_json(c) == data
+    C.save(c, tmp_path / "corpus.json")
+    assert C.load(tmp_path / "corpus.json") == c
+    del data["sweep_mixed"]
+    without = C.from_json(data)
+    assert without.sweep_mixed is None and C.to_json(without) == data          # no key, not a null one
+    assert C.corpus_digest(without) != C.corpus_digest(c)
+
+
+@pytest.mark.parametrize("urls, change, said", [
+    ((), {"cond": "clean"}, "needs exactly script, pages and font"),
+    ((), {"font": None}, "needs exactly script, pages and font"),
+    ((), {"script": "Klingon"}, ".script: one of Greek, Cyrillic, Thai"),
+    ((), {"script": "Latin"}, ".script: one of Greek, Cyrillic, Thai"),            # the pages are Latin ones
+    ((), {"script": ["Thai"]}, ".script: one of"),
+    ((), {"pages": 0}, ".pages: a whole number from 1 to 50"),
+    ((), {"pages": 51}, ".pages: a whole number from 1 to 50"),
+    ((), {"pages": True}, ".pages: a whole number"),
+    ((), {"font": 7}, ".font: the family of one of the fonts"),
+    ((), {"font": "ExampleSerif"}, "none of them is of the family 'ExampleSerif'"),
+    ((THAI_FONT_URL, THAI_FONT_URL.replace("Regular", "Bold")), {}, "2 of them are of the family 'ExampleThai'"),
+])
+def test_the_sweep_key_is_checked_strictly(urls: tuple[str, ...], change: dict, said: str):
+    with pytest.raises(PackError) as exc:
+        C.from_json(_sweep_json(*urls, **change))
+    problems = exc.value.detail["problems"]
+    assert len(problems) == 1 and said in problems[0]
+
+
+def test_an_empty_sweep_key_is_no_way_to_say_none():
+    with pytest.raises(PackError, match="needs exactly script, pages and font"):
+        C.from_json({**_sweep_json(), "sweep_mixed": None})
+
+
+def test_the_sweeps_pages_are_for_a_latin_pack_and_another_script():
+    c = C.from_json(_sweep_json())
+    assert C.sweep_problem(c, ["Latin"]) is None and C.sweep_problem(C.empty(), ["Thai", "Latin"]) is None
+    assert "for a pack in Latin script, and this one is in Greek" in str(C.sweep_problem(c, ["Greek", "Latin"]))
+    assert "Thai is one of the pack's own scripts" in str(C.sweep_problem(c, ["Latin", "Thai"]))
+
+
+def test_kit_corpus_asks_for_the_sweeps_pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                              capsys: pytest.CaptureFixture[str]):
+    packs = _packs(tmp_path)
+    web = FakeWeb({FONT_URL: latin_font(), THAI_FONT_URL: thai_font()})
+    monkeypatch.setattr(C, "_http_get", web)
+    cfile = packs / "hu" / "corpus.json"
+
+    def run(*argv: str, pack: str = "hu") -> tuple[int, dict]:
+        code = cli.main(["kit", "corpus", pack, "--packs", str(packs), *argv])
+        return code, json.loads(capsys.readouterr().out)
+
+    assert run("--wikipedia", "Q1", "--font", FONT_URL)[0] == 0
+    before, asked = cfile.read_bytes(), len(web.calls)
+    for pack, argv, said in (
+            ("hu", ["--sweep-mixed", "Thai=2"], "--sweep-mixed needs --font URL, a font that has Thai"),
+            ("hu", ["--sweep-mixed", "Thai"], "such as Thai=2"),
+            ("hu", ["--sweep-mixed", "Thai=\u00b2", "--font", THAI_FONT_URL], "such as Thai=2"),
+            ("hu", ["--sweep-mixed", "Thai=0", "--font", THAI_FONT_URL], "from 1 to 50"),
+            ("hu", ["--sweep-mixed", "Latin=2", "--font", FONT_URL], "one of Greek, Cyrillic, Thai"),
+            ("hu", ["--sweep-mixed", "Thai=2", "--font", FONT_URL, "--font", THAI_FONT_URL], "takes one --font"),
+            ("th", ["--sweep-mixed", "Greek=2", "--font", FONT_URL], "for a pack in Latin script")):
+        code, out = run(*argv, pack=pack)
+        assert code == 2 and said in out["error"]["message"], out
+    assert cfile.read_bytes() == before and len(web.calls) == asked           # refused before anything is fetched
+
+    code, out = run("--sweep-mixed", "Thai=2", "--font", THAI_FONT_URL)
+    assert code == 0 and out["sweep_mixed"] == SWEEP and out["added"] == [THAI_FONT_URL], out
+    assert json.loads(cfile.read_text(encoding="utf-8"))["sweep_mixed"] == SWEEP
+    # The font stays while the script does, and another call leaves the key alone.
+    code, out = run("--sweep-mixed", "Thai=3")
+    assert code == 0 and out["sweep_mixed"] == {**SWEEP, "pages": 3} and out["fonts"] == 2, out
+    code, out = run("--wikipedia", "Q2")
+    assert code == 0 and out["sweep_mixed"] == {**SWEEP, "pages": 3}, out
+    code, out = run("--sweep-mixed", "Greek=1")
+    assert code == 2 and "a font that has Greek" in out["error"]["message"], out

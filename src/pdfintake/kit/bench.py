@@ -59,7 +59,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..errors import EXIT_FAILED, PackError, PdfIntakeError, SetupError, UsageError
 from ..types import to_jsonable
-from .corpus import KINDS_APART
+from .corpus import KINDS_APART, SWEEP_KIND
 
 if TYPE_CHECKING:
     from ..langpacks.manifest import Manifest, ReaderSet
@@ -728,6 +728,12 @@ def candidates(draft: "Manifest", platform_key: str, *, base: "Manifest | None" 
 
 # --------------------------------------------------------------------------- the bench
 
+def scored_pages(pages: Sequence["BenchPage"]) -> list["BenchPage"]:
+    """The pages a reader set is scored on: all but those for the mixed-script sweep, which no figure of a set
+    uses."""
+    return [p for p in pages if p.kind != SWEEP_KIND]
+
+
 def _page_images(pages: Sequence["BenchPage"]) -> list[Any]:
     from PIL import Image
 
@@ -922,7 +928,8 @@ def bench(pages: Sequence["BenchPage"], draft: "Manifest | InstalledPack", base:
           sets: Sequence["ReaderSet"], *, workers: int | None = None,
           progress: Callable[[int, int, "ReaderSet", dict[str, Any], float], None] | None = None,
           merged: Mapping[int, Sequence[int]] | None = None) -> BenchResult:
-    """Read every page with every set through ``pipeline.read_pages`` and score it.
+    """Read every page a set is scored on (``scored_pages``) with every set, through ``pipeline.read_pages``, and
+    score it.
 
     ``draft`` is the pack being built (an ``InstalledPack`` whose files are present, or a manifest
     that names no models of its own). A set that can't run here is kept with its error, never dropped
@@ -939,6 +946,7 @@ def bench(pages: Sequence["BenchPage"], draft: "Manifest | InstalledPack", base:
 
     pack = _as_pack(draft)
     m = pack.manifest
+    pages = scored_pages(pages)
     check_bilingual(pages, m)
     script = m.scripts[0]
     primary = primary_metric(script)
@@ -1019,21 +1027,24 @@ def mixed_script_sweep(pages: Sequence["BenchPage"], base: "InstalledPack", *, p
                        corpus_ref: str | None = None) -> dict[str, Any]:
     """Measure the mixed-script trigger (``detect.mixed_script_check``) over a grid of calibrations.
 
-    The trigger exists for non-Latin lines on a Latin page, so a ``mixed_script`` page whose truth
-    holds a non-Latin script is a positive (the trigger should name that script), and a page whose
-    truth is Latin only is a negative. Any other page (a non-Latin pack's prose, form or microprint)
-    is neither and isn't counted (decided 2026-11-05). The first reader of the set pass 1 reads with
+    The trigger exists for non-Latin lines on a Latin page, so a ``mixed_script`` or ``mixed_sweep`` page
+    whose truth holds a non-Latin script is a positive (the trigger should name that script), and a page
+    whose truth is Latin only is a negative. Any other page (a non-Latin pack's prose, form or microprint)
+    is neither and isn't counted (decided 2026-11-05), and nor is a page of another kind in
+    ``corpus.KINDS_APART``. The first reader of the set pass 1 reads with
     (``pipeline.detect_readers``, the base pack's ``default`` set on every platform) gives the ``eng``
     read and its OSD model the second opinion (``osd`` and ``eng_reads`` replace them in tests).
 
     The result is numbers only, apart from ``measured`` (``kit <version> <corpus ref>``, the string
     ``ocr/calibration.json`` carries) when ``corpus_ref`` is given: per grid point the recall, the
-    false-positive rate and the OSD calls, and the best point (highest recall with no false
+    positives found per script (``hits_by_script``; a script that is found well can't hide one that isn't),
+    the false-positive rate and the OSD calls, and the best point (highest recall with no false
     positive, then fewest calls), or None.
     """
     from .. import platforms
     from ..ocr import detect, pipeline
     from ..ocr.langplan import Calibration
+    from .render import _script_part
 
     key = platform_key or platforms.current().key
     images = _page_images(pages)
@@ -1053,12 +1064,16 @@ def mixed_script_sweep(pages: Sequence["BenchPage"], base: "InstalledPack", *, p
     targets: list[str | None] = []          # a script: a positive; "": a negative; None: not counted
     for p in pages:
         other = sorted(_truth_scripts(p.truth) - {"Latin"})
-        if not other:
+        if p.kind in KINDS_APART and p.kind != SWEEP_KIND:
+            targets.append(None)
+        elif not other:
             targets.append("")
-        elif p.kind == "mixed_script":
-            targets.append(other[0])
+        elif p.kind in ("mixed_script", SWEEP_KIND):
+            # The script of its foreign lines: the prose around them may hold a stray letter of another one.
+            targets.append(max(other, key=lambda s: len(_script_part(p.truth, s))))
         else:
             targets.append(None)
+    by_script = {s: targets.count(s) for s in sorted({t for t in targets if t})}
     grid = []
     keys = list(SWEEP_GRID)
 
@@ -1070,7 +1085,8 @@ def mixed_script_sweep(pages: Sequence["BenchPage"], base: "InstalledPack", *, p
     for pt in points(0, {}):
         calib = Calibration(pt["block_max_conf"], pt["osd_min_conf"], int(pt["min_block_px"]), int(pt["max_blocks"]),
                             f"kit {KIT_VERSION} sweep")
-        hits = fp = pos = neg = calls = 0
+        fp = neg = calls = 0
+        hits = dict.fromkeys(by_script, 0)
         for img, read, target in zip(images, eng_reads, targets):
             if target is None:
                 continue
@@ -1084,14 +1100,15 @@ def mixed_script_sweep(pages: Sequence["BenchPage"], base: "InstalledPack", *, p
                 neg += 1
                 fp += int(found is not None)
             else:
-                pos += 1
-                hits += int(found == target)
-        grid.append({**pt, "recall": round(hits / pos, 4) if pos else None,
+                hits[target] += int(found == target)
+        pos = sum(by_script.values())
+        grid.append({**pt, "recall": round(sum(hits.values()) / pos, 4) if pos else None, "hits_by_script": hits,
                      "false_positive_rate": round(fp / neg, 4) if neg else None, "osd_calls": calls})
     clean = [g for g in grid if g["recall"] is not None and (g["false_positive_rate"] or 0.0) == 0.0]
     best = max(clean, key=lambda g: (g["recall"], -g["osd_calls"])) if clean else None
     out: dict[str, Any] = {"pages": {"mixed": sum(1 for t in targets if t), "latin": sum(1 for t in targets if t == ""),
-                                     "not_counted": sum(1 for t in targets if t is None)},
+                                     "not_counted": sum(1 for t in targets if t is None),
+                                     "mixed_by_script": by_script},
                            "grid": grid, "best": best}
     if corpus_ref:
         out["measured"] = f"kit {KIT_VERSION} {corpus_ref}"

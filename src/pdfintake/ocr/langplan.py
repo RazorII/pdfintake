@@ -79,8 +79,9 @@ the run asked) re-plans with two additive keywords of ``plan``: ``approved`` hol
 request names, which may then be fetched even under ``--fetch never`` (the request is the person's
 yes to that one download); ``declined`` holds packs the request turned away from, whose pages
 ``--lang`` then reaches as if detection had been unsure of them. Such an answer is about the pages
-its offer named, so ``flow`` passes ``over_shared=False`` and the pages only shared function words
-decided keep their pack, unless the first run already had that ``--lang``: then its offer named them.
+its offer named, so ``flow`` passes the first run's own ``--lang`` as ``shared_lang``, and the pages only
+shared function words decided go by that one, or keep their pack without one. When the first run already
+had the answer's language, its offer named those pages, and the answer sets them.
 
 Every word in a reason or evidence string is core's; pack data reaches them only as ids and codes
 the index has already pattern-checked.
@@ -969,7 +970,7 @@ def _page_candidates(evs: Sequence[_Ev], index: "Index", have: Set[str], base: "
 def plan(signals: Sequence[PageSignals], index: "Index", *, lang: Sequence[str], force_lang: Sequence[str],
          installed: Set[str], fetch: Literal["auto", "never"],
          approved: Set[str] = frozenset(), declined: Set[str] = frozenset(),
-         over_shared: bool = True) -> LanguagePlan:
+         shared_lang: Sequence[str] | None = None) -> LanguagePlan:
     """Each OCR page's pack, by the rules in this module's docstring (DESIGN §4.3).
 
     ``installed`` holds the ids of the packs installed now (the base pack always counts as
@@ -986,8 +987,8 @@ def plan(signals: Sequence[PageSignals], index: "Index", *, lang: Sequence[str],
     person's own request starts): ``approved`` holds the pack ids that request reads pages with;
     each may be fetched even under ``fetch="never"``. ``declined`` holds pack ids the request
     turned away from; pages planned with one that may not be fetched take ``--lang`` as unsure
-    pages do. Ids not in the index are a ValueError. ``over_shared=False`` keeps ``--lang`` off the
-    pages only shared function words decided.
+    pages do. Ids not in the index are a ValueError. ``shared_lang`` takes ``--lang``'s place on the
+    pages only shared function words decided; ``()`` keeps ``--lang`` off them.
     """
     if fetch not in FETCH_POLICIES:
         raise UsageError("bad_fetch", "--fetch takes auto or never", value=str(fetch)[:16])
@@ -1007,6 +1008,7 @@ def plan(signals: Sequence[PageSignals], index: "Index", *, lang: Sequence[str],
     have = frozenset(installed) | {base.id}
     forced = _parse_codes(force_lang, index, "--force-lang")
     hint = _parse_codes(lang, index, "--lang")
+    shared_hint = hint if shared_lang is None else _parse_codes(shared_lang, index, "--lang")
     unavailable = (sorted(e.id for e in _entries(index) if e.id not in have and e.id not in approved)
                    if fetch == "never" else [])
 
@@ -1032,7 +1034,9 @@ def plan(signals: Sequence[PageSignals], index: "Index", *, lang: Sequence[str],
             # --lang reaches only pages detection was unsure about (DESIGN §4.1), pages only shared
             # words decided, and pages whose pack a person declined; any other confident page keeps
             # its pack.
-            if st.hint_ok[pos] or (st.shared[pos] and over_shared) or (pp.pack in declined and blocked(pp.pack)):
+            if st.shared[pos] and shared_hint is not None:
+                pages[pos] = _hinted_page(pp, shared_hint, _found_languages(pp, st.ev[pos]))
+            elif st.hint_ok[pos] or (pp.pack in declined and blocked(pp.pack)):
                 pages[pos] = _hinted_page(pp, hint, _found_languages(pp, st.ev[pos]))
 
     for pos, pp in enumerate(pages):

@@ -430,11 +430,11 @@ HU_SHORT = ["Nem értem a kérdést.", "A csomag nem érkezett meg.", "Nem volt 
 def answered(signals: Sequence[PageSignals], index: FakeIndex, first: LanguagePlan, code: str, *, installed,
              fetch: str = "auto", asked: Sequence[str] = ()) -> LanguagePlan:
     """The plan of ``apply --lang CODE`` on ``first``'s offers, with the arguments ``flow`` gives it.
-    ``asked`` is the first run's own ``--lang``."""
+    ``asked`` is the first run's own ``--lang``, by the answer's code when both name one pack."""
     options = {c.tag: c.pack for o in first.offers for c in o.options}
     p = plan(signals, index, lang=[code], force_lang=(), installed=installed, fetch=fetch,
              approved=frozenset({options[code]}), declined=frozenset(options.values()) - {options[code]},
-             over_shared=code in asked)
+             shared_lang=None if code in asked else tuple(asked))
     return langplan.resolve_unsure(p, index)
 
 
@@ -451,6 +451,11 @@ def test_an_answer_about_one_page_leaves_a_page_of_shared_words_alone(stub_ident
     for code in ("de", "en"):
         p = answered(signals, index, first, code, installed=have)
         assert [(pp.pack, pp.composition) for pp in p.pages] == [(code, "hint"), ("hu", "language"), ("hu", "document")]
+        # the first run's own --lang keeps them
+        p = answered(signals, index, first, code, installed=have, asked=["es"])
+        assert [(pp.pack, pp.composition) for pp in p.pages] == [(code, "hint"), ("es", "hint"), ("es", "hint")]
+        p = answered(signals, index, first, code, installed=have, asked=["none"])
+        assert [(pp.pack, pp.composition) for pp in p.pages] == [(code, "hint"), (None, "none"), (None, "none")]
     # --lang in a run of its own does reach them
     assert packs(run(signals, index=index, installed=have, lang=["de"])) == ["de", "de", "de"]
 

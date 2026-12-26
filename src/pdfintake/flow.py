@@ -212,11 +212,11 @@ class FileRef:
 class _LangAnswer:
     """``apply --lang``: the pack the person's request reads pages with, and the ones it turned away from.
 
-    ``over_shared``: whether the language also reaches the pages only shared function words decided."""
+    ``shared_lang``: the ``--lang`` for the pages only shared function words decided; None is the answer itself."""
 
     approved: frozenset[str] = frozenset()
     declined: frozenset[str] = frozenset()
-    over_shared: bool = True
+    shared_lang: tuple[str, ...] | None = None
 
 
 @dataclass
@@ -2054,7 +2054,7 @@ def _language_plan(d: _Doc, signals: Any, index: Index, installed: Mapping[str, 
     answer = d.answer or _LangAnswer()
     lp = langplan.plan(signals.signals, index, lang=d.opts.lang, force_lang=d.opts.force_lang,
                        installed=set(installed), fetch=d.opts.fetch, approved=answer.approved,
-                       declined=answer.declined, over_shared=answer.over_shared)
+                       declined=answer.declined, shared_lang=answer.shared_lang)
     return langplan.resolve_unsure(lp, index)
 
 
@@ -2678,22 +2678,23 @@ def _pack_named(index: Index, code: str) -> set[str]:
     return {e.id for e in entries[:1]}
 
 
-def _lang_from_the_start(rec: Record, code: str, index: Index) -> bool:
-    """Whether the run ``rec`` goes back to had ``--lang`` with ``code``'s pack.
+def _lang_of_shared_pages(rec: Record, code: str, index: Index) -> tuple[str, ...] | None:
+    """The ``--lang`` that sets the pages only shared function words decided, when ``code`` answers an offer.
 
-    Only then did the language also set the pages only shared function words decided, and an offer
-    for it names them. False when the first record is gone: those pages keep the pack their words name.
+    It is the one of the run ``rec`` goes back to, or ``()`` without one: only that language set them.
+    None (the answer itself) when it means ``code``'s pack: then an offer for it names them. ``()`` also
+    when the first record is gone: those pages keep the pack their words name.
     """
     try:
         while rec.parent is not None:
             rec = record.load(rec.parent)
     except UsageError:
-        return False
-    first = _options_from_json(rec.options).lang[:1]
+        return ()
+    first = _options_from_json(rec.options).lang
     if not first:
-        return False
+        return ()
     asked = first[0].strip().lower()
-    return asked == code or bool(_pack_named(index, asked) & _pack_named(index, code))
+    return None if asked == code or _pack_named(index, asked) & _pack_named(index, code) else first
 
 
 def _apply_thorough(rec: Record, passwords_file: Path | None) -> list[Record]:
@@ -2723,7 +2724,7 @@ def _apply_thorough(rec: Record, passwords_file: Path | None) -> list[Record]:
     kind = "pdf" if rec.input.get("kind") == "pdf" else "images"
     doc = _DocInput([Path(p) for p in seal.paths], kind)
     # An answered --lang is in the options too. It reaches the pages it reached before, and no others.
-    again = _LangAnswer(over_shared=not opts.lang or _lang_from_the_start(rec, opts.lang[0], batch.index()))
+    again = _LangAnswer(shared_lang=_lang_of_shared_pages(rec, opts.lang[0], batch.index()) if opts.lang else None)
     child = _run_document(doc, opts, batch, parent=rec.id, answer=again, replaces=out)
     _history(rec, "--choice", "thorough", child.status, child.id)
     if child.exit == 0 and child.output is not None:
@@ -2764,7 +2765,7 @@ def _apply_lang(rec: Record, lang: str, passwords_file: Path | None) -> list[Rec
     declined = {p for p in offered - approved if index.get(p) is not None}
     kind = "pdf" if rec.input.get("kind") == "pdf" else "images"
     doc = _DocInput([Path(p) for p in seal.paths], kind)
-    with_answer = _LangAnswer(frozenset(approved), frozenset(declined), _lang_from_the_start(rec, code, index))
+    with_answer = _LangAnswer(frozenset(approved), frozenset(declined), _lang_of_shared_pages(rec, code, index))
     child = _run_document(doc, opts, batch, parent=rec.id, answer=with_answer, replaces=out)
     _history(rec, "--lang", code, child.status, child.id)
     if child.exit == 0 and child.output is not None:

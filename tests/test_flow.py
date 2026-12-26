@@ -1230,6 +1230,55 @@ def test_an_answer_reads_with_the_pack_however_the_run_named_it(scandinavian: En
     assert _read_by(child) == [("gmq", "hint")] and child.exit == 0
 
 
+class _SpanishOrNorwegianIdent:
+    name = "py3langid"
+
+    def classify(self, text: str) -> list[tuple[str, float]]:
+        code = "es" if "carta" in text else "no"
+        return [(code, 0.99), ("en", 0.01)] if text.strip() else []
+
+
+@pytest.mark.parametrize("missing", ["offline", "broken", "both broken"])
+def test_an_answer_leaves_a_page_that_the_runs_own_lang_had_set(scandinavian: Env, tmp_path: Path, untouched,
+                                                                monkeypatch: pytest.MonkeyPatch, missing: str):
+    """Page 1 is a Spanish letter whose pack is missing, page 2 a note with only shared words that ``--lang no``
+    had set. The answer about page 1 is no word about page 2, which must not go back to the pack of those words."""
+    env = scandinavian
+    monkeypatch.setitem(detect._IDENTIFIERS, "py3langid", _SpanishOrNorwegianIdent())
+    raw = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))
+    es = json.loads(re.sub(r"(lang[-_]|packs-)gmq\b", r"\1es", json.dumps(next(e for e in raw["packs"]
+                                                                               if e["id"] == "gmq"))))
+    es.update(id="es", title="Spanish", langid_codes=["es"])
+    es["detect"]["langid"] = {"codes": ["es"]}
+    raw["packs"] = sorted([*raw["packs"], es], key=lambda e: e["id"])
+    (tmp_path / "index.json").write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+    index = _REAL_INDEX_LOAD(tmp_path / "index.json")
+    monkeypatch.setattr(flow, "_load_index", lambda: index)
+    env.available["es"] = make_pack(tmp_path, "es", "es", base=False, font=next(tmp_path.glob("*.ttf")))
+    pages = (["Esta es una carta larga de prueba para la empresa.", "La carta llega el viernes con el mensajero.",
+              "La carta se abre a las nueve todos los dias."],
+             ["Ring meg nem.", "Husk meg nem.", "Finn meg nem."])
+    monkeypatch.setattr(env, "text", lambda lang, page: list(pages[page]))
+    src = image_pdf(tmp_path / "Letter.pdf", 2)
+    untouched(src)
+    opts = flow.RunOptions(lang=("no",))
+    if missing == "offline":
+        env.installed_ids |= {"gmq", "hu"}
+        opts = dataclasses.replace(opts, fetch="never")
+    else:
+        env.broken |= {"es", "gmq"} if missing == "both broken" else {"es"}
+    rec = flow.run([src], opts)[0]
+    if missing == "both broken":
+        assert _read_by(rec) == [("en", "broken"), ("en", "broken")]
+        env.broken.discard("gmq")
+        [rec] = flow.apply(rec.id, lang="no")
+    assert [pack for pack, _how in _read_by(rec)] == ["en", "gmq"]
+    env.broken.clear()
+    [child] = flow.apply(rec.id, lang="es")
+    assert _read_by(child) == [("es", "language"), ("gmq", "hint")] and child.exit == 0
+    assert [lang["tag"] for lang in assert_record_ok(child)["pages"][1]["languages"]] == ["no"]
+
+
 def test_a_pack_that_fails_its_check_is_replaced_by_english(env: Env, tmp_path: Path, untouched):
     env.lines = {"*": list(HU_LINES)}
     env.broken.add("hu")

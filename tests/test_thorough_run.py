@@ -363,14 +363,15 @@ def test_apply_choice_thorough(env: tf.Env, tmp_path: Path, monkeypatch: pytest.
 
 def test_apply_choice_thorough_keeps_the_page_an_answer_left_alone(two_languages: tf.Env, tmp_path: Path,
                                                                    monkeypatch: pytest.MonkeyPatch):
-    """``apply --lang es`` was about page 1. Reading the result again in thorough mode keeps page 2 Hungarian."""
+    """``apply --lang es`` was about page 1. Reading the result again in thorough mode keeps page 2 as it was:
+    Hungarian, or as the first run's own ``--lang`` had set it."""
     monkeypatch.setattr(flow, "_thorough_offered", lambda: True)
     monkeypatch.setattr(thorough, "resolve", lambda requested: (requested is True, None))
     dots = tf.FakeOcr("fk_dots", two_languages.text)
     monkeypatch.setattr(pipeline, "thorough_use", lambda key: dots_use(two_languages.base, dots))
-    for lang, second in ((("es",), ("es", "hint")), ((), ("hu", "language"))):
+    for lang, second in ((("es",), ("es", "hint")), (("en",), ("en", "hint")), ((), ("hu", "language"))):
         two_languages.broken.add("es")
-        rec = flow.run([tf.image_pdf(tmp_path / f"Letter{len(lang)}.pdf", 2)], flow.RunOptions(lang=lang))[0]
+        rec = flow.run([tf.image_pdf(tmp_path / f"Letter{''.join(lang)}.pdf", 2)], flow.RunOptions(lang=lang))[0]
         two_languages.broken.clear()
         [child] = flow.apply(rec.id, lang="es")
         assert tf._read_by(child) == [("es", "language"), second]

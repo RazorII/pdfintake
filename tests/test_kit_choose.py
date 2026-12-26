@@ -441,6 +441,81 @@ def test_the_candidate_ceiling_applies_per_rule_and_is_reported(tmp_path: Path, 
     assert listed["candidates"]["cut_by_rule"] == info["cut_by_rule"]
 
 
+# What the kit proposed for each pack before one could hold several models: how many sets, and a hash of them in
+# their order. The numbers of the sets in every committed bench.json follow this order, so a pack whose list moves
+# has to be benched again before its line here changes. Vision's languages are made up: they differ by macOS.
+PROPOSED = {
+    "de": {"darwin-arm64": (53, "9f468eae8388f14d"), "linux-x86_64": (13, "5baa98a792362e2a")},
+    "en": {"darwin-arm64": (34, "e6c7d502d6271827"), "linux-x86_64": (7, "7054244ed9197aa1")},
+    "es": {"darwin-arm64": (34, "1a33e3af1597015d"), "linux-x86_64": (7, "eb44305c59f2107c")},
+    "fr": {"darwin-arm64": (34, "7a85f55085de118e"), "linux-x86_64": (7, "eb44305c59f2107c")},
+    "hu": {"darwin-arm64": (11, "165f28c246bc3b83"), "linux-x86_64": (11, "165f28c246bc3b83")},
+    "it": {"darwin-arm64": (34, "2138a852c2165221"), "linux-x86_64": (7, "eb44305c59f2107c")},
+    "pl": {"darwin-arm64": (53, "d49ecd4877da94e3"), "linux-x86_64": (13, "fe42bbf52680ffbc")},
+    "pt": {"darwin-arm64": (34, "117f958ecc816f96"), "linux-x86_64": (7, "eb44305c59f2107c")},
+    "th": {"darwin-arm64": (71, "79694ed6efee1493"), "linux-x86_64": (23, "a8c205b1600ddf06")},
+    "vi": {"darwin-arm64": (53, "af88667e0dd74a76"), "linux-x86_64": (13, "2112e4477ebf2217")},
+}
+VISION_TAGS = ("en-US", "fr-FR", "it-IT", "de-DE", "es-ES", "pt-BR", "pl-PL", "th-TH", "vi-VT")
+
+
+def _vision_reads(monkeypatch: pytest.MonkeyPatch, tags: tuple[str, ...]) -> None:
+    from pdfintake.ocr.engines import vision
+
+    monkeypatch.setattr(vision, "_on_darwin", lambda: True)
+    monkeypatch.setattr(vision, "supported_languages", lambda revision, level: tags)
+
+
+@pytest.mark.parametrize("pack", ["de", "en", "es", "fr", "hu", "it", "pl", "pt", "th", "vi"])
+def test_a_shipped_pack_is_still_proposed_the_same_sets_in_the_same_order(pack: str, monkeypatch: pytest.MonkeyPatch):
+    _vision_reads(monkeypatch, VISION_TAGS)
+    _m, raw, _ = B.load_manifest(REAL_PACKS, pack, draft=False)
+    base = B.base_manifest(REAL_PACKS, pack)
+    # A draft with a set of its own that the kit never proposes, so nothing is merged into it: the list then
+    # doesn't change with the readers a later bench picks.
+    at = "" if pack == "en" else "en:"
+    own = {"engines": [{"id": "own", "engine": "tesseract", "role": "reader", "params": {"lang": "eng", "psm": 6},
+                        "models": [f"{at}eng"]},
+                       {"id": "rapidocr", "engine": "rapidocr", "role": "checker",      # a pack's repair can name it
+                        "params": {"rec": f"{at}rapid-rec-latin"},
+                        "models": [f"{at}rapid-det", f"{at}rapid-cls", f"{at}rapid-rec-latin"]}],
+           "pick": {"rule": "single", "version": 1, "params": {"reader": "own"}}, "fallback": "none"}
+    plain = {**raw, "readers": {"default": own}}
+    found = {}
+    for key in ("darwin-arm64", "linux-x86_64", "linux-aarch64", "win-amd64"):
+        sets, info = B.candidate_sets(M.parse(json.dumps(plain).encode("utf-8"), base=base), key, base, raw=plain)
+        assert info["cut"] == info["merged"] == 0 and sets[0]["engines"][0]["id"] == "own"
+        found[key] = (len(sets) - 1, hashlib.sha256(json.dumps(sets[1:], sort_keys=True).encode("utf-8")).hexdigest()[:16])
+        # With the pack's own readers: those first, then the same list without the set that equals them.
+        shipped, info = B.candidate_sets(M.parse(json.dumps(raw).encode("utf-8"), base=base), key, base, raw=raw)
+        same = info["merged_sets"].get("0", [])
+        assert shipped[1:] == [s for i, s in enumerate(sets) if i and i not in same and s != shipped[0]]
+    assert found.pop("linux-aarch64") == found.pop("win-amd64") == found["linux-x86_64"]
+    assert found == PROPOSED[pack]
+
+
+def test_no_set_of_a_pack_with_three_models_is_cut(monkeypatch: pytest.MonkeyPatch):
+    """Three Tesseract models are tried alone and joined in three orders, which makes the longest list so far. With
+    a lower ceiling the last sets of a rule would go unread, and the best order could be among them."""
+    _vision_reads(monkeypatch, ("en-US",))
+    _m, raw, _ = B.load_manifest(REAL_PACKS, "de", draft=False)
+    base = B.base_manifest(REAL_PACKS, "de")
+    names = ["nor", "dan", "swe"]
+    [deu] = [m for m in raw["models"] if m["key"] == "deu"]
+    raw["models"] = [{**deu, "key": n, "file": f"{n}.traineddata", "source": deu["source"].replace("deu", n)} for n in names]
+    raw["languages"] = [{"tag": t, "iso639_3": n, "role": "primary"} for t, n in zip(("no", "da", "sv"), names)]
+    tess = {"id": "tesseract", "engine": "tesseract", "role": "reader", "params": {"lang": "+".join(names), "psm": 3},
+            "models": names}
+    raw["readers"] = {"default": {"engines": [tess], "fallback": "none",
+                                  "pick": {"rule": "single", "version": 1, "params": {"reader": "tesseract"}}}}
+    m = M.parse(json.dumps(raw).encode("utf-8"), base=base)
+    for key, proposed in (("darwin-arm64", 148), ("linux-x86_64", 43)):
+        sets, info = B.candidate_sets(m, key, base, raw=raw)
+        assert info["cut_by_rule"] == {} and len(sets) == proposed, key
+        langs = {u["params"]["lang"] for s in sets for u in s["engines"] if u["engine"] == "tesseract"}
+        assert langs == {"eng", *names, "nor+dan+swe", "dan+nor+swe", "swe+nor+dan"}
+
+
 def test_a_failed_set_keeps_only_its_error_code_in_bench_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from pdfintake.errors import PackError
     from pdfintake.ocr import pipeline

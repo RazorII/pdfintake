@@ -448,7 +448,8 @@ def test_doctor_names_a_pack_for_several_languages_by_its_title(monkeypatch: pyt
     def pack(pid: str, title: str) -> SimpleNamespace:
         return SimpleNamespace(manifest=SimpleNamespace(id=pid, version="1.0.0", title=title))
 
-    have = {"en": pack("en", "English"), "hu": pack("hu", "Hungarian"), "gmq": pack("gmq", "Scandinavian")}
+    shipped = [(e.id, e.title) for e in index.load().entries if e.id != "gmq"]
+    have = {pid: pack(pid, title) for pid, title in (*shipped, ("gmq", "Scandinavian"))}
     monkeypatch.setattr(index, "load", lambda: None)
     monkeypatch.setattr(store, "base", lambda: have["en"])
     monkeypatch.setattr(store, "verify", lambda: [])
@@ -456,7 +457,8 @@ def test_doctor_names_a_pack_for_several_languages_by_its_title(monkeypatch: pyt
     monkeypatch.setattr(doctor, "_canaries", lambda *a: ([], dict.fromkeys(have, "failed its self-check")))
     problems = doctor.report(canary=True)["problems"]
     assert [p for p in problems if "self-check" in p] == [
-        "The English base pack failed its self-check", "The hu language pack failed its self-check",
+        "The English base pack failed its self-check",
+        *(f"The {pid} language pack failed its self-check" for pid in ("de", "es", "fr", "hu", "it", "pl", "pt", "th", "vi")),
         "The Scandinavian language pack failed its self-check"]
 
 

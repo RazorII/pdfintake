@@ -1530,3 +1530,54 @@ def test_the_words_about_a_pack_use_its_title(stub_ident):
         [option] = doc.rec.offers[0].options
         assert f"again with the {title} language pack" in option.description and option.id == code
         assert name in option.label
+
+
+# The ten packs that were there before one could read several languages, as messages always called them.
+PACK_NAMES = {"de": "German", "en": "English", "es": "Spanish", "fr": "French", "hu": "Hungarian", "it": "Italian",
+              "pl": "Polish", "pt": "Portuguese", "th": "Thai", "vi": "Vietnamese"}
+
+
+@pytest.mark.parametrize("code", sorted(PACK_NAMES))
+def test_every_message_about_a_shipped_pack_is_worded_as_before(code):
+    from pdfintake import flow
+    from pdfintake.langpacks import index as real
+
+    index, name = real.load(), PACK_NAMES[code]
+    e = index.get(code)
+    assert e is not None
+    page = SimpleNamespace(index=0)
+
+    def lp(reason: str, size: int) -> SimpleNamespace:
+        option = SimpleNamespace(tag=e.langid_codes[0], pack=e.id, download_bytes=size)
+        return SimpleNamespace(offers=[SimpleNamespace(pages=[0], options=[option], reason=reason, detected=None,
+                                                       read_as="fr" if code == "en" else "en")])
+
+    assert flow._language_message(None, "pack_not_installed", 1, page, lp("not_installed", 0), index).message == (
+        f"The {name} language pack isn't installed and this run didn't download anything, so this page was read with "
+        "English; letters English doesn't use may be lost.")
+    assert flow._language_message(None, "pack_broken", 1, page, lp("broken", 0), index).message == (
+        f"The {name} language pack couldn't be used this run (its download or its check failed), so this page was read "
+        "with the base English pack; letters English doesn't use may be lost. It can read it again with the "
+        f"{name} pack if you ask.")
+    for reason in ("uncertain", "not_installed", "broken"):
+        for size, label, words in ((0, name, "already installed"),
+                                   (9_000_000, f"{name} (download 9 MB)", "downloading it once (9 MB)")):
+            doc = SimpleNamespace(rec=SimpleNamespace(offers=[]))
+            flow._language_offers(doc, lp(reason, size), index)
+            [option] = doc.rec.offers[0].options
+            assert (option.id, option.label, option.description) == (
+                code, label, f"Reads page 1 again with the {name} language pack, {words}.")
+
+
+def test_the_index_finds_a_close_group_code_only_when_one_pack_lists_it():
+    from pdfintake.langpacks import index as real
+
+    def index(*more: FakeEntry) -> real.Index:
+        return real.Index(1, (*real.load().entries, *more))             # type: ignore[arg-type]
+
+    other = replace(GMQ_ENTRY, id="gmr", langid_codes=("fo",))          # its close group holds nb, too
+    assert index().for_language("nb") == [] == index(GMQ_ENTRY).for_language("xx")
+    assert [e.id for e in index(GMQ_ENTRY).for_language("nb")] == ["gmq"]
+    assert index(GMQ_ENTRY, other).for_language("nb") == []             # two packs: neither is taken
+    listed = replace(other, langid_codes=("fo", "nb"))
+    assert [e.id for e in index(GMQ_ENTRY, listed).for_language("nb")] == ["gmr"]     # a code a pack lists comes first

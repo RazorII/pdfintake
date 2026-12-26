@@ -444,18 +444,19 @@ def test_the_candidate_ceiling_applies_per_rule_and_is_reported(tmp_path: Path, 
 
 # What the kit proposed for each pack before one could hold several models: how many sets, and a hash of them in
 # their order. The numbers of the sets in every committed bench.json follow this order, so a pack whose list moves
-# has to be benched again before its line here changes. Vision's languages are made up: they differ by macOS.
+# has to be benched again before its line here changes. de, nor, pl and sv have
+# only the sets with RapidOCR since 0.6.0: their section_sign repair takes the sign from it. Vision's languages are made up: they differ by macOS.
 PROPOSED = {
-    "de": {"darwin-arm64": (53, "9f468eae8388f14d"), "linux-x86_64": (13, "5baa98a792362e2a")},
+    "de": {"darwin-arm64": (29, "08367a8271c607d6"), "linux-x86_64": (11, "42ddd0527d7e1100")},
     "en": {"darwin-arm64": (34, "e6c7d502d6271827"), "linux-x86_64": (7, "7054244ed9197aa1")},
     "es": {"darwin-arm64": (34, "1a33e3af1597015d"), "linux-x86_64": (7, "eb44305c59f2107c")},
     "fr": {"darwin-arm64": (34, "7a85f55085de118e"), "linux-x86_64": (7, "eb44305c59f2107c")},
     "hu": {"darwin-arm64": (11, "165f28c246bc3b83"), "linux-x86_64": (11, "165f28c246bc3b83")},
     "it": {"darwin-arm64": (34, "2138a852c2165221"), "linux-x86_64": (7, "eb44305c59f2107c")},
-    "nor": {"darwin-arm64": (53, "f84448eb52f8dad5"), "linux-x86_64": (13, "6905f7ecb9f4ca01")},
-    "pl": {"darwin-arm64": (53, "d49ecd4877da94e3"), "linux-x86_64": (13, "fe42bbf52680ffbc")},
+    "nor": {"darwin-arm64": (29, "fd811c414677849e"), "linux-x86_64": (11, "b724b841e5ceecfe")},
+    "pl": {"darwin-arm64": (29, "062b48eea6dd7948"), "linux-x86_64": (11, "8b84c033474e36fc")},
     "pt": {"darwin-arm64": (34, "117f958ecc816f96"), "linux-x86_64": (7, "eb44305c59f2107c")},
-    "sv": {"darwin-arm64": (13, "361c7f150a6f2ad2"), "linux-x86_64": (13, "361c7f150a6f2ad2")},
+    "sv": {"darwin-arm64": (11, "5e4b546de134dbc3"), "linux-x86_64": (11, "5e4b546de134dbc3")},
     "th": {"darwin-arm64": (71, "79694ed6efee1493"), "linux-x86_64": (23, "a8c205b1600ddf06")},
     "vi": {"darwin-arm64": (53, "af88667e0dd74a76"), "linux-x86_64": (13, "2112e4477ebf2217")},
 }
@@ -505,6 +506,7 @@ def test_no_set_of_a_pack_with_three_models_is_cut(monkeypatch: pytest.MonkeyPat
     base = B.base_manifest(REAL_PACKS, "de")
     names = ["nor", "dan", "swe"]
     [deu] = [m for m in raw["models"] if m["key"] == "deu"]
+    raw["repairs"] = []                                                  # section_sign asks for RapidOCR in every set
     raw["models"] = [{**deu, "key": n, "file": f"{n}.traineddata", "source": deu["source"].replace("deu", n)} for n in names]
     raw["languages"] = [{"tag": t, "iso639_3": n, "role": "primary"} for t, n in zip(("no", "da", "sv"), names)]
     tess = {"id": "tesseract", "engine": "tesseract", "role": "reader", "params": {"lang": "+".join(names), "psm": 3},

@@ -271,6 +271,8 @@ def signs(line: str, source: str | None, *, at: float = 10, status: str = "ok"):
     ("nach & 28 des Gesetzes", "nach § 28 des Gesetzes", "nach § 28 des Gesetzes"),
     ("nach $S 28 des Gesetzes", "nach § 28 des Gesetzes", "nach § 28 des Gesetzes"),
     ("nach 88 38 und 39", "nach §§ 38 und 39", "nach §§ 38 und 39"),
+    ("nach 88 38 und 39", "nach § § 38 und 39", "nach §§ 38 und 39"),              # the source wrote them apart
+    ("siehe (88 38a) und", "siehe (§ §38a) und", "siehe (§§ 38a) und"),
     ("nach 828 des Gesetzes", "nach §28 des Gesetzes", "nach §28 des Gesetzes"),
     ("nach 828 des Gesetzes", "nach § 28 des Gesetzes", "nach §28 des Gesetzes"),
     ("nach 8 28 des Gesetzes", "nach §28 des Gesetzes", "nach § 28 des Gesetzes"),

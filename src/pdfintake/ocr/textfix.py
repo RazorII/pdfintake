@@ -284,6 +284,17 @@ def _placed(ln: Line) -> list[tuple[str, float]]:
     return out
 
 
+def _joined(toks: list[tuple[str, float]]) -> list[tuple[str, float]]:
+    """The tokens with a doubled sign the reader wrote apart (``§ § 38``) as one."""
+    out: list[tuple[str, float]] = []
+    for t, x in toks:
+        if out and t.startswith("§") and re.fullmatch(r"[^\w§]*§", out[-1][0]):
+            out[-1] = (out[-1][0] + t, (out[-1][1] + x) / 2)
+        else:
+            out.append((t, x))
+    return out
+
+
 def _beside(a: list[tuple[str, float]], i: int, b: list[tuple[str, float]], k: int) -> int:
     """How many of the two neighbours of ``a[i]`` and ``b[k]`` are the same word."""
     n = 0
@@ -318,7 +329,7 @@ def _section_signs(lines: list[Line], source: EngineRead | None) -> tuple[list[L
         rows = [i for i, ln in enumerate(lines) if _same_row(sl.box, ln.box)]
         for i in rows:
             placed.setdefault(i, _placed(lines[i]))
-        theirs = _placed(sl)
+        theirs = _joined(_placed(sl))
         x0, y0, x1, y1 = _rect(sl.box)
         reach = _SIGN_REACH * (y1 - y0)
         for i, (tok, x) in enumerate(theirs):

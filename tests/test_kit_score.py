@@ -158,9 +158,36 @@ def test_a_bilingual_page_is_counted_before_the_fills(tmp_path: Path):
     ("Hun kom \u2013\nog gikk", "Hun kom \u2013 og gikk", "Hun kom \u2013\nog gikk"),
     ("side 1914-\n1918", "side 1914-1918", "side 1914-\n1918"),
     ("del A-\n12", "del A-12", "del A-\n12"),
+    # With a word or a number misread beside it, the truth holds none of the forms, and it is still no split.
+    ("Hun kqm -\nog gikk", "Hun kom - og gikk", "Hun kqm -\nog gikk"),
+    ("fra 1914-\nog ut", "fra 1916- og ut", "fra 1914-\nog ut"),
     ("slutt-", "slutt-", "slutt-"), ("", "x", "")])
 def test_a_word_split_over_two_lines_takes_the_form_the_truth_has(read: str, truth: str, want: str):
-    assert S.join_line_ends(read, S._word_counts(truth)) == want
+    assert S.join_line_ends([(read, True)], S._word_counts(truth)) == want
+
+
+@pytest.mark.parametrize(("kind", "added"), [("number", "4521"), ("id", "ABCDE234FG")])
+def test_a_fill_beside_a_split_word_doesnt_part_its_halves(kind: str, added: str, tmp_path: Path):
+    """The layer writes it between the two lines, and a scan's figures must only gain by it."""
+    page = dataclasses.replace(_bench_page(tmp_path, "scan", f"et sted {added} og han foretrekker det"), cond="real")
+    ocr = _ocr(["et sted og han fore-", "trekker det"])
+    (x0, y0), _, (x1, y1), _ = ocr.pick.lines[0].box
+    ocr.fills = [Fill(kind, added, 0.9, build.quad(x0, y0, x1, y1), "checker")]  # type: ignore[arg-type]
+    assert S.read_text(ocr, True) == f"et sted og han fore-\n{added}\ntrekker det"
+    alone, filled = (S.score_page(page, ocr, on, [], "Latin").scan_counts for on in (False, True))
+    assert alone is not None and filled is not None
+    assert alone["words"] == [6, 7] and filled["words"] == [7, 7]
+    assert filled["digits"] == [1, 1]
+
+
+def test_a_line_a_fill_brings_back_is_joined_like_any_other(tmp_path: Path):
+    page = dataclasses.replace(_bench_page(tmp_path, "scan", "han foretrekker det"), cond="real")
+    ocr = _ocr(["han fore-", "trekker det"])
+    first, *others = ocr.pick.lines
+    ocr.pick = dataclasses.replace(ocr.pick, lines=others)
+    ocr.fills = [Fill("line", first.text, 0.9, first.box, "checker")]
+    got = S.score_page(page, ocr, True, [], "Latin").scan_counts
+    assert got is not None and got["words"] == [3, 3]
 
 
 def test_every_figure_of_a_scan_sees_the_joined_text(tmp_path: Path):

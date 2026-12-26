@@ -61,7 +61,7 @@ import difflib
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -270,9 +270,10 @@ def bilingual_words(truth: str, text: str, letters: str) -> tuple[int, int]:
     return sum(1 for i, _j in _in_order(want, have) if i in counted), len(counted)
 
 
-def join_line_ends(read: str, truth_words: Collection[str]) -> str:
-    """``read`` with the words put together that the print splits over two lines. ``truth_words`` are the truth's
-    (``_word_counts``).
+def join_line_ends(read: Iterable[tuple[str, bool]], truth_words: Collection[str]) -> str:
+    """The text of ``read`` with the words put together that the print splits over two lines. ``read`` has the
+    lines in order, each with whether it is a line of the page. One that isn't (a number a fill adds beside a line)
+    is stepped over and stays where it is. ``truth_words`` are the truth's (``_word_counts``).
 
     A split is a line that ends in a letter and a hyphen before a line that starts with a letter; empty lines
     between them don't count. Of its three forms, joined, joined with the hyphen (``nord-norsk``) and left as it
@@ -282,12 +283,17 @@ def join_line_ends(read: str, truth_words: Collection[str]) -> str:
         return _EDGE.sub("", _norm(word)).casefold() in truth_words
 
     out: list[str] = []
-    for line in (ln.strip() for ln in read.splitlines()):
+    at = -1                                    # the place in ``out`` of the last line of the page
+    for line, of_page in ((ln.strip(), of_page) for text, of_page in read for ln in text.splitlines()):
         if not line:
             continue
-        last = out[-1] if out else ""
+        if not of_page:
+            out.append(line)
+            continue
+        last = out[at] if at >= 0 else ""
         if not (len(last) > 1 and last[-1] in _LINE_HYPHENS and last[-2].isalpha() and line[0].isalpha()):
             out.append(line)
+            at = len(out) - 1
             continue
         first, *rest = line.split(None, 1)
         half = last[:-1].rsplit(None, 1)[-1]
@@ -298,9 +304,12 @@ def join_line_ends(read: str, truth_words: Collection[str]) -> str:
                 joint = hyphen
             elif held(half) and held(first):
                 out.append(line)
+                at = len(out) - 1
                 continue
-        out[-1] = f"{last[:-1]}{joint}{first}"
-        out += rest
+        out[at] = f"{last[:-1]}{joint}{first}"
+        if rest:
+            out += rest
+            at = len(out) - 1
     return "\n".join(out)
 
 
@@ -368,16 +377,24 @@ def must_survive_recall(truth: str, read: str, ms: "MustSurvive", script: str) -
     return done / got if got else None
 
 
-def read_text(ocr: "PageOCR", fills: bool) -> str:
-    """The page's final text: the chosen lines, with the fills when ``fills`` written where the layer writes them
-    (``pipeline.in_reading_order``): trigrams run across line breaks, so the order counts."""
+def _read_lines(ocr: "PageOCR", fills: bool) -> list[tuple[str, bool]]:
+    """The lines of ``read_text``, each with whether it is a whole line of the page: a chosen one, or one the pick
+    dropped and a fill brings back. The other fills are values, written beside the line they belong to."""
     if not fills or not ocr.fills:
-        return "\n".join(ln.text for ln in ocr.pick.lines)
+        return [(ln.text, True) for ln in ocr.pick.lines]
     from ..ocr.pipeline import in_reading_order
     from ..types import LayerLine
 
     base = [LayerLine(ln.text, ln.box) for ln in ocr.pick.lines]
-    return "\n".join(ln.text for ln in in_reading_order(base, [LayerLine(f.text, f.box) for f in ocr.fills]))
+    adds = [LayerLine(f.text, f.box) for f in ocr.fills]
+    values = {id(a) for a, f in zip(adds, ocr.fills) if f.kind != "line"}
+    return [(ln.text, id(ln) not in values) for ln in in_reading_order(base, adds)]
+
+
+def read_text(ocr: "PageOCR", fills: bool) -> str:
+    """The page's final text: the chosen lines, with the fills when ``fills`` written where the layer writes them
+    (``pipeline.in_reading_order``): trigrams run across line breaks, so the order counts."""
+    return "\n".join(text for text, _of_page in _read_lines(ocr, fills))
 
 
 def score_page(page: "BenchPage", ocr: "PageOCR", fills: bool, must: Sequence["MustSurvive"], script: str,
@@ -388,7 +405,7 @@ def score_page(page: "BenchPage", ocr: "PageOCR", fills: bool, must: Sequence["M
     truth = page.truth
     scan: dict[str, list[int]] | None = None
     if page.kind == "scan":
-        text = join_line_ends(text, _word_counts(truth))
+        text = join_line_ends(_read_lines(ocr, fills), _word_counts(truth))
         scan = {"words": _found(_word_counts(truth), _word_counts(text)) if script in WORD_SCRIPTS else [0, 0],
                 "digits": _found(_digit_runs(truth), _digit_runs(text))}
     words = word_recall(truth, text, script) if script in WORD_SCRIPTS and _word_counts(truth) else None

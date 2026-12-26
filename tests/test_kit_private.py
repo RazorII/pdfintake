@@ -85,6 +85,21 @@ def test_private_bench_reads_only_born_digital_pages(tmp_path: Path, monkeypatch
     assert not list(Path(work).rglob("*.png"))                           # the renders were temporary
 
 
+def test_a_word_split_over_two_lines_stays_split_on_a_private_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Only the bench's scanned pages put the read's split words together: one of the page's 11 words is lost here,
+    and nothing of the scanned pages' figures comes along."""
+    lines = ["Jane Doe will send the", "example form for the test account."]
+    _packs, work, m = _draft(tmp_path, monkeypatch, texts=["Jane Doe will send the exam-", "ple form for the test account."])
+    pack = B.installed_pack(m, B.files_dir(work, "en"), work / "en" / "pack")
+    folder = tmp_path / "mine"
+    folder.mkdir()
+    font = build.write_box_font(tmp_path / "ExampleSans-Regular.ttf", latin_chars(), family="Example Sans")
+    build.fpdf_text_pdf(folder / "letter.pdf", lines, font, size=14.0)
+    agg = P.private_bench(folder, pack, pack, KEY)
+    assert agg.pages == 1 and agg.metrics["words"] == [round(10 / 11, 4)] * 3
+    assert set(agg.metrics) == {"words", "trigrams"}
+
+
 def test_a_private_page_with_few_group_characters_gives_no_must_triple(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Two of the group's characters (é) on the only page: too few to measure, where each page's own
     figure used to give 1.0."""

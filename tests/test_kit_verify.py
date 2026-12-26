@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import json
 import re
@@ -523,3 +524,22 @@ def test_a_thai_rebench_that_lost_the_english_lines_is_exit_6(tmp_path: Path, mo
     code, out = _rebench(tmp_path, monkeypatch, capsys, "th", here=CLAIMED_VISION, on="trigrams")
     assert code == 6 and out["rebench"]["drift"] == [], out
     assert out["rebench"]["floors"][0] == "the second script's words 0.42 in clean, the bar is 0.9"
+
+
+@pytest.mark.parametrize("share, code", [(0.31, 0), (0.29, 6)])
+def test_a_rebench_holds_the_pack_to_its_bilingual_floor(share: float, code: int, tmp_path: Path,
+                                                         monkeypatch: pytest.MonkeyPatch,
+                                                         capsys: pytest.CaptureFixture[str]):
+    entry, load = _entry, C.load
+
+    def measured(*a: Any) -> dict[str, Any]:
+        rows = {c: {"right": 0, "words": 100, "share": 0.5} for c in CONDS}
+        rows["small"]["share"] = share
+        return {**entry(*a), "bilingual": rows}
+
+    monkeypatch.setitem(globals(), "_entry", measured)
+    monkeypatch.setattr(C, "load", lambda path: dataclasses.replace(load(path),
+                                                                    bilingual=C.Bilingual("de", 8, "äÄß", 0.3)))
+    got, out = _rebench(tmp_path, monkeypatch, capsys, "hu", here=CLAIMED_VISION)
+    assert got == code and out["rebench"]["drift"] == [], out
+    assert out["rebench"]["floors"] == (["bilingual-letters small: 0.2900 is below the floor 0.3"] if code else [])

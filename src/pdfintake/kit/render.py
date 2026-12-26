@@ -8,7 +8,11 @@
 * ``mixed_script``: the pack's lines alternating with made-up lines in a second script, when a
   corpus font covers one (that's what the mixed-script trigger is measured on).
 
-A page holds one language. When the corpus has texts in several, they take turns on the pages of each
+``bilingual`` pages come after these, only when the corpus asks for them: turns of ``BILINGUAL_TURN`` lines
+in the pack's language and in a second one of the same script, in one font at 11 pt. They are what a
+repair for the second language's letters is measured on. No other page uses the second language's texts.
+
+Any other page holds one language. When the corpus has texts in several, they take turns on the pages of each
 kind, in the order the corpus first names them (``kit corpus`` keeps that the manifest's), and
 ``pages.json`` names each page's.
 
@@ -44,11 +48,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from ..errors import PackError, PdfIntakeError, SetupError
+from .corpus import PAGE_KINDS
 
 if TYPE_CHECKING:
     import PIL.Image
 
-    from .corpus import Corpus
+    from .corpus import Bilingual, Corpus
 
 CONDITIONS: Mapping[str, float] = {"clean": 300.0, "scan": 200.0, "small": 110.0}
 # The one seed the kit renders with. `kit render` and `kit verify --rebench` both use it, so CI
@@ -60,6 +65,7 @@ PAGE_SIZE = (595.28, 841.89)            # A4 in pt
 MARGIN = 56.0
 FIXED_DATE = datetime(2026, 1, 1, tzinfo=timezone.utc)
 PROSE_SIZE, FORM_SIZE, MICRO_SIZE = 11.0, 10.0, 5.0
+BILINGUAL_TURN = 4                       # lines in one language before a bilingual page changes to the other
 CANARY_SIZE = 28.0
 CANARY_MAX_BYTES = 2 * 1024 * 1024
 
@@ -80,11 +86,13 @@ MIXED_SAMPLES: Mapping[str, tuple[str, ...]] = {
 class BenchPage:
     id: str
     cond: Literal["clean", "scan", "small"]
-    kind: Literal["prose", "form", "microprint", "mixed_script"]
+    kind: Literal["prose", "form", "microprint", "mixed_script", "bilingual"]
     png: Path
     truth: str
     dpi: float
-    languages: tuple[str, ...] = ()      # the page's language, when the corpus has texts in several
+    # The page's language, when the corpus has texts in several; both of a bilingual page, the pack's first.
+    languages: tuple[str, ...] = ()
+    letters: str = ""                    # a bilingual page's: the words holding one of them are counted
 
 
 # --------------------------------------------------------------------------- fonts
@@ -268,6 +276,16 @@ def _form(pdf: Any, words: Sequence[str], rng: random.Random, font: _Font) -> _L
     return _Layout(out)
 
 
+def _bilingual(pdf: Any, own: Sequence[str], second: Sequence[str], rng: random.Random, font: _Font) -> _Layout:
+    """One page of ``_prose`` in each language, taking turns of ``BILINGUAL_TURN`` lines down one page."""
+    a = _prose(pdf, own, rng, font, PROSE_SIZE).lines
+    b = _prose(pdf, second, rng, font, PROSE_SIZE).lines
+    out: list[tuple[str, _Font, float]] = []
+    for at in range(0, min(len(a), len(b)), BILINGUAL_TURN):
+        out += a[at:at + BILINGUAL_TURN] + b[at:at + BILINGUAL_TURN]
+    return _Layout(out[:max(len(a), len(b))])
+
+
 def _script_part(text: str, script: str) -> str:
     from ..ocr import scripts
 
@@ -402,9 +420,10 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
     ``MIN_FONTS_PER_SCRIPT`` fonts, or ``kit_fonts_too_few`` (kit exit 1) before anything is drawn.
 
     With texts in several languages, page ``i`` of each kind is in language ``i`` mod their number, and
-    the font changes once every language had a page with it. Only fonts that can draw every one of the
-    languages take part; without one it is ``kit_fonts_too_few`` as well, because a page leaves out the
-    words its font can't draw.
+    the font changes once every language had a page with it. The second language of the bilingual pages
+    isn't one of them: its texts are drawn on those pages alone, so asking for them changes no other page.
+    Only fonts that can draw every one of the languages take part; without one it is ``kit_fonts_too_few`` as well,
+    because a page leaves out the words its font can't draw.
     """
     if scripts:
         problems = font_coverage_problems(fonts, scripts)
@@ -415,9 +434,14 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
     outdir.mkdir(parents=True, exist_ok=True)
     loaded = _load_fonts(fonts)
     plain = _texts(corpus, texts, cache)
+    both = corpus.bilingual
     by_lang: dict[str, list[str]] = {}
+    second_text: list[str] = []
     for t, text in zip(corpus.texts, plain):
-        by_lang.setdefault(t.lang, []).append(text)
+        if both is not None and t.lang == both.lang:
+            second_text.append(text)
+        else:
+            by_lang.setdefault(t.lang, []).append(text)
     langs = list(by_lang)
     word_lists = [_words(unicodedata.normalize("NFC", "\n".join(texts_))) for texts_ in by_lang.values()]
     if not all(word_lists) or not word_lists:
@@ -436,16 +460,25 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
                              "languages, or pin a font with the letters of all of them "
                              "(`pdfintake kit corpus --font URL`)", languages=langs)
     covering = covering or loaded
+    counts = [(kind, int(corpus.pages.get(kind, 0))) for kind in PAGE_KINDS]
+    if both is not None:
+        second = _words(unicodedata.normalize("NFC", "\n".join(second_text)))
+        shared = _bilingual_fonts(covering, langs, word_scripts[0], second, both)
+        counts.append(("bilingual", both.pages))
     pages: list[BenchPage] = []
-    for kind in ("prose", "form", "microprint", "mixed_script"):
-        for i in range(int(corpus.pages.get(kind, 0))):
+    for kind, count in counts:
+        for i in range(count):
             rng = random.Random(f"{seed}:{kind}:{i}")
             words, script = word_lists[i % n], word_scripts[i % n]
             font = covering[(i // n) % len(covering)]
             page_langs = (langs[i % n],) if n > 1 else ()
+            letters = ""
             sizer = _new_pdf(loaded)
             sizer.add_page()
-            if kind == "prose":
+            if kind == "bilingual" and both is not None:
+                layout = _bilingual(sizer, words, second, rng, shared[i % len(shared)])
+                page_langs, letters = (langs[0], both.lang), both.letters or ""
+            elif kind == "prose":
                 layout = _prose(sizer, words, rng, font, PROSE_SIZE)
             elif kind == "microprint":
                 layout = _prose(sizer, words, rng, font, MICRO_SIZE)
@@ -468,15 +501,39 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
                     with Image.open(png) as im:
                         out = degrade(im, int(hashlib.sha256(f"{seed}:{base}".encode()).hexdigest()[:8], 16))
                     out.save(png, format="PNG", dpi=(dpi, dpi), compress_level=6)
-                pages.append(BenchPage(f"{base}-{cond}", cond, kind, png, truth, dpi, page_langs))  # type: ignore[arg-type]
+                pages.append(BenchPage(f"{base}-{cond}", cond, kind, png, truth, dpi,  # type: ignore[arg-type]
+                                       page_langs, letters))
     _write_index(outdir, pages, seed)
     return pages
+
+
+def _bilingual_fonts(fonts: Sequence[_Font], own: Sequence[str], script: str | None, second: Sequence[str],
+                     both: "Bilingual") -> list[_Font]:
+    """Those of ``fonts`` that can draw both languages of the bilingual pages. They must share a script: the
+    pages are read with the pack's readers."""
+    if not second:
+        raise PackError("kit_corpus_empty", f"the corpus has no words to render in {both.lang} (kit corpus pins "
+                        "the texts)")
+    if len(own) != 1:
+        raise PdfIntakeError("kit_bilingual", "bilingual pages are for a corpus with one language next to "
+                             f"{both.lang}, and this one has {', '.join(own)}")
+    if _script_of_text(" ".join(second[:2000])) != script:
+        raise PdfIntakeError("kit_bilingual", f"bilingual pages need two languages in one script, and the {both.lang} "
+                             f"texts aren't in {script}")
+    out = [f for f in fonts if _covers(f, both.letters or "")
+           and sum(_covers(f, w) for w in second[:200]) * 2 >= len(second[:200])]
+    if not out:
+        raise PdfIntakeError("kit_fonts_too_few", f"corpus.json pins no font that can draw both {own[0]} and "
+                             f"{both.lang}; pin one with the letters of both (`pdfintake kit corpus --font URL`)",
+                             languages=[own[0], both.lang])
+    return out
 
 
 def _write_index(outdir: Path, pages: Sequence[BenchPage], seed: int) -> None:
     data = {"seed": seed, "pages": [{"id": p.id, "cond": p.cond, "kind": p.kind, "png": p.png.name,
                                      "dpi": p.dpi, "truth": p.truth,
-                                     **({"languages": list(p.languages)} if p.languages else {})} for p in pages]}
+                                     **({"languages": list(p.languages)} if p.languages else {}),
+                                     **({"letters": p.letters} if p.letters else {})} for p in pages]}
     (Path(outdir) / PAGES_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
@@ -495,7 +552,7 @@ def load_pages(outdir: Path) -> list[BenchPage]:
         if not png.is_file():
             raise PackError("kit_no_pages", f"{png} is missing; run `pdfintake kit render` again")
         out.append(BenchPage(str(p["id"]), p["cond"], p["kind"], png, str(p["truth"]), float(p["dpi"]),
-                             tuple(str(x) for x in p.get("languages") or ())))
+                             tuple(str(x) for x in p.get("languages") or ()), str(p.get("letters") or "")))
     return out
 
 

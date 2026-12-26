@@ -6,6 +6,7 @@ Fake engines (``fixtures.build.FakeEngine``) are registered for each test; the r
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import shutil
@@ -16,7 +17,7 @@ import pytest
 
 from fixtures import build
 from pdfintake import platforms
-from pdfintake.errors import UsageError
+from pdfintake.errors import PdfIntakeError, UsageError
 from pdfintake.kit import bench as B
 from pdfintake.kit import choose as CH
 from pdfintake.kit import cli
@@ -992,3 +993,193 @@ def test_an_old_thai_bench_names_what_it_never_measured_and_is_refused(tmp_path:
     assert f"- **Warning:** {line}." in RP.pr_body(pdir)
     assert [w for w in out["warnings"] if "second script, Latin, weren't measured on any page" in w] == [
         f"{p}: {line}" for p in sorted(bench["platforms"])]
+
+
+# --------------------------------------------------------------------------- bilingual pages
+
+BOTH = ("hu", "de")
+OWN_LINE = "alma körte szilva barack cseresznye"
+GERMAN_LINE = "das ist für die Bäder sehr heiß und Äpfel"          # three words with one of the letters, in a German line
+
+
+def _bilingual_pages(tmp_path: Path, *, words: int = 24, conds: tuple[str, ...] = CONDS) -> list[R.BenchPage]:
+    """One bilingual page per condition with ``words`` German words that hold one of the letters."""
+    from PIL import Image
+
+    png = tmp_path / "page.png"
+    Image.new("L", (1200, 3000), 255).save(png)
+    german = [GERMAN_LINE] * (words // 3) + ["das ist heiß"] * (words % 3)
+    truth = "\n".join(ln for g in german for ln in (OWN_LINE, g))
+    return [R.BenchPage(f"bilingual-0-{c}", c, "bilingual", png, truth, 300.0, BOTH, "äÄß") for c in conds]  # type: ignore[arg-type]
+
+
+class _Reader:
+    """An engine under a real one's name that gives every page the same lines."""
+
+    session_per_thread = False
+    platforms = frozenset(p.key for p in platforms.PLATFORMS)
+
+    def __init__(self, name: str, text: str | None) -> None:
+        from pdfintake.ocr import engines
+
+        self.name, self.PARAMS, self.MODEL_KINDS = name, engines.get(name).PARAMS, engines.get(name).MODEL_KINDS
+        self.text = text
+
+    def version(self) -> str:
+        return "1.0"
+
+    def availability(self, *a: Any) -> Any:
+        return build.Availability(True, "available", "")
+
+    def open(self, use_id: str, role: str, params: Any, models: Any) -> Any:
+        self.use_id, self.role = use_id, role
+        return self
+
+    def read(self, page: Any, *, timeout_s: float) -> Any:
+        assert self.text is not None, "a page was read"
+        return build.engine_read(self.use_id, self.text.split("\n"), engine=self.name, role=self.role, with_words=True)
+
+    def close(self) -> None:
+        pass
+
+
+def _hu_bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pages: list[R.BenchPage], *, repairs: bool = True,
+              own: str | None = None, second: str | None = None) -> dict[str, Any]:
+    """The bench of the shipped hu manifest's reader set on ``pages``. Tesseract reads ``own`` and RapidOCR
+    ``second``; no model file is needed."""
+    from pdfintake.langpacks import store
+    from pdfintake.langpacks.store import InstalledPack
+    from pdfintake.ocr import engines
+
+    base = M.parse((REAL_PACKS / "en" / "manifest.json").read_bytes())
+    m = M.parse((REAL_PACKS / "hu" / "manifest.json").read_bytes(), base=base)
+    if not repairs:
+        m = dataclasses.replace(m, repairs=())
+    fakes = {"tesseract": _Reader("tesseract", own), "rapidocr": _Reader("rapidocr", second)}
+    for name, eng in fakes.items():
+        monkeypatch.setitem(engines._REGISTRY, name, eng)
+    monkeypatch.setattr(store, "model_paths", lambda *a: {})
+    rs = m.readers["default"]
+    assert {u.engine for u in rs.engines} == set(fakes)
+    got = B.bench(pages, InstalledPack(m, tmp_path), InstalledPack(base, tmp_path), KEY, [rs], workers=1)
+    assert got.sets[0]["ok"] and got.sets[0]["failed_reads"] == 0, got.messages
+    return got.sets[0]
+
+
+def test_without_the_repair_the_bilingual_floor_fails_in_every_condition(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """The Hungarian reader writes ``ä`` as ``á`` and ``ß`` as ``B``; the second reader has them right. The
+    fills bring the right words back either way, so only the picked lines show whether the repair ran."""
+    pages = _bilingual_pages(tmp_path)
+    truth = pages[0].truth
+    misread = truth.replace("ä", "á").replace("Ä", "Á").replace("ß", "B")
+    kept = _hu_bench(tmp_path, monkeypatch, pages, own=misread, second=truth)
+    assert kept["bilingual"] == {c: {"right": 24, "words": 24, "share": 1.0} for c in CONDS}
+    assert CH._floor_misses(kept, [], 0.3) == []
+    lost = _hu_bench(tmp_path, monkeypatch, pages, repairs=False, own=misread, second=truth)
+    assert lost["bilingual"] == {c: {"right": 0, "words": 24, "share": 0.0} for c in CONDS}
+    assert CH._floor_misses(lost, [], 0.3) == [{"name": "bilingual-letters", "cond": c, "value": 0.0, "floor": 0.3}
+                                              for c in CONDS]
+
+
+@pytest.mark.parametrize("words", [19, 20])
+def test_too_few_bilingual_words_stop_the_bench_before_the_first_reading(tmp_path: Path, words: int,
+                                                                         monkeypatch: pytest.MonkeyPatch):
+    pages = [*_bilingual_pages(tmp_path, conds=("clean", "scan")),
+             *_bilingual_pages(tmp_path, words=words, conds=("small",))]
+    if words == 20:
+        got = _hu_bench(tmp_path, monkeypatch, pages, own=OWN_LINE, second=OWN_LINE)
+        assert got["bilingual"]["small"]["words"] == 20
+        return
+    with pytest.raises(PdfIntakeError, match="19 in small, and each condition needs 20. Pin another text in de or ask "
+                                             "for more pages") as info:
+        _hu_bench(tmp_path, monkeypatch, pages)                          # both engines fail the test when they read
+    assert info.value.code == "kit_bilingual_few" and info.value.exit_code == 1
+
+
+def test_bilingual_pages_of_another_pack_are_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    pages = [dataclasses.replace(p, languages=("de", "hu")) for p in _bilingual_pages(tmp_path)]
+    with pytest.raises(PdfIntakeError, match="the first must be the pack's one primary language \\(hu\\)"):
+        _hu_bench(tmp_path, monkeypatch, pages)
+
+
+def test_bilingual_pages_change_no_other_figure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    both = _bilingual_pages(tmp_path)
+    text = f"{OWN_LINE}\nősz őrlő tűz gyűrű 4521\n" * 6
+    old = [dataclasses.replace(p, id=p.id.replace("bilingual", "prose"), kind="prose", truth=text, languages=(),
+                               letters="") for p in both]
+    # Seconds are the clock's, so the two benches get the same made-up ones; a bilingual page takes longer.
+    slow = {p.id for p in both}
+    from pdfintake.kit import score as SC
+
+    real = SC.score_page
+    monkeypatch.setattr(SC, "score_page", lambda p, *a: dataclasses.replace(real(p, *a),
+                                                                            seconds=9.0 if p.id in slow else 1.0))
+    read = text.replace("ű", "u")
+    without = _hu_bench(tmp_path, monkeypatch, old, own=read, second=read)
+    with_them = _hu_bench(tmp_path, monkeypatch, [*old, *both], own=read, second=read)
+    assert set(with_them) - set(without) == {"bilingual"}
+    assert set(with_them["metrics"]) - set(without["metrics"]) == {"words-bilingual"}
+    assert with_them["metrics"]["words-bilingual"]["clean"] < without["metrics"]["words"]["clean"]
+    del with_them["bilingual"], with_them["metrics"]["words-bilingual"]
+    for key in without:
+        assert with_them[key] == without[key], key
+
+
+def _shares(*values: float) -> dict[str, Any]:
+    return {c: {"right": round(v * 100), "words": 100, "share": v} for c, v in zip(CONDS, values)}
+
+
+def test_a_set_under_the_bilingual_floor_is_dropped_and_the_figures_rank_nothing():
+    under, over, plain = S(0, (0.99,) * 3), S(1, (0.95,) * 3), S(2, (0.93,) * 3)
+    under["bilingual"], over["bilingual"], plain["bilingual"] = (_shares(0.6, 0.29, 0.6), _shares(0.3, 0.3, 0.3),
+                                                                 _shares(1, 1, 1))
+    for s, v in ((under, 0.99), (over, 0.5), (plain, 1.0)):
+        s["metrics"]["words-bilingual"] = dict.fromkeys(CONDS, v)
+    r = B.BenchResult(KEY, {}, [under, over, plain])
+    sel = CH.choose(r, [], bilingual_floor=0.3)
+    assert (sel.chosen, sel.runner_up, sel.margin) == (1, 2, 0.02)
+    assert CH.choose(r, []).chosen == 0
+    assert CH.platform_claim(r, sel)["metrics"]["words-bilingual"] == [0.5, 0.5, 0.5]
+    with pytest.raises(CH.FloorFailed, match=r"bilingual-letters scan 0\.290 < 0\.3"):
+        CH.choose(r, [], bilingual_floor=0.3, override=0, override_reason="made up")
+    with pytest.raises(CH.FloorFailed, match=r"bilingual-letters scan 0\.2900 < 0\.3") as info:
+        CH.choose(B.BenchResult(KEY, {}, [under]), [], bilingual_floor=0.3)
+    assert info.value.exit_code == 6
+    # A set with no figure for it doesn't pass.
+    with pytest.raises(CH.FloorFailed, match="bilingual-letters clean"):
+        CH.choose(B.BenchResult(KEY, {}, [S(0)]), [], bilingual_floor=0.3)
+
+
+def test_the_kit_commands_hold_a_pack_to_its_bilingual_floor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                             capsys: pytest.CaptureFixture[str]):
+    packs, work, web = fake_pack(tmp_path, monkeypatch, texts=["example 4521"])
+    web.wikitext = "In the example heiß and Bäder stand next to a word. " * 30
+    common = ("en", "--packs", str(packs), "--work", str(work), "--json")
+    corpus = ("corpus", *common, *LATIN_PAGES, "--pages", "prose=1,form=0,microprint=0,mixed_script=0")
+    assert _run(capsys, "kit", *corpus)[0] == 0
+    code, out = _run(capsys, "kit", "corpus", *common, "--lang", "de", "--wikipedia", "Q1", "--bilingual", "de=8",
+                     "--bilingual-letters", "äÄß", "--bilingual-floor", "0.3")
+    assert code == 0, out
+    code, out = _run(capsys, "kit", "render", *common)
+    assert code == 0 and out["by_kind"] == {"prose": 3, "bilingual": 24}, out
+    code, out = _run(capsys, "kit", "bench", *common, "--offline", "--current-only")
+    assert code == 0 and out["sets"][0]["floors_ok"] is False, out
+    assert out["sets"][0]["below_floor"] == [f"bilingual-letters {c} 0.000 < 0.3" for c in CONDS]
+    code, out = _run(capsys, "kit", "choose", *common)
+    assert code == 6 and "bilingual-letters clean 0.0000 < 0.3" in out["error"]["message"], out
+
+
+def test_kit_render_refuses_a_corpus_whose_second_language_is_the_packs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                        capsys: pytest.CaptureFixture[str]):
+    from pdfintake.kit import corpus as C
+
+    packs, work, _web = fake_pack(tmp_path, monkeypatch, texts=["example 4521"])
+    common = ("en", "--packs", str(packs), "--work", str(work), "--json")
+    assert _run(capsys, "kit", "corpus", *common, *LATIN_PAGES, "--lang", "en")[0] == 0
+    assert _run(capsys, "kit", "corpus", *common, "--lang", "de", "--wikipedia", "Q1", "--bilingual", "de=8")[0] == 0
+    cfile = packs / "en" / C.CORPUS_FILE
+    raw = json.loads(cfile.read_text(encoding="utf-8"))
+    raw["bilingual"]["lang"] = "en"
+    cfile.write_text(json.dumps(raw), encoding="utf-8")
+    code, out = _run(capsys, "kit", "render", *common)
+    assert code == 2 and "en is the pack's own language" in out["error"]["message"], out

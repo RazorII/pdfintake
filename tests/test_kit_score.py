@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -109,3 +111,32 @@ def test_the_second_scripts_words_count_on_mixed_pages_only(tmp_path: Path):
     page = _bench_page(tmp_path, "mixed_script", truth)
     assert S.score_page(page, read, True, [], "Thai").words_second is None
     assert S.score_page(page, read, True, [], "Latin", "Thai").words_second is None
+
+
+# --------------------------------------------------------------------------- the words of a bilingual page
+
+def test_a_bilingual_word_counts_only_when_every_letter_is_right():
+    truth = "a kert zöld\nfür „Bäder“ heiß, Äpfel\na ház Straße"
+    assert S.bilingual_words(truth, truth, "äÄß") == (4, 4)                 # zöld and für hold none of the three letters
+    assert S.bilingual_words(truth, truth.replace("ä", "á").replace("ß", "B"), "äÄß") == (1, 4)
+    for wrong in ("heiB", "heiss", "HEISS", "Heiß", "hei ß"):             # nothing is folded, and case counts
+        assert S.bilingual_words(truth, truth.replace("heiß", wrong), "äÄß") == (3, 4), wrong
+    assert S.bilingual_words(truth, truth.replace("Äpfel", "äpfel"), "äÄß") == (3, 4)
+    assert S.bilingual_words(truth, unicodedata.normalize("NFD", truth), "äÄß") == (4, 4)
+    assert S.bilingual_words(truth, "", "äÄß") == (0, 4)
+
+
+def test_a_bilingual_word_must_stand_in_its_place():
+    truth = "eins heiß zwei drei vier heiß fünf"
+    assert S.bilingual_words(truth, "eins heiB zwei drei vier heiß fünf", "ß") == (1, 2)
+    assert S.bilingual_words(truth, "heiß heiß eins heiB zwei drei vier heiB fünf", "ß") == (0, 2)      # the right words, elsewhere
+
+
+def test_a_bilingual_page_is_counted_before_the_fills(tmp_path: Path):
+    """A fill writes the word the pick got wrong once more. The page's own line is still wrong."""
+    truth = "alma für körte\nsehr heiß heute"
+    page = dataclasses.replace(_bench_page(tmp_path, "bilingual", truth), languages=("hu", "de"), letters="äÄß")
+    ocr = _ocr(["alma für körte", "sehr heiB heute"], ["heiß"])
+    got = S.score_page(page, ocr, True, [], "Latin")
+    assert got.bilingual_counts == [0, 1] and got.words == 1.0
+    assert S.score_page(_bench_page(tmp_path, "prose", truth), ocr, True, [], "Latin").bilingual_counts is None

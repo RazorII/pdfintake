@@ -59,6 +59,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..errors import EXIT_FAILED, PackError, PdfIntakeError, SetupError, UsageError
 from ..types import to_jsonable
+from .corpus import KINDS_APART
 
 if TYPE_CHECKING:
     from ..langpacks.manifest import Manifest, ReaderSet
@@ -77,6 +78,7 @@ PRIVATE_FILE = "bench.private.json"
 # proposes for its largest rule, so none of its sets is cut (40 cut 28 of them).
 MAX_SETS_PER_RULE = 56
 TIE = 0.005
+MIN_BILINGUAL_WORDS = 20    # words with the second language's letters a condition needs before a bench starts
 _ID_RE = re.compile(r"[a-z]{2,3}(-[a-z0-9]{2,8})?")
 BASE_ID = "en"
 
@@ -742,7 +744,8 @@ def _page_images(pages: Sequence["BenchPage"]) -> list[Any]:
 
 def _plans(pages: Sequence["BenchPage"], draft: "Manifest") -> list[Any]:
     """Each page's plan: read with ``draft``, in the page's own language, or the pack's first primary one
-    when the page names none."""
+    when the page names none. A bilingual page names both of its languages: a repair for the second one runs
+    only on a page that is in it."""
     from ..ocr.langplan import PagePlan
     from ..types import LangCall, ScriptCall
 
@@ -809,16 +812,64 @@ def _second_words(scores: Sequence[Any]) -> dict[str, float | None]:
     return out
 
 
+def _bilingual(scores: Sequence[Any]) -> tuple[dict[str, float | None], dict[str, dict[str, Any]]]:
+    """The bilingual pages' word recall per condition, and per condition the words with one of the second
+    language's letters: ``right``, ``words`` and ``share``. Each is empty when there is nothing to say."""
+    from .render import CONDITIONS
+
+    row = {cond: _mean([s.words for s in scores if s.cond == cond]) for cond in CONDITIONS}
+    block: dict[str, dict[str, Any]] = {}
+    for cond in CONDITIONS:
+        counts = [s.bilingual_counts for s in scores if s.cond == cond and s.bilingual_counts is not None]
+        right, words = sum(c[0] for c in counts), sum(c[1] for c in counts)
+        block[cond] = {"right": right, "words": words, "share": round(right / words, 4) if words else None}
+    return (row if any(v is not None for v in row.values()) else {},
+            block if any(c["words"] for c in block.values()) else {})
+
+
+def check_bilingual(pages: Sequence["BenchPage"], m: "Manifest") -> None:
+    """Refuse bilingual pages that can't be measured before anything is read: a wrong pair of languages, or a
+    condition with fewer than ``MIN_BILINGUAL_WORDS`` words that hold the second language's letters."""
+    from .render import CONDITIONS
+    from .score import bilingual_words
+
+    both = [p for p in pages if p.kind == "bilingual"]
+    primary = [x["tag"] for x in m.languages if x.get("role") == "primary"]
+    wrong = next((p for p in both if len(p.languages) != 2 or [p.languages[0]] != primary), None)
+    if wrong is not None:
+        raise PdfIntakeError("kit_bilingual", f"the bilingual pages are in {' and '.join(wrong.languages)}, and "
+                             f"the first must be the pack's one primary language ({', '.join(primary)}); correct "
+                             f"corpus.json and run `pdfintake kit render {m.id}` again")
+    if not any(p.letters for p in both):
+        return
+    counts = {c: sum(bilingual_words(p.truth, "", p.letters)[1] for p in both if p.cond == c) for c in CONDITIONS}
+    few = {c: n for c, n in counts.items() if n < MIN_BILINGUAL_WORDS}
+    if few:
+        found = ", ".join(f"{n} in {c}" for c, n in few.items())
+        raise PdfIntakeError("kit_bilingual_few", "too few words on the bilingual pages hold one of the letters "
+                             f"{both[0].letters}: {found}, and each condition needs {MIN_BILINGUAL_WORDS}. "
+                             f"Pin another text in {both[0].languages[1]} or ask for more pages (`pdfintake kit corpus "
+                             f"{m.id} --bilingual {both[0].languages[1]}=N`), then render again", counts=counts)
+
+
 def _aggregate(scores: Sequence[Any], pages: Sequence["BenchPage"], primary: str, must_names: Sequence[str],
                languages: Sequence[str] = (), second: str | None = None) -> dict[str, Any]:
     """A set's numbers. A metric's condition figure is the mean of its pages; a must-survive group's
     is survived / read over the condition's pages together, None where it isn't measurable, with
     the counts under ``must_coverage`` (score module docstring).
 
+    Pages of the kinds in ``corpus.KINDS_APART`` count in none of that, nor in the worst page or the time: a
+    pack that gets such pages keeps figures that compare with the ones it claimed before, and with other
+    packs'. Bilingual pages give ``words-bilingual``, and ``bilingual`` with the words that hold the second
+    language's letters (``score.bilingual_words``), their pages added up; neither ranks a set.
+
     ``languages`` (``primary_languages``) adds ``words-<language>`` and ``by_language``; ``second``
     (``second_script``) adds ``words-second``. Without them the entry has none of these keys."""
     from .render import CONDITIONS
 
+    kind_of = {p.id: p.kind for p in pages}
+    apart = [s for s in scores if kind_of.get(s.page) in KINDS_APART]
+    scores = [s for s in scores if kind_of.get(s.page) not in KINDS_APART]
     metrics: dict[str, dict[str, float | None]] = {}
     for metric in ("words", "trigrams", "digits"):
         row = {cond: _mean([getattr(s, metric) for s in scores if s.cond == cond]) for cond in CONDITIONS}
@@ -830,6 +881,8 @@ def _aggregate(scores: Sequence[Any], pages: Sequence["BenchPage"], primary: str
     rows, by_language = _by_language(scores, pages, must_names, languages)
     metrics.update(rows)
     page_rows = [dataclasses.asdict(s) for s in scores]
+    for row_ in page_rows:
+        del row_["bilingual_counts"]
     if second is None:
         for row_ in page_rows:
             del row_["second_counts"], row_["words_second"]
@@ -837,9 +890,13 @@ def _aggregate(scores: Sequence[Any], pages: Sequence["BenchPage"], primary: str
         found = _second_words(scores)
         if any(v is not None for v in found.values()):
             metrics["words-second"] = found
+    both, bilingual = _bilingual([s for s in apart if kind_of[s.page] == "bilingual"])
+    if both:
+        metrics["words-bilingual"] = both
     prim = [getattr(s, primary) for s in scores if getattr(s, primary) is not None]
     return {"metrics": metrics, "must": must, "must_coverage": coverage,
             **({"by_language": by_language} if by_language else {}),
+            **({"bilingual": bilingual} if bilingual else {}),
             "worst_page": round(min(prim), 4) if prim else None,
             "seconds_per_page": round(statistics.fmean([s.seconds for s in scores]), 4) if scores else None,
             "pages": page_rows}
@@ -874,6 +931,7 @@ def bench(pages: Sequence["BenchPage"], draft: "Manifest | InstalledPack", base:
 
     pack = _as_pack(draft)
     m = pack.manifest
+    check_bilingual(pages, m)
     script = m.scripts[0]
     primary = primary_metric(script)
     languages, second = primary_languages(m), second_script(m)

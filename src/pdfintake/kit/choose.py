@@ -8,8 +8,9 @@ item 6):
    counts and when a condition isn't measurable). In a pack for several languages, also every set
    that reads under ``LANGUAGE_FLOOR`` of the words of any one of them in any condition, or misses a
    group's floor on one language's pages; in a pack that names two scripts, every set that reads
-   under ``SECOND_SCRIPT_FLOOR`` of the second one's words. These figures drop sets, they never rank
-   them.
+   under ``SECOND_SCRIPT_FLOOR`` of the second one's words; with bilingual pages, every set that gets fewer
+   of the words with the second language's letters right than the floor in the pack's corpus.json. These
+   figures drop sets, they never rank them.
 2. Score each remaining set by its *worst* condition: the minimum over clean, scan and small of the
    pack's primary metric (word recall for spaced scripts, trigram recall otherwise).
 3. Keep the highest score. Sets within ``TIE`` (0.005) of it are a tie, broken by the higher
@@ -129,10 +130,14 @@ def policy_message(found: Any, pack_id: str = "<id>") -> str:
             f"run `pdfintake kit choose {pack_id}` again (it says when `kit bench` has to run first)")
 
 
-def _floor_misses(s: Mapping[str, Any], must: Sequence["MustSurvive"]) -> list[dict[str, Any]]:
+def _floor_misses(s: Mapping[str, Any], must: Sequence["MustSurvive"],
+                  bilingual_floor: float | None = None) -> list[dict[str, Any]]:
     """Where ``s`` misses a floor: ``{name, cond, value, floor}`` per miss, with ``language`` when it is one
     language's own. Every floor is checked here, because ``choose``, ``kit bench`` and ``kit verify
-    --rebench`` all ask here. A figure that wasn't measured is no miss (``unmeasured`` names it)."""
+    --rebench`` all ask here. A figure that wasn't measured is no miss (``unmeasured`` names it).
+
+    ``bilingual_floor`` is the corpus's (``corpus.Bilingual``), so whoever asks has to bring it. ``kit bench``
+    doesn't start without enough words to measure it on, so a set with no figure for it doesn't pass."""
     out = []
     for ms in must:
         row = (s.get("must") or {}).get(ms.name) or {}
@@ -160,6 +165,10 @@ def _floor_misses(s: Mapping[str, Any], must: Sequence["MustSurvive"]) -> list[d
         if v is not None and v < SECOND_SCRIPT_FLOOR - 1e-9:
             out.append({"name": "words-second", "cond": cond, "value": round(float(v), 4),
                         "floor": SECOND_SCRIPT_FLOOR})
+    for cond in CONDS if bilingual_floor is not None else ():
+        share = float(((s.get("bilingual") or {}).get(cond) or {}).get("share") or 0.0)
+        if share < bilingual_floor - 1e-9:
+            out.append({"name": "bilingual-letters", "cond": cond, "value": round(share, 4), "floor": bilingual_floor})
     return out
 
 
@@ -194,8 +203,9 @@ def missing_line(tag: str) -> str:
     return f"{language_name(tag)} words have no figure, because a condition has no prose or form page in {tag}"
 
 
-def _floor_problems(s: Mapping[str, Any], must: Sequence["MustSurvive"], languages: Sequence[str] = ()) -> list[str]:
-    return ([miss_line(x, 3) for x in _floor_misses(s, must)]
+def _floor_problems(s: Mapping[str, Any], must: Sequence["MustSurvive"], languages: Sequence[str] = (),
+                    bilingual_floor: float | None = None) -> list[str]:
+    return ([miss_line(x, 3) for x in _floor_misses(s, must, bilingual_floor)]
             + [missing_line(t) for t in missing_languages(s, languages)])
 
 
@@ -203,7 +213,8 @@ def reading(s: Mapping[str, Any]) -> str:
     """What the bench measured for ``s``, seconds aside: two sets with the same reading read alike."""
     pages = [{k: v for k, v in p.items() if k != "seconds"} for p in s.get("pages") or () if isinstance(p, Mapping)]
     return json.dumps({"ok": bool(s.get("ok")), "metrics": s.get("metrics"), "must": s.get("must"),
-                       "worst_page": s.get("worst_page"), "pages": pages}, sort_keys=True, default=str)
+                       "bilingual": s.get("bilingual"), "worst_page": s.get("worst_page"), "pages": pages},
+                      sort_keys=True, default=str)
 
 
 def reads_alike(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
@@ -284,9 +295,10 @@ def _order(cands: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
 
 def choose(result: BenchResult, must: Sequence["MustSurvive"], *, policy: str = POLICY,
            override: int | None = None, override_reason: str | None = None,
-           languages: Sequence[str] = ()) -> Selection:
+           languages: Sequence[str] = (), bilingual_floor: float | None = None) -> Selection:
     """The ``maximin-v2`` selection for one platform's bench (FloorFailed when no set passes the floors, or
-    when one of ``languages``, the manifest's own list, has no word figure to hold against its bar)."""
+    when one of ``languages``, the manifest's own list, has no word figure to hold against its bar).
+    ``bilingual_floor`` is the corpus's, for a pack with bilingual pages."""
     if policy != POLICY:
         raise UsageError("kit_policy", policy_message(policy))
     absent = [t for t in languages if any(t in missing_languages(s, languages) for s in result.sets)]
@@ -297,9 +309,9 @@ def choose(result: BenchResult, must: Sequence["MustSurvive"], *, policy: str = 
                                        f"{absent[0]}`) and give each kind of page at least one page per language, then "
                                        "render and bench again",
                           platform=result.platform, problems=lines)
-    passing = [s for s in result.sets if set_score(s) is not None and not _floor_problems(s, must)]
+    passing = [s for s in result.sets if set_score(s) is not None and not _floor_problems(s, must, (), bilingual_floor)]
     if not passing:
-        raise _floor_failed(result, must)
+        raise _floor_failed(result, must, bilingual_floor)
     ranked = _order(passing)
     chosen = ranked[0]
     reason = None
@@ -313,7 +325,7 @@ def choose(result: BenchResult, must: Sequence["MustSurvive"], *, policy: str = 
         if not found:
             raise UsageError("kit_usage", f"there is no set {override} in the {result.platform} bench")
         if found[0] not in passing:
-            lines = _floor_problems(found[0], must)
+            lines = _floor_problems(found[0], must, (), bilingual_floor)
             why = f"misses a floor ({'; '.join(lines)})" if lines else "didn't run, or has no score"
             raise FloorFailed("kit_floor", f"set {override} {why}; an override can't go below a floor",
                               platform=result.platform, problems=lines)
@@ -452,7 +464,8 @@ def own_unmeasured_lines(s: Mapping[str, Any], must: Sequence["MustSurvive"], la
     return [line for _name, line in _unmeasured_own(s, must, languages, second)]
 
 
-def closest_sets(result: BenchResult, must: Sequence["MustSurvive"], n: int = CLOSEST) -> list[dict[str, Any]]:
+def closest_sets(result: BenchResult, must: Sequence["MustSurvive"], n: int = CLOSEST, *,
+                 bilingual_floor: float | None = None) -> list[dict[str, Any]]:
     """The ``n`` sets that came closest to every floor, closest first: the smallest
     largest shortfall, then the fewest misses, then the higher score, then the earlier set. Each is
     ``{index, reader_set (labels), pick, score, misses (_floor_misses), reads_alike: [indices]}``;
@@ -460,7 +473,7 @@ def closest_sets(result: BenchResult, must: Sequence["MustSurvive"], n: int = CL
     ran = [s for s in result.sets if s.get("ok")]
 
     def key(s: Mapping[str, Any]) -> tuple[float, int, float, int]:
-        misses = _floor_misses(s, must)
+        misses = _floor_misses(s, must, bilingual_floor)
         short = max((x["floor"] - x["value"] for x in misses), default=0.0)
         return (round(short, 6), len(misses), -(set_score(s) or 0.0), int(s["index"]))
 
@@ -477,12 +490,13 @@ def closest_sets(result: BenchResult, must: Sequence["MustSurvive"], n: int = CL
         named.append(s)
         out.append({"index": int(s["index"]), "reader_set": set_label(rs),
                     "pick": ((rs.get("pick") or {}).get("rule") if isinstance(rs, Mapping) else None),
-                    "score": set_score(s), "misses": _floor_misses(s, must), "reads_alike": []})
+                    "score": set_score(s), "misses": _floor_misses(s, must, bilingual_floor), "reads_alike": []})
     return out
 
 
-def _floor_failed(result: BenchResult, must: Sequence["MustSurvive"]) -> FloorFailed:
-    closest = closest_sets(result, must)
+def _floor_failed(result: BenchResult, must: Sequence["MustSurvive"],
+                  bilingual_floor: float | None = None) -> FloorFailed:
+    closest = closest_sets(result, must, bilingual_floor=bilingual_floor)
     if not closest:
         return FloorFailed("kit_floor", f"no reader set on {result.platform} passes every floor (no set ran)",
                            platform=result.platform, problems=[], closest=[])

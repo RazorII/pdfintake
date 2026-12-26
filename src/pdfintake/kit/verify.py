@@ -333,12 +333,13 @@ def layer_round_trip(words: list[str], fonts: list[Any], dest: Path) -> list[str
 
 
 def compare(claim: Mapping[str, Any] | None, measured: Mapping[str, Any], must: Any, *, tolerance: float,
-            worse: float | None = None, better: float | None = None, languages: Sequence[str] = ()) -> dict[str, Any]:
+            worse: float | None = None, better: float | None = None, languages: Sequence[str] = (),
+            bilingual_floor: float | None = None) -> dict[str, Any]:
     """The re-bench against the claim: ``drift`` (beyond tolerance) and ``floors`` (absolute) findings.
 
     ``worse`` and ``better`` are the allowed loss and gain where they differ from ``tolerance``. They
     never touch a floor. The floors are ``choose``'s; ``languages`` are the manifest's primary ones when it
-    has several, each of which must have a word figure."""
+    has several, each of which must have a word figure, and ``bilingual_floor`` is the corpus's."""
     from . import choose as CH
 
     loss = tolerance if worse is None else worse
@@ -346,7 +347,7 @@ def compare(claim: Mapping[str, Any] | None, measured: Mapping[str, Any], must: 
     drift: list[str] = []
     floors = [CH.miss_line(x) if x.get("language") or x["name"] == "words-second"
               else f"{x['name']} {x['cond']}: {x['value']:.4f} is below the floor {x['floor']}"
-              for x in CH._floor_misses(measured, must)]
+              for x in CH._floor_misses(measured, must, bilingual_floor)]
     floors += [CH.missing_line(t) for t in CH.missing_languages(measured, languages)]
     if claim:
         rows = dict(measured.get("metrics") or {})
@@ -622,7 +623,8 @@ def _rebench(pack_dir: Path, manifest: "Manifest", raw: Mapping[str, Any], wroot
     versions = {k: None if v in (None, "", "unavailable") else str(v) for k, v in versions.items()}
     worse, better, note = _vision_limits(rs, versions["claimed"], versions["here"], tol)
     found = compare(claim, measured, manifest.must_survive, tolerance=tol, worse=worse, better=better,
-                    languages=B.primary_languages(manifest))
+                    languages=B.primary_languages(manifest),
+                    bilingual_floor=corpus.bilingual.floor if corpus.bilingual is not None else None)
     out = {"platform": key, "tolerance": tol,
            "allowed": {"worse": worse, "better": None if math.isinf(better) else better}, "claimed": claim or None,
            "measured": {"metrics": measured.get("metrics"), "must": measured.get("must"),

@@ -31,6 +31,7 @@ import json
 import re
 import shutil
 import sys
+import unicodedata
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -397,6 +398,34 @@ def _pages(spec: str | None, current: dict[str, int]) -> dict[str, int]:
     return out
 
 
+def _bilingual(args: argparse.Namespace, current: Any) -> Any:
+    """The corpus's bilingual pages after ``--bilingual``, ``--bilingual-letters`` and ``--bilingual-floor``:
+    what isn't given stays, while the second language stays."""
+    from . import corpus as C
+
+    new = dict(C.bilingual_json(current)) if current is not None else {}
+    if args.bilingual:
+        lang, _, pages = args.bilingual.partition("=")
+        if not lang.strip() or not pages.strip().isdigit():
+            raise UsageError("kit_usage", "--bilingual takes LANG=PAGES, such as de=8")
+        if new.get("lang") != lang.strip():
+            new = {}
+        new.update(lang=lang.strip(), pages=int(pages))
+    for flag, key, value in (("--bilingual-letters", "letters", args.bilingual_letters),
+                             ("--bilingual-floor", "floor", args.bilingual_floor)):
+        if value is None:
+            continue
+        if not new:
+            raise UsageError("kit_usage", f"{flag} needs --bilingual LANG=PAGES, which says which pages it is for")
+        new[key] = unicodedata.normalize("NFC", value) if key == "letters" else value
+    if not new:
+        return None
+    problems = C.bilingual_problems(new)
+    if problems:
+        raise UsageError("kit_usage", f"the bilingual pages can't be asked for like this: {'; '.join(problems)}")
+    return C.Bilingual(new["lang"], new["pages"], new.get("letters"), new.get("floor"))
+
+
 def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
     from . import bench as B
     from . import corpus as C
@@ -406,12 +435,18 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
     m, _raw, _path = B.load_manifest(packs, pack_id)
     # Every language of the corpus gets bench pages of its own, so a secondary one has no texts here.
     named = [x["tag"] for x in m.languages if x.get("role") == "primary"]
-    if args.lang and args.lang not in named:
-        raise UsageError("kit_usage", f"the {pack_id} pack's manifest doesn't name {args.lang!r} as a primary language; "
-                                      f"--lang takes one of {', '.join(named)}")
-    tag = args.lang or next(iter(named), pack_id)
     cfile = pdir / C.CORPUS_FILE
     c = C.load(cfile) if cfile.is_file() else C.empty()
+    # The second language of the bilingual pages is the one language beside them that may have texts.
+    both = _bilingual(args, c.bilingual)
+    if args.lang and args.lang not in named and (both is None or args.lang != both.lang):
+        raise UsageError("kit_usage", f"the {pack_id} pack's manifest doesn't name {args.lang!r} as a primary language, "
+                                      "and it isn't the second language of bilingual pages (--bilingual LANG=PAGES); "
+                                      f"--lang takes one of {', '.join([*named, *([both.lang] if both else [])])}")
+    tag = args.lang or next(iter(named), pack_id)
+    asked = C.pack_problem(C.Corpus(c.corpus_id, c.texts, c.fonts, c.pages, both), named)
+    if asked:
+        raise UsageError("kit_usage", asked)
     texts = list(c.texts)
     fonts = list(c.fonts)
     added: list[str] = []
@@ -435,10 +470,12 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
     if len({t.lang for t in texts}) > 1:
         # The bench pages take the languages in the order the corpus first names them: the manifest's.
         texts.sort(key=lambda t: named.index(t.lang) if t.lang in named else len(named))
-    new = C.Corpus(args.corpus_id or c.corpus_id, tuple(texts), tuple(fonts), _pages(args.pages, dict(c.pages)))
+    new = C.Corpus(args.corpus_id or c.corpus_id, tuple(texts), tuple(fonts), _pages(args.pages, dict(c.pages)),
+                   both)
     C.save(new, cfile)
     return {"corpus": str(cfile), "added": added, "texts": len(texts), "fonts": len(fonts),
-            "pages": dict(new.pages), "ref": C.corpus_ref(new),
+            "pages": dict(new.pages), **({"bilingual": C.bilingual_json(both)} if both is not None else {}),
+            "ref": C.corpus_ref(new),
             # Every pinned text with its title, so each Wikidata id can be checked against the
             # article it led to without opening corpus.json (kit trial es, item 9).
             "pinned": [{"title": t.title, "lang": t.lang, "revid": t.revid, "licence": t.licence, "url": t.url}
@@ -459,6 +496,9 @@ def cmd_render(args: argparse.Namespace) -> dict[str, Any]:
         raise UsageError("kit_corpus_empty", "corpus.json pins no texts yet; run `pdfintake kit corpus` first")
     if not c.fonts:
         raise UsageError("kit_corpus_empty", "corpus.json pins no fonts yet; run `pdfintake kit corpus --font URL`")
+    problem = C.pack_problem(c, [x["tag"] for x in m.languages if x.get("role") == "primary"])
+    if problem:
+        raise UsageError("kit_usage", f"corpus.json doesn't fit the {pack_id} pack: {problem}")
     fonts = [C.fetch_font(f, work / pack_id / "corpus-fonts") for f in c.fonts]
     out = B.pages_dir(work, pack_id)
     pages = B.render_pages(c, fonts, out, cache=work / pack_id / "texts", scripts=m.scripts)
@@ -541,7 +581,9 @@ def cmd_bench(args: argparse.Namespace) -> dict[str, Any]:
     # Read before the bench: the figures belong to these pages, whatever corpus.json holds when it ends.
     pdir = B.pack_dir(packs, pack_id)
     cfile = pdir / C.CORPUS_FILE
-    corpus_ref = C.corpus_ref(C.load(cfile)) if cfile.is_file() else "none"
+    corpus = C.load(cfile) if cfile.is_file() else None
+    corpus_ref = C.corpus_ref(corpus) if corpus is not None else "none"
+    bilingual_floor = corpus.bilingual.floor if corpus is not None and corpus.bilingual is not None else None
     drawn_from = B.pages_corpus(B.pages_dir(work, pack_id))
     if drawn_from not in (None, corpus_ref):
         raise UsageError("kit_pages_stale", "the bench pages were rendered from another corpus than corpus.json holds "
@@ -566,7 +608,7 @@ def cmd_bench(args: argparse.Namespace) -> dict[str, Any]:
     def floors(s: dict[str, Any]) -> dict[str, Any]:
         if not s.get("ok"):
             return {"floors_ok": None}
-        below = _floor_problems(s, m.must_survive, B.primary_languages(m))
+        below = _floor_problems(s, m.must_survive, B.primary_languages(m), bilingual_floor)
         return {"floors_ok": not below, **({"below_floor": below} if below else {})}
 
     # A folder rendered by an older kit doesn't say which corpus its pages are from.
@@ -686,7 +728,9 @@ def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
         overrides[plat] = int(idx)
     if overrides and not (args.override_reason or "").strip():
         raise UsageError("kit_override_reason", "an override needs --override-reason")
-    selections = {p: CH.choose(r, m.must_survive, languages=languages, override=overrides.get(p),
+    bilingual_floor = corpus.bilingual.floor if corpus is not None and corpus.bilingual is not None else None
+    selections = {p: CH.choose(r, m.must_survive, languages=languages, bilingual_floor=bilingual_floor,
+                               override=overrides.get(p),
                                override_reason=args.override_reason if p in overrides else None)
                   for p, r in results.items()}
     out = CH.write_manifest(raw, results, selections, corpus=str(data.get("corpus") or "none"))
@@ -744,7 +788,8 @@ def cmd_choose(args: argparse.Namespace) -> dict[str, Any]:
                 "ahead": [{"index": i, "set": label(p, i), "score": CH.set_score(CH._set_of(results[p], i)),
                            **merged(p, i)} for i in s.ahead],
                 "must_coverage": chosen.get("must_coverage") or {},
-                **({"by_language": chosen["by_language"]} if chosen.get("by_language") else {})}
+                **({"by_language": chosen["by_language"]} if chosen.get("by_language") else {}),
+                **({"bilingual": chosen["bilingual"]} if chosen.get("bilingual") else {})}
         if s.tie_break:
             out_["tie_break"] = {**s.tie_break, "summary": CH.tie_break_line(s.tie_break, lambda i: label(p, i))}
         return out_
@@ -1061,9 +1106,17 @@ def register(subparsers: "argparse._SubParsersAction") -> None:
     p.add_argument("--url", help="a plain-text file under an allowed licence")
     p.add_argument("--licence", help="that file's licence")
     p.add_argument("--title", help="that file's title")
-    p.add_argument("--lang", help="the language code of the texts (default the pack's primary language)")
+    p.add_argument("--lang", help="the language code of the texts (default the pack's primary language); the second "
+                                  "language of bilingual pages is allowed too")
     p.add_argument("--font", action="append", default=[], metavar="URL", help="a notofonts file to render with")
     p.add_argument("--pages", metavar="KIND=N,...", help="page counts per kind")
+    p.add_argument("--bilingual", metavar="LANG=PAGES",
+                   help="also render pages that hold the pack's language and LANG, two languages in one script "
+                        "(8 to 50 pages)")
+    p.add_argument("--bilingual-letters", metavar="LETTERS",
+                   help="LANG's own letters: the words that hold one are counted on the bilingual pages")
+    p.add_argument("--bilingual-floor", metavar="SHARE", type=float,
+                   help="the share of those words a reader set must get right in every condition")
     p.add_argument("--corpus-id", help="the corpus id (default public-v1)")
 
     p = sub.add_parser("render", help="render the bench pages into the work folder")

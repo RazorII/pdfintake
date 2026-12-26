@@ -475,3 +475,103 @@ def test_vision_is_asked_for_english_for_a_pack_of_several_languages(tmp_path: P
         B._options(m, "darwin-arm64", None)
         assert asked == [tag, tag], pack                       # kit init's own list, and the bench's candidates
         asked.clear()
+
+
+# --------------------------------------------------------------------------- bilingual pages
+
+BILINGUAL = {"lang": "de", "pages": 8, "letters": "äÄß", "floor": 0.3}
+
+
+def _bilingual_json(*langs: str, **change: object) -> dict:
+    """A corpus.json with one made-up text per language and the ``bilingual`` key; None takes a field out."""
+    texts = tuple(C.CorpusText("wikipedia", lang, f"Example {i}", i + 1, C.wikipedia_raw_url(lang, i + 1), "ab" * 32,
+                               C.WIKIPEDIA_LICENCE) for i, lang in enumerate(langs or ("hu", "de")))
+    data = C.to_json(C.Corpus("test-v1", texts, (), dict(C.DEFAULT_PAGES)))
+    return {**data, "bilingual": {k: v for k, v in {**BILINGUAL, **change}.items() if v is not None}}
+
+
+def test_the_bilingual_key_is_read_and_written_as_it_stands(tmp_path: Path):
+    data = _bilingual_json()
+    c = C.from_json(data)
+    assert c.bilingual == C.Bilingual("de", 8, "äÄß", 0.3) and C.to_json(c) == data
+    C.save(c, tmp_path / "corpus.json")
+    assert C.load(tmp_path / "corpus.json") == c
+    figure_only = _bilingual_json(letters=None, floor=None)
+    assert C.to_json(C.from_json(figure_only)) == figure_only
+    del data["bilingual"]
+    without = C.from_json(data)
+    assert without.bilingual is None and "bilingual" not in C.to_json(without)
+    assert C.corpus_digest(without) != C.corpus_digest(c)
+
+
+@pytest.mark.parametrize("langs, change, said", [
+    ((), {"kind": "prose"}, "nothing else"),
+    ((), {"lang": None}, "needs lang and pages"),
+    ((), {"lang": "German"}, ".lang: a two- or three-letter code"),
+    ((), {"pages": 7}, ".pages: a whole number from 8 to 50"),
+    ((), {"pages": 51}, ".pages: a whole number from 8 to 50"),
+    ((), {"pages": True}, ".pages: a whole number"),
+    ((), {"letters": "äÄßä"}, "none of them twice"),
+    ((), {"letters": ""}, ".letters: 1 to 40"),
+    ((), {"letters": "ä1"}, "single letters"),
+    ((), {"letters": "a\u0308"}, "single letters"),
+    ((), {"letters": None}, "letters and floor go together"),
+    ((), {"floor": None}, "letters and floor go together"),
+    ((), {"floor": 0}, ".floor: a number above 0"),
+    ((), {"floor": 1.01}, ".floor: a number above 0 and at most 1"),
+    (("hu",), {}, "no text in de"),
+    (("hu",), {"lang": "hu"}, "the pack's own language needs texts too"),
+    (("hu", "de", "sv"), {}, "these are in hu, sv"),
+])
+def test_the_bilingual_key_is_checked_strictly(langs: tuple[str, ...], change: dict, said: str):
+    with pytest.raises(PackError) as exc:
+        C.from_json(_bilingual_json(*langs, **change))
+    problems = exc.value.detail["problems"]
+    assert len(problems) == 1 and said in problems[0]
+
+
+def test_kit_corpus_asks_for_bilingual_pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                             capsys: pytest.CaptureFixture[str]):
+    packs = _packs(tmp_path)
+    web = FakeWeb({FONT_URL: latin_font()})
+    monkeypatch.setattr(C, "_http_get", web)
+    corpus = ["kit", "corpus", "hu", "--packs", str(packs)]
+    cfile = packs / "hu" / "corpus.json"
+
+    def run(*argv: str) -> tuple[int, dict]:
+        code = cli.main([*corpus, *argv])
+        return code, json.loads(capsys.readouterr().out)
+
+    assert run("--wikipedia", "Q1")[0] == 0
+    before, asked = cfile.read_bytes(), len(web.calls)
+    for argv, said in (
+            (["--lang", "de", "--wikipedia", "Q1"], "--bilingual LANG=PAGES"),
+            (["--lang", "de", "--wikipedia", "Q1", "--bilingual", "de=7"], "from 8 to 50"),
+            (["--lang", "de", "--wikipedia", "Q1", "--bilingual", "de"], "such as de=8"),
+            (["--lang", "sv", "--wikipedia", "Q1", "--bilingual", "de=8"], "--lang takes one of hu, de"),
+            (["--wikipedia", "Q2", "--bilingual", "hu=8"], "hu is the pack's own language"),
+            (["--lang", "de", "--wikipedia", "Q1", "--bilingual", "de=8", "--bilingual-letters", "ß"], "go together"),
+            (["--bilingual-floor", "0.3"], "--bilingual-floor needs --bilingual")):
+        code, out = run(*argv)
+        assert code == 2 and said in out["error"]["message"], out
+    assert cfile.read_bytes() == before and len(web.calls) == asked           # refused before anything is fetched
+
+    code, out = run("--lang", "de", "--wikipedia", "Q1,Q2", "--bilingual", "de=8", "--bilingual-letters", "äÄß",
+                    "--bilingual-floor", "0.01")
+    want = {"lang": "de", "pages": 8, "letters": "äÄß", "floor": 0.01}
+    assert code == 0 and out["bilingual"] == want and out["pages"] == dict(C.DEFAULT_PAGES), out
+    raw = json.loads(cfile.read_text(encoding="utf-8"))
+    assert raw["bilingual"] == want and [t["lang"] for t in raw["texts"]] == ["hu", "de", "de"]
+    # The floor alone, once it is measured; and another of the pack's own texts goes before the German ones.
+    code, out = run("--bilingual-floor", "0.3", "--wikipedia", "Q3")
+    assert code == 0 and out["bilingual"] == {**want, "floor": 0.3}
+    assert [t.lang for t in C.load(cfile).texts] == ["hu", "hu", "de", "de"]
+
+
+def test_bilingual_pages_are_for_a_pack_with_one_language():
+    c = C.from_json(_bilingual_json())
+    assert C.pack_problem(c, ["hu"]) is None
+    assert "one primary language" in str(C.pack_problem(c, ["hu", "sv"]))
+    assert "de is the pack's own language" in str(C.pack_problem(c, ["de"]))
+    assert "texts in hu" in str(C.pack_problem(c, ["pl"]))
+    assert C.pack_problem(C.empty(), ["hu", "sv"]) is None

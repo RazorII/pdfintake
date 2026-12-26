@@ -7,6 +7,7 @@ in ``packs/en`` read by fake engines registered for the test. Every text is made
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import io
 import json
@@ -555,3 +556,69 @@ def test_a_language_without_words_is_named(tmp_path: Path):
     with pytest.raises(PackError, match="no words to render in sv") as info:
         R.render_pages(c, two_fonts(tmp_path), tmp_path / "pages", texts=texts)
     assert info.value.code == "kit_corpus_empty"
+
+
+# --------------------------------------------------------------------------- bilingual pages
+
+OLD_KINDS = {"prose": 4, "form": 2, "microprint": 1, "mixed_script": 1}
+
+
+def bilingual_corpus(pages: int = 8) -> tuple[C.Corpus, C.Corpus, dict[str, str]]:
+    """A made-up Hungarian corpus, the same one with German texts and bilingual pages, and the texts by
+    their hash. The German words hold a letter that no Hungarian one has."""
+    c, texts = corpus_in(["hu", "hu", "de"], OLD_KINDS)
+    texts[c.texts[2].sha256] = " ".join(f"deörd{i} ß{i}ä" for i in range(400))
+    asked = C.Bilingual("de", pages, "äÄß", 0.3)
+    return dataclasses.replace(c, texts=c.texts[:2]), dataclasses.replace(c, bilingual=asked), texts
+
+
+def test_bilingual_pages_come_after_the_others_and_change_none_of_them(tmp_path: Path):
+    alone, with_german, texts = bilingual_corpus()
+    # A font without the German letters draws the old pages as before, and no bilingual one.
+    plain = build.write_box_font(tmp_path / "ExamplePlain-Regular.ttf", [chr(x) for x in range(0x20, 0x7F)],
+                                 family="Example Plain")
+    fonts = [plain, *two_fonts(tmp_path, thai=True)]
+    before = R.render_pages(alone, fonts, tmp_path / "before", texts=texts)
+    after = R.render_pages(with_german, fonts, tmp_path / "after", texts=texts)
+    assert len(before) == 24 and len(after) == 24 + 24
+    for old, new in zip(before, after):
+        assert dataclasses.replace(new, png=old.png) == old and new.png.read_bytes() == old.png.read_bytes()
+    for pdf in sorted((tmp_path / "before" / "pdf").iterdir()):
+        assert (tmp_path / "after" / "pdf" / pdf.name).read_bytes() == pdf.read_bytes(), pdf.name
+    assert [p.id for p in after[24:]] == [f"bilingual-{i}-{cond}" for i in range(8) for cond in R.CONDITIONS]
+    rows = [json.loads((tmp_path / d / R.PAGES_FILE).read_text(encoding="utf-8"))["pages"] for d in ("before", "after")]
+    assert rows[1][:24] == rows[0]
+
+
+def test_a_bilingual_page_takes_turns_of_four_lines_in_one_font(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    layouts: list[Any] = []
+    draw = R._draw
+    monkeypatch.setattr(R, "_draw", lambda layout, *a: (layouts.append(layout), draw(layout, *a))[1])
+    _alone, c, texts = bilingual_corpus()
+    pages = [p for p in R.render_pages(c, two_fonts(tmp_path), tmp_path / "pages", texts=texts) if p.kind == "bilingual"]
+    drawn = layouts[-8:]
+    for layout, p in zip(drawn, pages[::3]):
+        assert len({(font.path, size) for _text, font, size in layout.lines}) == 1
+        assert {size for _text, _font, size in layout.lines} == {R.PROSE_SIZE}
+        lines = p.truth.split("\n")
+        assert lines == [text for text, _font, _size in layout.lines] and len(lines) > 40
+        for i, line in enumerate(lines):
+            assert ("ß" in line) is (i // 4 % 2 == 1) and ("huord" in line) is (i // 4 % 2 == 0), (p.id, i)
+    assert len({layout.lines[0][1].path for layout in drawn}) == 2                  # the fonts take turns page by page
+    assert len({p.truth for p in pages}) == 8
+    assert {(p.languages, p.letters) for p in pages} == {(("hu", "de"), "äÄß")}
+    assert [p for p in R.load_pages(tmp_path / "pages") if p.kind == "bilingual"] == pages
+
+
+def test_bilingual_pages_need_a_shared_script_and_a_font_for_both(tmp_path: Path):
+    _alone, c, texts = bilingual_corpus()
+    german = c.texts[2].sha256
+    plain = build.write_box_font(tmp_path / "ExamplePlain-Regular.ttf", [chr(x) for x in range(0x20, 0x7F)],
+                                 family="Example Plain")
+    for body, fonts, code in ((texts[german], [plain], "kit_fonts_too_few"),
+                              ("กขค งจฉ ชซฌ " * 100, two_fonts(tmp_path, thai=True), "kit_bilingual"),
+                              ("\n", two_fonts(tmp_path), "kit_corpus_empty")):
+        with pytest.raises(PdfIntakeError) as info:
+            R.render_pages(c, fonts, tmp_path / "pages", texts={**texts, german: body})
+        assert info.value.code == code
+        assert not (tmp_path / "pages" / R.PAGES_FILE).exists()

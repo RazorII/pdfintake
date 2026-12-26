@@ -39,6 +39,10 @@ them up per condition (``bench._aggregate``): the condition's figure is survived
 condition with fewer than ``MIN_MEASURABLE`` read characters is *not measurable* there (None): its
 floor doesn't apply there, and ``bench.json`` keeps its counts.
 
+**A bilingual page** (``render``) counts the words that hold one of the second language's letters and stand
+exactly right in what the readers picked (``bilingual_words``). The fills are left out: they write a word the
+pick got wrong once more, right, and a figure over both would hide that the page's own line is still wrong.
+
 **The second script's words** count for a pack that names two scripts, on its mixed pages only. The
 page's main figure looks at the first script alone, so a reader that writes every English line of a
 Thai page in Thai letters would lose nothing by it. A word here is a run of two or more letters of the
@@ -52,7 +56,7 @@ import difflib
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -90,6 +94,8 @@ class PageScore:
     # The second script's words on a mixed page: [in the truth, found in the read], and their share.
     second_counts: list[int] | None = None
     words_second: float | None = None
+    # A bilingual page's words with one of the second language's letters: [exactly right, in the truth].
+    bilingual_counts: list[int] | None = None
 
 
 def primary_metric(script: str) -> str:
@@ -235,27 +241,42 @@ def _placed(word: str) -> list[tuple[int, int, str]]:
     return out
 
 
-def _word_counts_for(truth: str, read: str, chars: frozenset[str]) -> tuple[int, int, int]:
-    def words(text: str) -> list[str]:
-        return [w for w in (_EDGE.sub("", tok) for tok in _prep(text).split()) if w]
+def _edged(text: str) -> list[str]:
+    """The words of ``text`` in order, without the punctuation at their edges."""
+    return [w for w in (_EDGE.sub("", tok) for tok in text.split()) if w]
 
-    tw, rw = words(truth), words(read)
+
+def _in_order(truth: Sequence[str], read: Sequence[str]) -> Iterator[tuple[int, int]]:
+    """The places of the items of ``truth`` that ``read`` holds in the same order, with their places there."""
+    for a, b, size in difflib.SequenceMatcher(None, truth, read, autojunk=False).get_matching_blocks():
+        yield from ((a + k, b + k) for k in range(size))
+
+
+def bilingual_words(truth: str, text: str, letters: str) -> tuple[int, int]:
+    """``(right, total)``: the truth's words that hold one of ``letters``, and how many of them ``text`` has
+    in their place, letter for letter (NFC, nothing folded, case kept): a ``ß`` read as ``B`` or ``ss``
+    is wrong."""
+    want, have = _edged(_norm(truth)), _edged(_norm(text))
+    chars = set(_norm(letters))
+    counted = {i for i, w in enumerate(want) if chars & set(w)}
+    return sum(1 for i, _j in _in_order(want, have) if i in counted), len(counted)
+
+
+def _word_counts_for(truth: str, read: str, chars: frozenset[str]) -> tuple[int, int, int]:
+    tw, rw = _edged(_prep(truth)), _edged(_prep(read))
     total = sum(sum(_kept(w, chars).values()) for w in tw)
     if not total:
         return 0, 0, 0
     got = done = 0
-    sm = difflib.SequenceMatcher(None, [fold(w) for w in tw], [fold(w) for w in rw], autojunk=False)
-    for a, b, size in sm.get_matching_blocks():
-        for k in range(size):
-            t = tw[a + k]
-            n = sum(_kept(t, chars).values())
-            if not n:
-                continue
-            got += n
-            # The folded words are equal, so each cluster of the truth word has its place in the
-            # read word: the same span of the folded form (ß and a read "ss" have no common place).
-            places = {(lo, hi): c for lo, hi, c in _placed(rw[b + k])}
-            done += sum(_survived(c, places.get((lo, hi)), chars) for lo, hi, c in _placed(t))
+    for i, j in _in_order([fold(w) for w in tw], [fold(w) for w in rw]):
+        n = sum(_kept(tw[i], chars).values())
+        if not n:
+            continue
+        got += n
+        # The folded words are equal, so each cluster of the truth word has its place in the
+        # read word: the same span of the folded form (ß and a read "ss" have no common place).
+        places = {(lo, hi): c for lo, hi, c in _placed(rw[j])}
+        done += sum(_survived(c, places.get((lo, hi)), chars) for lo, hi, c in _placed(tw[i]))
     return total, got, done
 
 
@@ -329,5 +350,6 @@ def score_page(page: "BenchPage", ocr: "PageOCR", fills: bool, must: Sequence["M
     if page.kind == "mixed_script" and second in WORD_SCRIPTS:
         n, got = second_script_counts(truth, text, second)
         found = [n, got] if n else None
+    both = list(bilingual_words(truth, read_text(ocr, False), page.letters)) if page.letters else None
     return PageScore(page.id, page.cond, words, tri, digits, figures, round(seconds, 4), counts, found,
-                     found[1] / found[0] if found else None)
+                     found[1] / found[0] if found else None, both)

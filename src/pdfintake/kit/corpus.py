@@ -6,7 +6,10 @@
 * ``texts[]``: ``source``, ``lang``, ``title``, ``revid``, ``url``, ``sha256``, ``licence``;
 * ``fonts[]``: ``family``, ``url`` (a notofonts file at a pinned commit or release), ``sha256``,
   ``bytes`` and ``licence`` (``OFL-1.1``); the bench renders with at least two per script;
-* ``pages``: how many ``prose``, ``form``, ``microprint`` and ``mixed_script`` pages to render.
+* ``pages``: how many ``prose``, ``form``, ``microprint`` and ``mixed_script`` pages to render;
+* ``bilingual``, only in a corpus that asks for it: pages that hold the pack's language and a second one in
+  the same script (``Bilingual``). ``texts`` then holds texts in that second language too, which no other
+  kind of page uses.
 
 The texts are fetched at bench time by revision id and never committed, so the MIT repo doesn't
 redistribute CC BY-SA text. A Wikipedia text is pinned through Wikidata: the item's article in the
@@ -44,6 +47,10 @@ DEFAULT_CORPUS_ID = "public-v1"
 PAGE_KINDS: tuple[str, ...] = ("prose", "form", "microprint", "mixed_script")
 DEFAULT_PAGES: Mapping[str, int] = {"prose": 4, "form": 2, "microprint": 1, "mixed_script": 1}
 MAX_PAGES_PER_KIND = 50
+# The kinds of page that count in no average, worst page or time: each has figures of its own instead.
+KINDS_APART: tuple[str, ...] = ("bilingual",)
+MIN_BILINGUAL_PAGES = 8
+MAX_BILINGUAL_LETTERS = 40
 LICENCES: tuple[str, ...] = ("public-domain", "CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0", "government-public")
 # Languages whose Wikipedia goes by another code: Bokmål's is the Norwegian one, nowiki on no.wikipedia.org.
 # py3langid says these codes too, and never "nb" (``kit init`` reads the table for that).
@@ -86,11 +93,24 @@ class CorpusText:
 
 
 @dataclass(frozen=True)
+class Bilingual:
+    """The bilingual pages a corpus asks for. ``letters`` are the second language's own; ``floor`` is the
+    share of the words holding one of them that a reader set must get exactly right in every condition,
+    before the fills. Both are None in a corpus that only wants the word figure."""
+
+    lang: str
+    pages: int
+    letters: str | None = None
+    floor: float | None = None
+
+
+@dataclass(frozen=True)
 class Corpus:
     corpus_id: str
     texts: tuple[CorpusText, ...]
     fonts: tuple[dict[str, Any], ...]
     pages: Mapping[str, int]
+    bilingual: Bilingual | None = None
 
 
 # --------------------------------------------------------------------------- the network (tests replace it)
@@ -558,11 +578,52 @@ def wikitext_to_plain(raw: str, lang: str = "") -> str:
 
 # --------------------------------------------------------------------------- corpus.json
 
+def bilingual_problems(b: Any) -> list[str]:
+    """What is wrong with ``corpus.json``'s ``bilingual`` on its own."""
+    p = "$.bilingual"
+    if not isinstance(b, dict) or not {"lang", "pages"} <= set(b) or set(b) - {"lang", "pages", "letters", "floor"}:
+        return [f"{p}: needs lang and pages, may have letters and floor, and nothing else"]
+    out = []
+    if not (isinstance(b["lang"], str) and _LANG_RE.fullmatch(b["lang"])):
+        out.append(f"{p}.lang: a two- or three-letter code")
+    n = b["pages"]
+    if isinstance(n, bool) or not isinstance(n, int) or not MIN_BILINGUAL_PAGES <= n <= MAX_PAGES_PER_KIND:
+        out.append(f"{p}.pages: a whole number from {MIN_BILINGUAL_PAGES} to {MAX_PAGES_PER_KIND}")
+    if ("letters" in b) != ("floor" in b):
+        out.append(f"{p}: letters and floor go together")
+    if "letters" in b:
+        s = b["letters"]
+        if not (isinstance(s, str) and 0 < len(s) <= MAX_BILINGUAL_LETTERS and all(ch.isalpha() for ch in s)
+                and len(set(s)) == len(s) and unicodedata.normalize("NFC", s) == s):
+            out.append(f"{p}.letters: 1 to {MAX_BILINGUAL_LETTERS} single letters, none of them twice")
+    if "floor" in b:
+        f = b["floor"]
+        if isinstance(f, bool) or not isinstance(f, (int, float)) or not 0 < f <= 1:
+            out.append(f"{p}.floor: a number above 0 and at most 1")
+    return out
+
+
+def pack_problem(c: Corpus, primary: Sequence[str]) -> str | None:
+    """Why ``c``'s bilingual pages don't fit a pack with these primary languages, or None. corpus.json
+    doesn't name the pack's languages, so this needs the manifest's."""
+    if c.bilingual is None:
+        return None
+    if len(primary) > 1:
+        return f"bilingual pages are for a pack with one primary language, and this one has {', '.join(primary)}"
+    if c.bilingual.lang in primary:
+        return f"{c.bilingual.lang} is the pack's own language, so it can't be the second one of the bilingual pages"
+    other = sorted({t.lang for t in c.texts} - {c.bilingual.lang, *primary})
+    if other:
+        return (f"the corpus has texts in {', '.join(other)}, which is neither the pack's language nor the second one "
+                "of its bilingual pages")
+    return None
+
+
 def _problems(data: Any) -> list[str]:
     out: list[str] = []
     if not isinstance(data, dict):
         return ["$: must be an object"]
-    extra = sorted(set(data) - {"corpus_id", "texts", "fonts", "pages"})
+    extra = sorted(set(data) - {"corpus_id", "texts", "fonts", "pages", "bilingual"})
     if extra:
         out.append("$: unknown fields " + ", ".join(extra))
     if not (isinstance(data.get("corpus_id"), str) and _ID_RE.fullmatch(data["corpus_id"])):
@@ -631,6 +692,19 @@ def _problems(data: Any) -> list[str]:
         for k, v in pages.items():
             if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= MAX_PAGES_PER_KIND:
                 out.append(f"$.pages.{k}: a whole number from 0 to {MAX_PAGES_PER_KIND}")
+    if "bilingual" in data:
+        found = bilingual_problems(data["bilingual"])
+        out += found
+        if not found:
+            second = data["bilingual"]["lang"]
+            langs = {str(t.get("lang")) for t in texts if isinstance(t, dict)}
+            if second not in langs:
+                out.append(f"$.bilingual.lang: the corpus has no text in {second}")
+            if not langs - {second}:
+                out.append(f"$.bilingual.lang: every text is in {second}, and the pack's own language needs texts too")
+            elif len(langs - {second}) > 1:
+                out.append(f"$.bilingual: next to {second}, all texts must be in the pack's one language, and these "
+                           f"are in {', '.join(sorted(langs - {second}))}")
     return out
 
 
@@ -641,7 +715,14 @@ def from_json(data: Any) -> Corpus:
     texts = tuple(CorpusText(t["source"], t["lang"], t["title"], int(t["revid"]), t["url"], t["sha256"], t["licence"])
                   for t in data["texts"])
     pages = {k: int(data["pages"].get(k, 0)) for k in PAGE_KINDS}
-    return Corpus(data["corpus_id"], texts, tuple(dict(f) for f in data["fonts"]), pages)
+    b = data.get("bilingual")
+    return Corpus(data["corpus_id"], texts, tuple(dict(f) for f in data["fonts"]), pages,
+                  Bilingual(b["lang"], b["pages"], b.get("letters"), b.get("floor")) if b is not None else None)
+
+
+def bilingual_json(b: Bilingual) -> dict[str, Any]:
+    return {k: v for k, v in (("lang", b.lang), ("pages", b.pages), ("letters", b.letters), ("floor", b.floor))
+            if v is not None}
 
 
 def to_json(c: Corpus) -> dict[str, Any]:
@@ -649,7 +730,9 @@ def to_json(c: Corpus) -> dict[str, Any]:
             "texts": [{"source": t.source, "lang": t.lang, "title": t.title, "revid": t.revid, "url": t.url,
                        "sha256": t.sha256, "licence": t.licence} for t in c.texts],
             "fonts": [dict(f) for f in c.fonts],
-            "pages": {k: int(c.pages.get(k, 0)) for k in PAGE_KINDS}}
+            "pages": {k: int(c.pages.get(k, 0)) for k in PAGE_KINDS},
+            # Written only when it is set: the digest of every corpus without it stays what it was.
+            **({"bilingual": bilingual_json(c.bilingual)} if c.bilingual is not None else {})}
 
 
 def load(path: Path) -> Corpus:

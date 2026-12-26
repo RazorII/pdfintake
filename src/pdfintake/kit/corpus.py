@@ -51,6 +51,7 @@ MAX_PAGES_PER_KIND = 50
 KINDS_APART: tuple[str, ...] = ("bilingual",)
 MIN_BILINGUAL_PAGES = 8
 MAX_BILINGUAL_LETTERS = 40
+STRAY_WORDS = 5      # words with a letter of the second language that the pack's own texts may hold (foreign names)
 LICENCES: tuple[str, ...] = ("public-domain", "CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0", "government-public")
 # Languages whose Wikipedia goes by another code: Bokmål's is the Norwegian one, nowiki on no.wikipedia.org.
 # py3langid says these codes too, and never "nb" (``kit init`` reads the table for that).
@@ -94,9 +95,13 @@ class CorpusText:
 
 @dataclass(frozen=True)
 class Bilingual:
-    """The bilingual pages a corpus asks for. ``letters`` are the second language's own; ``floor`` is the
-    share of the words holding one of them that a reader set must get exactly right in every condition,
-    before the fills. Both are None in a corpus that only wants the word figure."""
+    """The bilingual pages a corpus asks for. ``letters`` are those of the second language that the pack's own
+    doesn't have; ``floor`` is the share of the words holding one of them that a reader set must get exactly
+    right in every condition, before the fills. Both are None in a corpus that only wants the word figure.
+
+    A letter that the pack's own language has too is refused (``shared_letters``, and the pack's must-survive
+    letters in ``bench.check_bilingual``): the pack's readers write it anyway, so its words would hold the share
+    up when the repair for the second language is missing."""
 
     lang: str
     pages: int
@@ -585,7 +590,7 @@ def bilingual_problems(b: Any) -> list[str]:
         return [f"{p}: needs lang and pages, may have letters and floor, and nothing else"]
     out = []
     if not (isinstance(b["lang"], str) and _LANG_RE.fullmatch(b["lang"])):
-        out.append(f"{p}.lang: a two- or three-letter code")
+        out.append(f"{p}.lang: a two- or three-letter code in lower case")
     n = b["pages"]
     if isinstance(n, bool) or not isinstance(n, int) or not MIN_BILINGUAL_PAGES <= n <= MAX_PAGES_PER_KIND:
         out.append(f"{p}.pages: a whole number from {MIN_BILINGUAL_PAGES} to {MAX_PAGES_PER_KIND}")
@@ -595,7 +600,8 @@ def bilingual_problems(b: Any) -> list[str]:
         s = b["letters"]
         if not (isinstance(s, str) and 0 < len(s) <= MAX_BILINGUAL_LETTERS and all(ch.isalpha() for ch in s)
                 and len(set(s)) == len(s) and unicodedata.normalize("NFC", s) == s):
-            out.append(f"{p}.letters: 1 to {MAX_BILINGUAL_LETTERS} single letters, none of them twice")
+            out.append(f"{p}.letters: 1 to {MAX_BILINGUAL_LETTERS} single letters, none of them twice, each written as "
+                       "one composed character (NFC)")
     if "floor" in b:
         f = b["floor"]
         if isinstance(f, bool) or not isinstance(f, (int, float)) or not 0 < f <= 1:
@@ -615,8 +621,17 @@ def pack_problem(c: Corpus, primary: Sequence[str]) -> str | None:
     other = sorted({t.lang for t in c.texts} - {c.bilingual.lang, *primary})
     if other:
         return (f"the corpus has texts in {', '.join(other)}, which is neither the pack's language nor the second one "
-                "of its bilingual pages")
+                "of its bilingual pages; take those texts out of corpus.json by hand, and its `bilingual` key if it "
+                "names that language")
     return None
+
+
+def shared_letters(letters: str, words: Sequence[str]) -> list[str]:
+    """Those of ``letters`` that the pack's own ``words`` hold too, in either case: in more than ``STRAY_WORDS``
+    words and in more than one of a thousand. A name from another language may stand in any text."""
+    own = [w.lower() for w in words]
+    limit = max(STRAY_WORDS, len(own) / 1000)
+    return [ch for ch in letters if sum(ch.lower() in w for w in own) > limit]
 
 
 def _problems(data: Any) -> list[str]:

@@ -508,13 +508,16 @@ def test_the_bilingual_key_is_read_and_written_as_it_stands(tmp_path: Path):
     ((), {"kind": "prose"}, "nothing else"),
     ((), {"lang": None}, "needs lang and pages"),
     ((), {"lang": "German"}, ".lang: a two- or three-letter code"),
+    ((), {"lang": "DE"}, "in lower case"),
     ((), {"pages": 7}, ".pages: a whole number from 8 to 50"),
     ((), {"pages": 51}, ".pages: a whole number from 8 to 50"),
     ((), {"pages": True}, ".pages: a whole number"),
     ((), {"letters": "äÄßä"}, "none of them twice"),
     ((), {"letters": ""}, ".letters: 1 to 40"),
     ((), {"letters": "ä1"}, "single letters"),
-    ((), {"letters": "a\u0308"}, "single letters"),
+    ((), {"letters": "a\u0308"}, "one composed character (NFC)"),
+    ((), {"letters": "\u212b"}, "one composed character (NFC)"),                 # the sign for angstrom, a letter too
+    ((), {"letters": "".join(map(chr, range(0x100, 0x129)))}, ".letters: 1 to 40"),
     ((), {"letters": None}, "letters and floor go together"),
     ((), {"floor": None}, "letters and floor go together"),
     ((), {"floor": 0}, ".floor: a number above 0"),
@@ -549,15 +552,27 @@ def test_kit_corpus_asks_for_bilingual_pages(tmp_path: Path, monkeypatch: pytest
             (["--lang", "de", "--wikipedia", "Q1", "--bilingual", "de=7"], "from 8 to 50"),
             (["--lang", "de", "--wikipedia", "Q1", "--bilingual", "de"], "such as de=8"),
             (["--lang", "sv", "--wikipedia", "Q1", "--bilingual", "de=8"], "--lang takes one of hu, de"),
+            (["--lang", "de", "--wikipedia", "Q1", "--bilingual", "de=\u00b2"], "such as de=8"),
+            (["--pages", "prose=\u00b2"], "--pages takes KIND=N"),
             (["--wikipedia", "Q2", "--bilingual", "hu=8"], "hu is the pack's own language"),
+            (["--lang", "de", "--wikipedia", "Q2", "--bilingual", "hu=8"], "hu is the pack's own language"),
+            (["--wikipedia", "Q2", "--bilingual", "de=8"], "no text in de yet; add --lang de and --wikipedia or --url"),
+            (["--bilingual", "de=8"], "no text in de yet; add --lang de"),
             (["--lang", "de", "--wikipedia", "Q1", "--bilingual", "de=8", "--bilingual-letters", "ß"], "go together"),
             (["--bilingual-floor", "0.3"], "--bilingual-floor needs --bilingual")):
         code, out = run(*argv)
         assert code == 2 and said in out["error"]["message"], out
     assert cfile.read_bytes() == before and len(web.calls) == asked           # refused before anything is fetched
 
-    code, out = run("--lang", "de", "--wikipedia", "Q1,Q2", "--bilingual", "de=8", "--bilingual-letters", "äÄß",
-                    "--bilingual-floor", "0.01")
+    cfile.unlink()
+    code, out = run("--lang", "de", "--wikipedia", "Q1", "--bilingual", "de=8")
+    assert code == 2 and "no text in the pack's own language (hu) yet; pin one first" in out["error"]["message"], out
+    assert len(web.calls) == asked
+    cfile.write_bytes(before)
+
+    # Decomposed letters, as some keyboards and files give them, are stored composed.
+    code, out = run("--lang", "de", "--wikipedia", "Q1,Q2", "--bilingual", "de=8",
+                    "--bilingual-letters", "a\u0308A\u0308ß", "--bilingual-floor", "0.01")
     want = {"lang": "de", "pages": 8, "letters": "äÄß", "floor": 0.01}
     assert code == 0 and out["bilingual"] == want and out["pages"] == dict(C.DEFAULT_PAGES), out
     raw = json.loads(cfile.read_text(encoding="utf-8"))
@@ -566,6 +581,10 @@ def test_kit_corpus_asks_for_bilingual_pages(tmp_path: Path, monkeypatch: pytest
     code, out = run("--bilingual-floor", "0.3", "--wikipedia", "Q3")
     assert code == 0 and out["bilingual"] == {**want, "floor": 0.3}
     assert [t.lang for t in C.load(cfile).texts] == ["hu", "hu", "de", "de"]
+    # Another second language: no option takes the first one's texts back, so the message says how.
+    code, out = run("--lang", "sv", "--wikipedia", "Q1", "--bilingual", "sv=8")
+    assert code == 2 and "texts in de" in out["error"]["message"], out
+    assert "take those texts out of corpus.json by hand, and its `bilingual` key" in out["error"]["message"]
 
 
 def test_bilingual_pages_are_for_a_pack_with_one_language():

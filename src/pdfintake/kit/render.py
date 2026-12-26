@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from ..errors import PackError, PdfIntakeError, SetupError
-from .corpus import PAGE_KINDS
+from .corpus import PAGE_KINDS, shared_letters
 
 if TYPE_CHECKING:
     import PIL.Image
@@ -464,6 +464,11 @@ def render_pages(corpus: "Corpus", fonts: Sequence[Path], outdir: Path, *, seed:
     if both is not None:
         second = _words(unicodedata.normalize("NFC", "\n".join(second_text)))
         shared = _bilingual_fonts(covering, langs, word_scripts[0], second, both)
+        own = shared_letters(both.letters or "", word_lists[0])
+        if own:
+            raise PdfIntakeError("kit_bilingual", f"the pack's own texts in {langs[0]} hold the letters "
+                                 f"{''.join(own)} too, so words with them say nothing about how well the pack reads "
+                                 f"{both.lang}; give --bilingual-letters only letters that {langs[0]} doesn't have")
         counts.append(("bilingual", both.pages))
     pages: list[BenchPage] = []
     for kind, count in counts:

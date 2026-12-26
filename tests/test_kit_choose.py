@@ -1102,6 +1102,12 @@ def test_bilingual_pages_of_another_pack_are_not_read(tmp_path: Path, monkeypatc
         _hu_bench(tmp_path, monkeypatch, pages)
 
 
+def test_letters_the_pack_must_read_anyway_stop_the_bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    pages = [dataclasses.replace(p, letters="äŐß") for p in _bilingual_pages(tmp_path)]
+    with pytest.raises(PdfIntakeError, match="the letters Ő are among the hu pack's must-survive letters"):
+        _hu_bench(tmp_path, monkeypatch, pages)                          # both engines fail the test when they read
+
+
 def test_bilingual_pages_change_no_other_figure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     both = _bilingual_pages(tmp_path)
     text = f"{OWN_LINE}\nősz őrlő tűz gyűrű 4521\n" * 6
@@ -1150,10 +1156,21 @@ def test_a_set_under_the_bilingual_floor_is_dropped_and_the_figures_rank_nothing
         CH.choose(B.BenchResult(KEY, {}, [S(0)]), [], bilingual_floor=0.3)
 
 
+def test_sets_that_differ_in_the_bilingual_words_alone_dont_read_alike():
+    """The fills hide the difference in every other figure."""
+    a, b, twin = S(0), S(1), S(2)
+    a["bilingual"], b["bilingual"], twin["bilingual"] = _shares(0.1, 0.1, 0.1), _shares(0, 0, 0), _shares(0, 0, 0)
+    closest = CH.closest_sets(B.BenchResult(KEY, {}, [a, b, twin]), [], bilingual_floor=0.3)
+    assert [(c["index"], c["reads_alike"]) for c in closest] == [(0, []), (1, [2])]
+
+
+GERMAN_WIKITEXT = "In the example heiß and Bäder stand next to a word. " * 30
+
+
 def test_the_kit_commands_hold_a_pack_to_its_bilingual_floor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                              capsys: pytest.CaptureFixture[str]):
     packs, work, web = fake_pack(tmp_path, monkeypatch, texts=["example 4521"])
-    web.wikitext = "In the example heiß and Bäder stand next to a word. " * 30
+    web.in_lang["de"] = GERMAN_WIKITEXT
     common = ("en", "--packs", str(packs), "--work", str(work), "--json")
     corpus = ("corpus", *common, *LATIN_PAGES, "--pages", "prose=1,form=0,microprint=0,mixed_script=0")
     assert _run(capsys, "kit", *corpus)[0] == 0
@@ -1167,6 +1184,36 @@ def test_the_kit_commands_hold_a_pack_to_its_bilingual_floor(tmp_path: Path, mon
     assert out["sets"][0]["below_floor"] == [f"bilingual-letters {c} 0.000 < 0.3" for c in CONDS]
     code, out = _run(capsys, "kit", "choose", *common)
     assert code == 6 and "bilingual-letters clean 0.0000 < 0.3" in out["error"]["message"], out
+    # A set that passes is shown with the counts behind its share.
+    bfile = packs / "en" / B.BENCH_FILE
+    data = json.loads(bfile.read_text(encoding="utf-8"))
+    data["platforms"][KEY]["sets"][0]["bilingual"] = _shares(0.5, 0.4, 0.3)
+    bfile.write_text(json.dumps(data), encoding="utf-8")
+    code, out = _run(capsys, "kit", "choose", *common)
+    assert code == 0 and out["selections"][KEY]["bilingual"] == _shares(0.5, 0.4, 0.3), out
+
+
+@pytest.mark.parametrize("stale", ["none", "other letters"])
+def test_a_bench_without_the_bilingual_pages_the_corpus_asks_for_stops_before_reading(
+        stale: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    """An older kit's folder doesn't say which corpus its pages are from, so the pages themselves are asked."""
+    from pdfintake.ocr import pipeline
+
+    packs, work, web = fake_pack(tmp_path, monkeypatch, texts=["example 4521"])
+    web.in_lang["de"] = GERMAN_WIKITEXT
+    common = ("en", "--packs", str(packs), "--work", str(work), "--json")
+    ask = ("corpus", *common, "--lang", "de", "--wikipedia", "Q1", "--bilingual", "de=8", "--bilingual-floor", "0.3")
+    assert _run(capsys, "kit", "corpus", *common, *LATIN_PAGES)[0] == 0
+    if stale == "other letters":
+        assert _run(capsys, "kit", *ask, "--bilingual-letters", "ß")[0] == 0
+    assert _run(capsys, "kit", "render", *common)[0] == 0
+    (B.pages_dir(work, "en") / B.PAGES_CORPUS_FILE).unlink()
+    assert _run(capsys, "kit", *ask, "--bilingual-letters", "äÄß")[0] == 0
+    monkeypatch.setattr(pipeline, "read_pages", lambda *a, **k: pytest.fail("a page was read"))
+    code, out = _run(capsys, "kit", "bench", *common, "--offline", "--current-only")
+    assert code == 2 and out["error"]["code"] == "kit_pages_stale", out
+    assert "run `pdfintake kit render en` again" in out["error"]["message"]
+    assert not (packs / "en" / B.BENCH_FILE).exists()
 
 
 def test_kit_render_refuses_a_corpus_whose_second_language_is_the_packs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

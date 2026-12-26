@@ -65,6 +65,7 @@ class FakeWeb:
     def __init__(self, files: dict[str, bytes] | None = None, *, wikitext: str = WIKITEXT, revid: int = 4242) -> None:
         self.files = dict(files or {})
         self.wikitext = wikitext
+        self.in_lang: dict[str, str] = {}               # an article's text by its wiki's code, when it is another one
         self.revid = revid
         self.calls: list[str] = []
 
@@ -79,7 +80,8 @@ class FakeWeb:
             n = int("".join(ch for ch in q["titles"][0] if ch.isdigit()) or 0)   # one revision per item
             return json.dumps({"query": {"pages": [{"revisions": [{"revid": self.revid + n - 1}]}]}}).encode()
         if "action=raw" in url:
-            return self.wikitext.encode("utf-8")
+            wiki = str(urllib.parse.urlsplit(url).hostname).split(".")[0]
+            return self.in_lang.get(wiki, self.wikitext).encode("utf-8")
         if url in self.files:
             return self.files[url]
         raise PackError("kit_download", f"couldn't download {url}: HTTP Error 404", url=url, status=404)
@@ -628,3 +630,23 @@ def test_bilingual_pages_need_a_shared_script_and_a_font_for_both(tmp_path: Path
     figure_only = dataclasses.replace(c, bilingual=C.Bilingual("de", 8))
     with pytest.raises(PdfIntakeError, match="no font that can draw both hu and de"):
         R.render_pages(figure_only, [plain], tmp_path / "pages", texts=texts)
+
+
+def test_letters_that_the_packs_own_texts_hold_are_refused(tmp_path: Path):
+    """The pack's readers write them anyway, so the floor would pass with the repair taken out."""
+    _alone, c, texts = bilingual_corpus()
+    own = c.texts[0].sha256
+    asked = dataclasses.replace(c, bilingual=C.Bilingual("de", 8, "äÄÖß", 0.3))
+    # A few names from the other language are no reason to refuse.
+    stray = {**texts, own: texts[own] + " Gößchen" * C.STRAY_WORDS}
+    drawn = R.render_pages(asked, two_fonts(tmp_path), tmp_path / "pages", texts=stray)
+    assert sum(p.kind == "bilingual" for p in drawn) == 24
+    with pytest.raises(PdfIntakeError, match="hold the letters Ö too.*only letters that hu doesn't have") as info:
+        R.render_pages(asked, two_fonts(tmp_path), tmp_path / "none", texts={**texts, own: texts[own] + " zöld" * 6})
+    assert info.value.code == "kit_bilingual" and not list((tmp_path / "none").iterdir())   # before any page is drawn
+
+
+def test_a_letter_is_shared_when_more_than_stray_words_hold_it():
+    assert C.shared_letters("äÖß", ["zöld"] * 6 + ["ház"] * 5994) == []                         # one word of a thousand
+    assert C.shared_letters("äÖß", ["zöld"] * 6 + ["ház"] * 5993) == ["Ö"]
+    assert C.shared_letters("äÖß", ["zöld"] * 5) == [] and C.shared_letters("", ["zöld"] * 6) == []

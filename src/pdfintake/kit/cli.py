@@ -392,7 +392,7 @@ def _pages(spec: str | None, current: dict[str, int]) -> dict[str, int]:
         return out
     for part in spec.split(","):
         k, _, v = part.partition("=")
-        if k.strip() not in C.PAGE_KINDS or not v.strip().isdigit():
+        if k.strip() not in C.PAGE_KINDS or not v.strip().isdecimal():
             raise UsageError("kit_usage", f"--pages takes KIND=N,... with kinds {', '.join(C.PAGE_KINDS)}")
         out[k.strip()] = int(v)
     return out
@@ -406,7 +406,7 @@ def _bilingual(args: argparse.Namespace, current: Any) -> Any:
     new = dict(C.bilingual_json(current)) if current is not None else {}
     if args.bilingual:
         lang, _, pages = args.bilingual.partition("=")
-        if not lang.strip() or not pages.strip().isdigit():
+        if not lang.strip() or not pages.strip().isdecimal():
             raise UsageError("kit_usage", "--bilingual takes LANG=PAGES, such as de=8")
         if new.get("lang") != lang.strip():
             new = {}
@@ -439,14 +439,23 @@ def cmd_corpus(args: argparse.Namespace) -> dict[str, Any]:
     c = C.load(cfile) if cfile.is_file() else C.empty()
     # The second language of the bilingual pages is the one language beside them that may have texts.
     both = _bilingual(args, c.bilingual)
+    asked = C.pack_problem(C.Corpus(c.corpus_id, c.texts, c.fonts, c.pages, both), named)
+    if asked:
+        raise UsageError("kit_usage", asked)
     if args.lang and args.lang not in named and (both is None or args.lang != both.lang):
         raise UsageError("kit_usage", f"the {pack_id} pack's manifest doesn't name {args.lang!r} as a primary language, "
                                       "and it isn't the second language of bilingual pages (--bilingual LANG=PAGES); "
                                       f"--lang takes one of {', '.join([*named, *([both.lang] if both else [])])}")
     tag = args.lang or next(iter(named), pack_id)
-    asked = C.pack_problem(C.Corpus(c.corpus_id, c.texts, c.fonts, c.pages, both), named)
-    if asked:
-        raise UsageError("kit_usage", asked)
+    if both is not None:
+        # Asked before anything is fetched: corpus.json can't be saved without texts in both languages.
+        have = {t.lang for t in c.texts} | ({tag} if args.wikipedia or args.url else set())
+        if both.lang not in have:
+            raise UsageError("kit_usage", f"the corpus has no text in {both.lang} yet; add --lang {both.lang} and "
+                                          "--wikipedia or --url in the same call")
+        if have == {both.lang}:
+            raise UsageError("kit_usage", f"the corpus has no text in the pack's own language ({', '.join(named)}) "
+                                          "yet; pin one first, then ask for the bilingual pages")
     texts = list(c.texts)
     fonts = list(c.fonts)
     added: list[str] = []
@@ -588,6 +597,14 @@ def cmd_bench(args: argparse.Namespace) -> dict[str, Any]:
     if drawn_from not in (None, corpus_ref):
         raise UsageError("kit_pages_stale", "the bench pages were rendered from another corpus than corpus.json holds "
                                             f"now; run `pdfintake kit render {pack_id}` again, then bench")
+    if corpus is not None and corpus.bilingual is not None:
+        # A folder rendered by an older kit doesn't say which corpus its pages are from, and has none of these.
+        want = corpus.bilingual
+        there = sum(p.kind == "bilingual" and p.languages[1:] == (want.lang,) and p.letters == (want.letters or "")
+                    for p in pages)
+        if there != want.pages * len(R.CONDITIONS):
+            raise UsageError("kit_pages_stale", "the bench pages don't hold the bilingual pages that corpus.json asks "
+                                                f"for; run `pdfintake kit render {pack_id}` again, then bench")
     result = B.bench(pages, pack, base, key, sets, workers=args.workers, progress=_progress(len(pages)),
                      merged=merged)
     bfile = pdir / B.BENCH_FILE
@@ -1112,9 +1129,11 @@ def register(subparsers: "argparse._SubParsersAction") -> None:
     p.add_argument("--pages", metavar="KIND=N,...", help="page counts per kind")
     p.add_argument("--bilingual", metavar="LANG=PAGES",
                    help="also render pages that hold the pack's language and LANG, two languages in one script "
-                        "(8 to 50 pages)")
+                        "(8 to 50 pages); to take them back, delete the bilingual key and LANG's texts from "
+                        "corpus.json")
     p.add_argument("--bilingual-letters", metavar="LETTERS",
-                   help="LANG's own letters: the words that hold one are counted on the bilingual pages")
+                   help="letters of LANG that the pack's own language doesn't have (äÄß for German in a "
+                        "Hungarian pack, not ö or ü): the words that hold one are counted on the bilingual pages")
     p.add_argument("--bilingual-floor", metavar="SHARE", type=float,
                    help="the share of those words a reader set must get right in every condition")
     p.add_argument("--corpus-id", help="the corpus id (default public-v1)")

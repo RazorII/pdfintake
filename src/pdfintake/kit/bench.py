@@ -828,8 +828,9 @@ def _bilingual(scores: Sequence[Any]) -> tuple[dict[str, float | None], dict[str
 
 
 def check_bilingual(pages: Sequence["BenchPage"], m: "Manifest") -> None:
-    """Refuse bilingual pages that can't be measured before anything is read: a wrong pair of languages, or a
-    condition with fewer than ``MIN_BILINGUAL_WORDS`` words that hold the second language's letters."""
+    """Refuse bilingual pages that can't be measured before anything is read: a wrong pair of languages, letters
+    that the pack must read in its own language anyway, or a condition with fewer than ``MIN_BILINGUAL_WORDS``
+    words that hold the second language's letters."""
     from .render import CONDITIONS
     from .score import bilingual_words
 
@@ -842,6 +843,13 @@ def check_bilingual(pages: Sequence["BenchPage"], m: "Manifest") -> None:
                              f"corpus.json and run `pdfintake kit render {m.id}` again")
     if not any(p.letters for p in both):
         return
+    must = "".join(ms.chars for ms in m.must_survive).lower()
+    own = [ch for ch in both[0].letters if ch.lower() in must]
+    if own:
+        raise PdfIntakeError("kit_bilingual", f"the letters {''.join(own)} are among the {m.id} pack's must-survive "
+                             f"letters, so words with them say nothing about how well it reads {both[0].languages[1]}; "
+                             f"give --bilingual-letters only letters that {primary[0]} doesn't have, then run "
+                             f"`pdfintake kit render {m.id}` again")
     counts = {c: sum(bilingual_words(p.truth, "", p.letters)[1] for p in both if p.cond == c) for c in CONDITIONS}
     few = {c: n for c, n in counts.items() if n < MIN_BILINGUAL_WORDS}
     if few:

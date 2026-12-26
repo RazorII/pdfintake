@@ -57,7 +57,8 @@ release's figures, the ones ``history.json`` gets, are the plain mean of the per
 each pack counts the same whatever its page count. The run file (``docs/benchmarks/<name>.json``)
 keeps every pack's figures by condition and by page kind, and each page's scores; never any text.
 Bilingual pages count in none of these figures or page counts: they get a block of their own per pack,
-``bilingual``, so adding them moves no average.
+``bilingual``, so adding them moves no average. The conditions block is about the whole run, so its
+energy per 100 pages covers every page read, bilingual ones included.
 
 **record** adds a run to ``docs/benchmarks/history.json`` (then run ``scripts/bench_history.py render``).
 It refuses a run that didn't read every pack in ``packs/``, unless it read an older set of pages in full:
@@ -1071,10 +1072,12 @@ def cmd_record(args: argparse.Namespace) -> int:
     except ValueError:
         raise BenchError(f"{run_file} isn't under {root / 'docs' / 'benchmarks'}") from None
     data = _load_history(history)
-    if ("no_run" not in run and not args.partial and set(run["packs"]) != set(_all_packs())
-            and not _older_pages_in_full(run, rel, data, root)):
-        raise BenchError("the run read " + ", ".join(sorted(run["packs"])) + ", not every pack; a partial run "
-                         "isn't a release figure (--partial records it anyway, for a scratch history)")
+    lacks: list[str] = []
+    if "no_run" not in run and not args.partial and set(run["packs"]) != set(_all_packs()):
+        if not _older_pages_in_full(run, rel, data, root):
+            raise BenchError("the run read " + ", ".join(sorted(run["packs"])) + ", not every pack; a partial run "
+                             "isn't a release figure (--partial records it anyway, for a scratch history)")
+        lacks = sorted(set(_all_packs()) - set(run["packs"]))
     known = next((e["mac"]["description"] for e in data["entries"] if e.get("mac", {}).get("id") == args.mac_id), None)
     desc = args.mac_description or known or (run.get("mac") or {}).get("description") or mac_description()
     entry = history_entry(run, rel, args.mac_id, desc)
@@ -1088,7 +1091,20 @@ def cmd_record(args: argparse.Namespace) -> int:
         print(f"reduced the conditions block in {run_file} to what a published run shows")
     _save_history(history, data)
     print(f"recorded v{entry['version']} in {history}; now run scripts/bench_history.py render")
+    if lacks:
+        print(f"this run is on older pages, without {', '.join(lacks)}")
+        if not _has_run_with(lacks, entry, data, root):
+            print(f"no run of v{entry['version']} with {', '.join(lacks)} is recorded yet "
+                  f"({entry.get('variant', 'standard')} readers): a release that has {'them' if lacks[1:] else 'it'} "
+                  "also needs its run on its own pages")
     return 0
+
+
+def _has_run_with(packs: Sequence[str], entry: Mapping[str, Any], history: Mapping[str, Any], root: Path) -> bool:
+    """Whether the history has a run of ``entry``'s version and variant that read all of ``packs``."""
+    return any("run" in e and (e["version"], e.get("variant")) == (entry["version"], entry.get("variant"))
+               and set(packs) <= set(json.loads((root / e["run"]).read_text(encoding="utf-8")).get("packs") or ())
+               for e in history["entries"])
 
 
 def _older_pages_in_full(run: Mapping[str, Any], rel: str, history: Mapping[str, Any], root: Path) -> bool:

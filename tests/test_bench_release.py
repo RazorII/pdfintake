@@ -674,6 +674,30 @@ def test_a_release_is_recorded_on_its_pages_and_once_more_on_the_old_ones(tmp_pa
     assert sorted(_entries(old)) == sorted(want)                          # a rerun replaces its own entry only
 
 
+def test_record_says_when_a_release_has_only_its_run_on_the_old_pages(tmp_path: Path, monkeypatch, capsys):
+    monkeypatch.setattr(br, "_all_packs", lambda: TEN)
+    br.cmd_record(_rec(_run_file(tmp_path, "run-9.8.6.json", TEN, "9.8.6")))
+    assert "older pages" not in capsys.readouterr().out                   # every pack read: nothing to say
+    monkeypatch.setattr(br, "_all_packs", lambda: [*TEN, "xk"])
+    old = _run_file(tmp_path, "run-9.8.7-old-pages.json", TEN)
+    lacks, missing = "this run is on older pages, without xk\n", "no run of v9.8.7 with xk is recorded yet (standard"
+    assert br.cmd_record(_rec(old)) == 0
+    said = capsys.readouterr().out
+    assert lacks in said and missing in said
+    # the thorough run on the release's own pages doesn't stand in for the standard one
+    new = _run_file(tmp_path, "run-9.8.7-thorough.json", [*TEN, "xk"], revision=NEW_PAGES)
+    new.write_text(json.dumps({**json.loads(new.read_text(encoding="utf-8")), "variant": "thorough"}), encoding="utf-8")
+    br.cmd_record(_rec(new))
+    assert "older pages" not in capsys.readouterr().out
+    br.cmd_record(_rec(old))
+    assert missing in capsys.readouterr().out
+    br.cmd_record(_rec(_run_file(tmp_path, "run-9.8.7.json", [*TEN, "xk"], revision=NEW_PAGES)))
+    capsys.readouterr()
+    br.cmd_record(_rec(old))
+    said = capsys.readouterr().out
+    assert lacks in said and "is recorded yet" not in said
+
+
 def test_an_incomplete_run_is_refused_on_the_new_pages_and_on_the_old_ones(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(br, "_all_packs", lambda: TEN)
     br.cmd_record(_rec(_run_file(tmp_path, "run-9.8.6.json", TEN, "9.8.6")))
@@ -930,6 +954,18 @@ def test_a_run_waits_for_a_cool_mac_after_the_install_and_records_around_the_pag
                         log=lambda s: None, recorder=rec)
     assert rec.calls == ["wait 60", "enter", "exit", "result {'pages': 3}"]
     assert result["conditions"]["clean"] is True and result["summary"]["pages"] == 3
+
+
+def test_the_energy_per_page_covers_every_page_read_bilingual_ones_too(tmp_path: Path, no_network):
+    """The energy is measured over the whole run, so it can't be shared among only some of its pages."""
+    truths = {**TRUTHS, "bilingual-0-clean": "Jane Doe wohnt hier. Jane Doe itt lakik."}
+    runner = FakeRunner(tmp_path / "scratch", "9.8.7", "standard")
+    rec = FakeRecorder()
+    result = br.measure(_args(tmp_path, _inputs(tmp_path / "inputs", truths=truths)), runner=runner,
+                        text_of=_read_back(runner, truths), log=lambda s: None, recorder=rec)
+    assert rec.calls[-1] == "result {'pages': 4}" and result["summary"]["pages"] == 3
+    page = (ROOT / "docs" / "benchmarks.md").read_text(encoding="utf-8")
+    assert "the energy per 100 pages covers every page read, bilingual ones included" in page
 
 
 def test_a_run_without_a_recorder_has_no_conditions(tmp_path: Path, no_network):

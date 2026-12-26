@@ -1464,8 +1464,9 @@ def test_every_shipped_pack_hands_on_its_own_language(stub_ident):
     for e in index.entries:
         if e.base or e.scripts[0] != "Latin":
             continue
-        stub_ident({e.id: [(e.id, 0.99)], "*": [("xx", 0.3)]})
-        p = run([sig(0, stub_lines(e.id)), sig(1, SPARSE, windows=[])], index=index, installed=installed)
+        code = e.langid_codes[0]
+        stub_ident({code: [(code, 0.99)], "*": [("xx", 0.3)]})
+        p = run([sig(0, stub_lines(code)), sig(1, SPARSE, windows=[])], index=index, installed=installed)
         assert [(pp.pack, pp.languages[0].tag) for pp in p.pages] == [(e.id, e.langid_codes[0])] * 2, e.id
 
 
@@ -1573,7 +1574,8 @@ def test_the_index_finds_a_close_group_code_only_when_one_pack_lists_it():
     from pdfintake.langpacks import index as real
 
     def index(*more: FakeEntry) -> real.Index:
-        return real.Index(1, (*real.load().entries, *more))             # type: ignore[arg-type]
+        shipped = (e for e in real.load().entries if e.id != GMQ_ENTRY.id)
+        return real.Index(1, (*shipped, *more))                         # type: ignore[arg-type]
 
     other = replace(GMQ_ENTRY, id="gmr", langid_codes=("fo",))          # its close group holds nb, too
     assert index().for_language("nb") == [] == index(GMQ_ENTRY).for_language("xx")

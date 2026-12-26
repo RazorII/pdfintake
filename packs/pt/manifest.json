@@ -162,7 +162,69 @@
         "selection": {
           "policy": "maximin-v2",
           "margin": 0.0,
-          "override_reason": "a tie; the shipped set stays"
+          "override_reason": "a tie on Linux and Windows; on the Mac the shipped set stays until it is tested on real pages"
+        }
+      },
+      "linux-x86_64": {
+        "metrics": {
+          "words": [
+            0.9879,
+            0.982,
+            0.9496
+          ],
+          "trigrams": [
+            0.9995,
+            0.9983,
+            0.9692
+          ],
+          "digits": [
+            1.0,
+            1.0,
+            0.9765
+          ],
+          "must-accents": [
+            1.0,
+            0.9963,
+            0.9851
+          ]
+        },
+        "worst_page": 0.702,
+        "seconds_per_page": 12.1256,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": 0.0,
+          "override_reason": "a tie on Linux and Windows; on the Mac the shipped set stays until it is tested on real pages"
+        }
+      },
+      "win-amd64": {
+        "metrics": {
+          "words": [
+            0.9879,
+            0.982,
+            0.9496
+          ],
+          "trigrams": [
+            0.9995,
+            0.9983,
+            0.9692
+          ],
+          "digits": [
+            1.0,
+            1.0,
+            0.9765
+          ],
+          "must-accents": [
+            1.0,
+            0.9963,
+            0.9851
+          ]
+        },
+        "worst_page": 0.702,
+        "seconds_per_page": 10.8489,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": 0.0,
+          "override_reason": "a tie on Linux and Windows; on the Mac the shipped set stays until it is tested on real pages"
         }
       }
     }

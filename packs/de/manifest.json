@@ -153,6 +153,68 @@
           "policy": "maximin-v2",
           "margin": -0.0028
         }
+      },
+      "linux-x86_64": {
+        "metrics": {
+          "words": [
+            0.9846,
+            0.9818,
+            0.9483
+          ],
+          "trigrams": [
+            0.9996,
+            0.9993,
+            0.974
+          ],
+          "digits": [
+            1.0,
+            1.0,
+            0.9794
+          ],
+          "must-umlauts-sharp-s": [
+            1.0,
+            1.0,
+            0.9935
+          ]
+        },
+        "worst_page": 0.732,
+        "seconds_per_page": 16.9758,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": -0.0028,
+          "override_reason": "one reader alone loses umlauts on clean pages; the shipped set stays"
+        }
+      },
+      "win-amd64": {
+        "metrics": {
+          "words": [
+            0.9846,
+            0.9818,
+            0.9483
+          ],
+          "trigrams": [
+            0.9996,
+            0.9993,
+            0.974
+          ],
+          "digits": [
+            1.0,
+            1.0,
+            0.9794
+          ],
+          "must-umlauts-sharp-s": [
+            1.0,
+            1.0,
+            0.9935
+          ]
+        },
+        "worst_page": 0.732,
+        "seconds_per_page": 22.4357,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": -0.0028,
+          "override_reason": "one reader alone loses umlauts on clean pages; the shipped set stays"
+        }
       }
     }
   },

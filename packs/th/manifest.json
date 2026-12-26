@@ -56,7 +56,8 @@
           "role": "reader",
           "params": {
             "lang": "tha+eng",
-            "psm": 3
+            "psm": 3,
+            "timeout_s": 300.0
           },
           "models": [
             "tha",
@@ -68,7 +69,9 @@
           "engine": "rapidocr",
           "role": "checker",
           "params": {
-            "rec": "rapid-rec-th"
+            "rec": "rapid-rec-th",
+            "use_cls": false,
+            "min_score": 0.5
           },
           "models": [
             "en:rapid-det",
@@ -248,7 +251,69 @@
         "selection": {
           "policy": "maximin-v2",
           "margin": -0.007,
-          "override_reason": "the set that scored higher read 0.86 of the digits in small print, where the shipped set read all of them"
+          "override_reason": "on 48 real pages the set with two readers dropped numbers that a checker restores; on the Mac the shipped set stays until more real pages are tested"
+        }
+      },
+      "linux-x86_64": {
+        "metrics": {
+          "trigrams": [
+            0.9754,
+            0.9403,
+            0.8314
+          ],
+          "digits": [
+            1.0,
+            1.0,
+            0.9944
+          ],
+          "words-second": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "must-tone-marks": [
+            0.9609,
+            0.9483,
+            0.8647
+          ]
+        },
+        "worst_page": 0.2107,
+        "seconds_per_page": 45.7495,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": -0.0502,
+          "override_reason": "on 48 real pages the set with two readers dropped numbers that a checker restores; on the Mac the shipped set stays until more real pages are tested"
+        }
+      },
+      "win-amd64": {
+        "metrics": {
+          "trigrams": [
+            0.9754,
+            0.9404,
+            0.8313
+          ],
+          "digits": [
+            1.0,
+            1.0,
+            0.9944
+          ],
+          "words-second": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "must-tone-marks": [
+            0.9609,
+            0.9483,
+            0.8647
+          ]
+        },
+        "worst_page": 0.2107,
+        "seconds_per_page": 31.6625,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": -0.0503,
+          "override_reason": "on 48 real pages the set with two readers dropped numbers that a checker restores; on the Mac the shipped set stays until more real pages are tested"
         }
       }
     }

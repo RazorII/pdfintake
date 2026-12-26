@@ -205,6 +205,140 @@
             }
           }
         }
+      },
+      "linux-x86_64": {
+        "metrics": {
+          "words": [
+            0.9746,
+            0.9658,
+            0.8402
+          ],
+          "trigrams": [
+            0.9962,
+            0.9851,
+            0.8958
+          ],
+          "digits": [
+            0.9948,
+            0.9924,
+            0.9283
+          ],
+          "words-nb": [
+            0.994,
+            0.9951,
+            0.9935
+          ],
+          "words-nn": [
+            0.9939,
+            0.9939,
+            0.9939
+          ],
+          "words-da": [
+            0.9957,
+            0.9945,
+            0.9951
+          ],
+          "must-a-ring": [
+            1.0,
+            0.9985,
+            0.9941
+          ],
+          "must-ae-oe": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "worst_page": 0.3435,
+        "seconds_per_page": 19.7748,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": 0.0,
+          "override_reason": "a tie; the shipped set stays"
+        },
+        "scans": {
+          "pages": 9,
+          "books": 4,
+          "words": 0.982,
+          "digits": 1.0,
+          "must": {
+            "a-ring": {
+              "kept": 127,
+              "of": 127
+            },
+            "ae-oe": {
+              "kept": 172,
+              "of": 172
+            }
+          }
+        }
+      },
+      "win-amd64": {
+        "metrics": {
+          "words": [
+            0.9746,
+            0.9658,
+            0.8402
+          ],
+          "trigrams": [
+            0.9962,
+            0.9851,
+            0.8958
+          ],
+          "digits": [
+            0.9948,
+            0.9924,
+            0.9283
+          ],
+          "words-nb": [
+            0.994,
+            0.9951,
+            0.9935
+          ],
+          "words-nn": [
+            0.9939,
+            0.9939,
+            0.9939
+          ],
+          "words-da": [
+            0.9957,
+            0.9945,
+            0.9951
+          ],
+          "must-a-ring": [
+            1.0,
+            0.9985,
+            0.9941
+          ],
+          "must-ae-oe": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "worst_page": 0.3435,
+        "seconds_per_page": 22.6521,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": 0.0,
+          "override_reason": "a tie; the shipped set stays"
+        },
+        "scans": {
+          "pages": 9,
+          "books": 4,
+          "words": 0.982,
+          "digits": 1.0,
+          "must": {
+            "a-ring": {
+              "kept": 127,
+              "of": 127
+            },
+            "ae-oe": {
+              "kept": 172,
+              "of": 172
+            }
+          }
+        }
       }
     }
   },

@@ -324,6 +324,78 @@
           "policy": "maximin-v2",
           "margin": 0.227
         }
+      },
+      "linux-x86_64": {
+        "metrics": {
+          "words": [
+            0.9628,
+            0.9581,
+            0.9094
+          ],
+          "trigrams": [
+            0.9962,
+            0.9928,
+            0.9763
+          ],
+          "digits": [
+            0.9289,
+            0.9481,
+            0.8951
+          ],
+          "words-bilingual": [
+            0.9924,
+            0.9928,
+            0.989
+          ],
+          "must-double-acute": [
+            0.9969,
+            0.9776,
+            0.9716
+          ]
+        },
+        "worst_page": 0.5655,
+        "seconds_per_page": 16.2069,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": 0.2272,
+          "override_reason": "a tie; the shipped set stays"
+        }
+      },
+      "win-amd64": {
+        "metrics": {
+          "words": [
+            0.9628,
+            0.9581,
+            0.9094
+          ],
+          "trigrams": [
+            0.9962,
+            0.9928,
+            0.9763
+          ],
+          "digits": [
+            0.9289,
+            0.9481,
+            0.8951
+          ],
+          "words-bilingual": [
+            0.9924,
+            0.9928,
+            0.989
+          ],
+          "must-double-acute": [
+            0.9969,
+            0.9776,
+            0.9716
+          ]
+        },
+        "worst_page": 0.5655,
+        "seconds_per_page": 23.8878,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": 0.2272,
+          "override_reason": "a tie; the shipped set stays"
+        }
       }
     }
   },

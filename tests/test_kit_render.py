@@ -616,9 +616,15 @@ def test_bilingual_pages_need_a_shared_script_and_a_font_for_both(tmp_path: Path
     plain = build.write_box_font(tmp_path / "ExamplePlain-Regular.ttf", [chr(x) for x in range(0x20, 0x7F)],
                                  family="Example Plain")
     for body, fonts, code in ((texts[german], [plain], "kit_fonts_too_few"),
+                              # It draws every word but one: the letters it lacks are the ones that count.
+                              (f"{made_up('de')} heiß", [plain], "kit_fonts_too_few"),
                               ("กขค งจฉ ชซฌ " * 100, two_fonts(tmp_path, thai=True), "kit_bilingual"),
                               ("\n", two_fonts(tmp_path), "kit_corpus_empty")):
         with pytest.raises(PdfIntakeError) as info:
             R.render_pages(c, fonts, tmp_path / "pages", texts={**texts, german: body})
         assert info.value.code == code
         assert not (tmp_path / "pages" / R.PAGES_FILE).exists()
+    # Without letters to count, the font must still draw the second language's words.
+    figure_only = dataclasses.replace(c, bilingual=C.Bilingual("de", 8))
+    with pytest.raises(PdfIntakeError, match="no font that can draw both hu and de"):
+        R.render_pages(figure_only, [plain], tmp_path / "pages", texts=texts)

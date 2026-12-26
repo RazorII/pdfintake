@@ -194,6 +194,11 @@ def _coverage_lines(s: Mapping[str, Any], must: list[Any]) -> list[str]:
             line += (f". **Warning:** `{ms.name}` couldn't be measured in any condition, so its floor wasn't "
                      "checked on this platform")
         out.append(line)
+        added = (s.get("must_added") or {}).get(ms.name)
+        if isinstance(added, Mapping):
+            shares = [f"{c} {x['survived']}/{x['read']}" for c in CONDS if (x := added.get(c)) and x.get("read")]
+            out.append(f"- With the words added from another reader, `{ms.name}` kept: {', '.join(shares)}. "
+                       "The floor looks at the page's own lines only.")
     return out
 
 

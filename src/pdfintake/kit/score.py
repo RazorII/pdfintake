@@ -39,6 +39,12 @@ them up per condition (``bench._aggregate``): the condition's figure is survived
 condition with fewer than ``MIN_MEASURABLE`` read characters is *not measurable* there (None): its
 floor doesn't apply there, and ``bench.json`` keeps its counts.
 
+**Only the page's own lines count**: what the readers picked, without the words the fills add from another
+reader (decided 2026-12-26). An added word stands beside the picked lines and never replaces a right letter, but
+it moves the words around it out of line with the truth, and one written without its accents would count as a
+letter the reader lost. ``added_counts`` holds the same counts with the added words in the text, on a page where
+they differ, so an added word without its accents still shows.
+
 **A bilingual page** (``render``) counts the words that hold one of the second language's letters and stand
 exactly right in what the readers picked (``bilingual_words``). The fills are left out: they write a word the
 pick got wrong once more, right, and a figure over both would hide that the page's own line is still wrong.
@@ -104,6 +110,8 @@ class PageScore:
     bilingual_counts: list[int] | None = None
     # A scanned page's words and digit runs: [found in the read, in the truth] each.
     scan_counts: dict[str, list[int]] | None = None
+    # ``must_counts`` once more with the words the fills added; None when no group's counts differ.
+    added_counts: dict[str, list[int]] | None = None
 
 
 def primary_metric(script: str) -> str:
@@ -401,18 +409,20 @@ def score_page(page: "BenchPage", ocr: "PageOCR", fills: bool, must: Sequence["M
                second: str | None = None) -> PageScore:
     """The page's scores against its truth, and the seconds its reads took. ``second`` is the pack's second
     script; its words are looked for on a mixed page, when it is a script written with spaces."""
-    text = read_text(ocr, fills)
+    text, own = read_text(ocr, fills), read_text(ocr, False)
     truth = page.truth
     scan: dict[str, list[int]] | None = None
     if page.kind == "scan":
         text = join_line_ends(_read_lines(ocr, fills), _word_counts(truth))
+        own = join_line_ends(_read_lines(ocr, False), _word_counts(truth))
         scan = {"words": _found(_word_counts(truth), _word_counts(text)) if script in WORD_SCRIPTS else [0, 0],
                 "digits": _found(_digit_runs(truth), _digit_runs(text))}
     words = word_recall(truth, text, script) if script in WORD_SCRIPTS and _word_counts(truth) else None
     tri = trigram_recall(truth, text, script) if _trigram_counts(truth, script) else None
     digits = digit_run_recall(truth, text) if _digit_runs(truth) else None
     seconds = sum(float(r.seconds or 0.0) for r in ocr.reads if not (r.meta or {}).get("pass1"))
-    counts = {ms.name: list(must_survive_counts(truth, text, ms, script)) for ms in must}
+    counts = {ms.name: list(must_survive_counts(truth, own, ms, script)) for ms in must}
+    added = {ms.name: list(must_survive_counts(truth, text, ms, script)) for ms in must} if text != own else counts
     figures = {name: (round(c[2] / c[1], 4) if c[1] else None) for name, c in counts.items()}
     found: list[int] | None = None
     if page.kind == "mixed_script" and second in WORD_SCRIPTS:
@@ -420,4 +430,4 @@ def score_page(page: "BenchPage", ocr: "PageOCR", fills: bool, must: Sequence["M
         found = [n, got] if n else None
     both = list(bilingual_words(truth, read_text(ocr, False), page.letters)) if page.letters else None
     return PageScore(page.id, page.cond, words, tri, digits, figures, round(seconds, 4), counts, found,
-                     found[1] / found[0] if found else None, both, scan)
+                     found[1] / found[0] if found else None, both, scan, added if added != counts else None)

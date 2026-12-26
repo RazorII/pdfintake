@@ -805,6 +805,22 @@ def must_coverage(scores: Sequence[Any], name: str, cond: str) -> dict[str, Any]
     return {"truth": totals[0], "read": totals[1], "survived": totals[2], "measurable": totals[1] >= MIN_MEASURABLE}
 
 
+def added_coverage(scores: Sequence[Any], must_names: Sequence[str]) -> dict[str, dict[str, dict[str, int]]]:
+    """Per group and condition, ``read`` and ``survived`` once more with the words the fills added
+    (``score.PageScore.added_counts``). Only the groups they change; no floor and no choice looks at it."""
+    from .render import CONDITIONS
+
+    out: dict[str, dict[str, dict[str, int]]] = {}
+    for name in must_names:
+        if not any((s.added_counts or {}).get(name, s.must_counts.get(name)) != s.must_counts.get(name) for s in scores):
+            continue
+        rows = {cond: [(s.added_counts or s.must_counts).get(name) or [0, 0, 0] for s in scores if s.cond == cond]
+                for cond in CONDITIONS}
+        out[name] = {cond: {"read": sum(c[1] for c in row), "survived": sum(c[2] for c in row)}
+                     for cond, row in rows.items()}
+    return out
+
+
 def _by_language(scores: Sequence[Any], pages: Sequence["BenchPage"], must_names: Sequence[str],
                  languages: Sequence[str]) -> tuple[dict[str, dict[str, float | None]], dict[str, dict[str, Any]]]:
     """Each language's own figures: the ``words-<language>`` rows, over its prose and form pages; and per
@@ -941,7 +957,8 @@ def _aggregate(scores: Sequence[Any], pages: Sequence["BenchPage"], primary: str
                languages: Sequence[str] = (), second: str | None = None) -> dict[str, Any]:
     """A set's numbers. A metric's condition figure is the mean of its pages; a must-survive group's
     is survived / read over the condition's pages together, None where it isn't measurable, with
-    the counts under ``must_coverage`` (score module docstring).
+    the counts under ``must_coverage`` (score module docstring), and under ``must_added`` once more with the
+    words the fills added, for the groups they change.
 
     Pages of the kinds in ``corpus.KINDS_APART`` count in none of that, nor in the worst page or the time: a
     pack that gets such pages keeps figures that compare with the ones it claimed before, and with other
@@ -969,6 +986,8 @@ def _aggregate(scores: Sequence[Any], pages: Sequence["BenchPage"], primary: str
     page_rows = [dataclasses.asdict(s) for s in scores]
     for row_ in page_rows:
         del row_["bilingual_counts"], row_["scan_counts"]
+        if row_["added_counts"] is None:
+            del row_["added_counts"]
     if second is None:
         for row_ in page_rows:
             del row_["second_counts"], row_["words_second"]
@@ -980,8 +999,10 @@ def _aggregate(scores: Sequence[Any], pages: Sequence["BenchPage"], primary: str
     if both:
         metrics["words-bilingual"] = both
     scans = _scan_block([s for s in apart if kind_of[s.page] == SCAN_KIND], pages, must_names)
+    added = added_coverage(scores, must_names)
     prim = [getattr(s, primary) for s in scores if getattr(s, primary) is not None]
     return {"metrics": metrics, "must": must, "must_coverage": coverage,
+            **({"must_added": added} if added else {}),
             **({"by_language": by_language} if by_language else {}),
             **({"bilingual": bilingual} if bilingual else {}),
             **({"scans": scans} if scans else {}),

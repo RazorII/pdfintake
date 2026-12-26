@@ -205,3 +205,21 @@ def test_every_figure_of_a_scan_sees_the_joined_text(tmp_path: Path):
 def test_a_hyphen_at_a_line_end_stays_on_every_other_page(kind: str, tmp_path: Path):
     s = S.score_page(_bench_page(tmp_path, kind, "Vi foretrekker det"), _ocr(["Vi fore-", "trekker det"]), True, [], "Latin")
     assert s.words == pytest.approx(2 / 3) and s.scan_counts is None
+
+
+def test_letters_are_counted_in_the_pages_own_lines_and_the_added_words_apart(tmp_path):
+    """A word another reader adds without its accents is no letter the page's own reader lost."""
+    from pdfintake.kit import bench as B
+
+    ring = MustSurvive("ring", "ő", "word", 0.9)
+    page = BenchPage("p0", "small", "prose", tmp_path / "p.png", "erdő mező tető", 200.0)
+    read = _ocr(["erdő mező t3t0"], ["teto"])
+    s = S.score_page(page, read, True, [ring], "Latin")
+    assert s.must_counts == {"ring": [3, 2, 2]} and s.must == {"ring": 1.0}
+    assert s.added_counts == {"ring": [3, 3, 2]}
+    assert s.words == S.word_recall(page.truth, "erdő mező t3t0 teto", "Latin")       # the other figures keep the fills
+    assert B.added_coverage([s], ["ring"])["ring"]["small"] == {"read": 3, "survived": 2}
+    assert B.must_coverage([s], "ring", "small")["read"] == 2
+    # An added word that changes no count leaves nothing behind.
+    same = S.score_page(page, _ocr(["erdő mező tető"], ["4521"]), True, [ring], "Latin")
+    assert same.added_counts is None and B.added_coverage([same], ["ring"]) == {}

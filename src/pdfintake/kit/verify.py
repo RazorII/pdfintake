@@ -686,6 +686,7 @@ def _rebench(pack_dir: Path, manifest: "Manifest", raw: Mapping[str, Any], wroot
            "allowed": {"worse": worse, "better": None if math.isinf(better) else better}, "claimed": claim or None,
            "measured": {"metrics": measured.get("metrics"), "must": measured.get("must"),
                         "must_coverage": measured.get("must_coverage"),
+                        **({"must_added": measured["must_added"]} if measured.get("must_added") else {}),
                         **({"by_language": measured["by_language"]} if measured.get("by_language") else {}),
                         **({"bilingual": measured["bilingual"]} if measured.get("bilingual") else {}),
                         **({"scans": measured["scans"]} if measured.get("scans") else {}),

@@ -92,6 +92,30 @@ Test conditions:
 | Sensors | the Mac's own sensors, read through IOKit and the SMC, without root |
 <!-- bench-packs:end -->
 
+## Why these readers
+
+A pack's readers are picked by measuring, not by name. The kit tries every set of readers the pack could use on the same pages, and `packs/<id>/bench.json` lists the sets it compared with their figures, the ones that lost too. The pages are public and pinned, so you can repeat it. Where we ship another set than the kit ranks first, the reason is in the pack's `manifest.json`, under `override_reason`.
+
+**Norwegian and Danish, and Swedish (new in 0.6.0).** The question was who gets æ, ø, å, ä and ö right. For the first comparison we made up short texts in the four languages and drew them in Arial and Times. The table counts the words with one of these letters that came out exactly right, at 11 pt and 300 dpi:
+
+| Reader | Bokmål | Nynorsk | Danish | Swedish |
+|---|---:|---:|---:|---:|
+| RapidOCR, which read these pages before 0.6.0 on a Mac | 23 of 62 | 15 of 54 | 25 of 60 | 41 of 72 |
+| Tesseract, English model | 0 of 62 | 0 of 54 | 0 of 60 | 0 of 72 |
+| Apple Vision | 56 of 62 | 48 of 54 | 55 of 60 | 69 of 72 |
+| **The new packs** | **62 of 62** | **54 of 54** | **60 of 60** | **72 of 72** |
+
+- **The winner:** Tesseract's own model for the language, `nor` or `swe`, with RapidOCR as the second reader that checks it. It doesn't need Vision, so the packs use the same readers on a Mac, on Linux and on Windows.
+- **One pack for all four languages lost.** With the three Tesseract models joined, no set of readers passed: in small print too many Swedish ä and ö came out wrong. That's why Swedish has a pack of its own.
+- **Danish needs no model of its own.** The Norwegian one read the Danish pages just as well.
+- **Real pages:** on 105 scanned pages from eight books and court papers that the packs weren't measured on, 97.3 to 99.9 % of the words are exactly right. 0.5.9 had 90 to 95 %, and no result for the two Danish files because of the JBIG2 fault fixed in 0.6.0. The packs' own pages come from the same eight, so a scan of yours can do worse.
+
+**The other packs keep the readers they had in 0.5.9.** For some of them the kit now ranks another set first. Mostly that's a tie. Three aren't:
+
+- **Thai:** the other set reads the letters of small print a little better, but it dropped numbers. We also tried it on 48 real pages that stay private, so you can't repeat that part.
+- **Vietnamese, on a Mac:** the other set gets more words right in small print and more numbers wrong. It gets a test on real pages first.
+- **German, on Linux and Windows:** the other set is one reader alone, and it loses umlauts on clean pages.
+
 ## What is measured
 
 - **The pages.** Every pack's bench pages, drawn by the kit (`pdfintake kit render`) from the public texts its `packs/<id>/corpus.json` pins, with the pinned fonts and seed 0, in three conditions: clean at 300 dpi, a simulated scan at 200 dpi, and small print at 110 dpi. That is 24 pages for most packs, 27 for Swedish, 42 for Norwegian and Danish, and 45 for Thai, 330 in all. The pages are drawn once and every release reads the same bytes: the run checks each page against its SHA-256 before reading it. The pages are images, so the benchmark measures the path a scan or a photo takes. A born-digital PDF, whose text pdfintake keeps or repairs rather than reads, isn't on the measured path.

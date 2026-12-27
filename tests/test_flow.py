@@ -322,6 +322,60 @@ def test_an_image_only_pdf_gets_a_searchable_output(env: Env, tmp_path: Path, un
     assert "invoice" not in json.dumps(data)           # no document text in a record
 
 
+# A real JBIG2 picture of 1240 x 1754 pixels with one drawn line, made with jbig2enc 0.32.
+JBIG2_PAGE = (
+    "AAAAADAAAQAAABMAAATYAAAG2gAAAAAAAAAAAQAAAAAAASYAAQAAAZAAAATYAAAG2gAAAAAAAAAAAAAD//3/Av7+/qwB6UcfinZP"
+    "BQczpaBjiARu7RATFCmbaoLz54C2s+e48UTofqKFYJ5lTMq1gt8Dw5c9Q+rYjJFPP96Pp+fHn0h7TuT+tC2F8hjGuaGB0nRTwUtn"
+    "AQKPGkRa+TE7fAWJpu9AeArXOzDlRhk10WY8GVGz1aFMnyaXP2OaByBPpGcfiVLvaWFgZ05ZsB8QSQrW8Apastv1Pao/8WzkAGra"
+    "nIA7iMA6MOvQV3iBsdB8IfgA86uW2iDhYuQTQto5CRmqJSHWkeXqw83dnXsHNfPlhvOo1/le60ZR4eQEGTxkEc1nYgbgM1w9/Xvi"
+    "xmVsuM1kM78TaQ0voJvZf9C32sCS67P79JyvB0qHGd868LAtx/2tnPwRupDBHRTTFC0H+UDsXFYI37pKsXVj2jK1QIsJNBg2deCv"
+    "ARf1meGheq55Bb1AFzVczbC5/aYbwee+QQlQ5a27l463w2NMbalZ1GaRKCWNbKtKuxHh0ei7ylI4f/9//3//f/+s"
+)
+
+
+def jbig2_pdf(path: Path) -> Path:
+    import base64
+
+    import pikepdf
+
+    with pikepdf.new() as pdf:
+        page = pdf.add_blank_page(page_size=(595.2, 841.92))
+        page.Resources = pikepdf.Dictionary(XObject=pikepdf.Dictionary(Im0=pdf.make_stream(
+            base64.b64decode(JBIG2_PAGE), Type=pikepdf.Name.XObject, Subtype=pikepdf.Name.Image, Width=1240,
+            Height=1754, ColorSpace=pikepdf.Name.DeviceGray, BitsPerComponent=1, Filter=pikepdf.Name.JBIG2Decode)))
+        page.Contents = pdf.make_stream(b"q 595.2 0 0 841.92 0 0 cm /Im0 Do Q")
+        pdf.save(path)
+    return path
+
+
+def test_a_scan_with_jbig2_pictures_gets_a_searchable_output(env: Env, tmp_path: Path, untouched):
+    # pikepdf asks the program jbig2dec about such a picture, which a run refuses. Until 0.6.0 that
+    # ended every such scan with "the check could not run (PermissionError)" and no file.
+    import pikepdf
+
+    src = jbig2_pdf(tmp_path / "Scan.pdf")
+    untouched(src)
+    rec = flow.run([src])[0]
+    data = assert_record_ok(rec)
+    assert (rec.status, rec.exit) == ("done", 0), [c for c in data["verify"] if not c["ok"]]
+    assert "contains_jbig2" in {w.code for w in rec.warnings}
+    out = tmp_path / "Scan (searchable).pdf"
+    assert "4521" in pdf_text(out)
+    with pikepdf.open(src) as a, pikepdf.open(out) as b:
+        before, after = (p.pages[0].Resources.XObject.Im0 for p in (a, b))
+        assert after.Filter == pikepdf.Name.JBIG2Decode and after.read_raw_bytes() == before.read_raw_bytes()
+
+
+def test_a_jbig2_picture_puts_no_warning_on_stderr(tmp_path: Path):
+    # In a process of its own: pytest resets the warning filters pdfintake sets on import.
+    src = jbig2_pdf(tmp_path / "Scan.pdf")
+    code = ("import sys\nfrom pdfintake import integrity\nimport pikepdf\n"
+            "with integrity.no_subprocess(), pikepdf.open(sys.argv[1]) as pdf:\n"
+            "    print(len(pdf.check_pdf_syntax()))\n")
+    done = subprocess.run([sys.executable, "-c", code, str(src)], capture_output=True, text=True, timeout=120)
+    assert (done.returncode, done.stdout.strip(), done.stderr) == (0, "0", "")
+
+
 def test_run_never_asks_and_never_returns_10(env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, untouched):
     def no_input(*a: Any, **k: Any) -> Any:
         raise AssertionError("a run read standard input")

@@ -360,6 +360,41 @@ def test_no_subprocess_ends_even_when_the_body_raises():
     assert subprocess.run([sys.executable, "-c", "pass"]).returncode == 0
 
 
+def test_pikepdf_has_no_jbig2_program_while_the_guard_is_held():
+    from pikepdf import jbig2
+
+    had = jbig2.get_decoder()
+    with integrity.no_subprocess():
+        with integrity.no_subprocess():
+            pass
+        assert jbig2.get_decoder().available() is False       # not a PermissionError, which nothing catches
+    assert jbig2.get_decoder() is had
+    with pytest.raises(ValueError):
+        with integrity.no_subprocess():
+            raise ValueError("boom")
+    assert jbig2.get_decoder() is had
+
+
+def test_another_jbig2_decoder_is_left_alone():
+    from pikepdf import jbig2
+
+    class InProcess(jbig2.JBIG2DecoderInterface):
+        def check_available(self) -> None:
+            pass
+
+        def decode_jbig2(self, jbig2: bytes, jbig2_globals: bytes) -> bytes:
+            return b""
+
+    had, own = jbig2.get_decoder(), InProcess()
+    jbig2.set_decoder(own)
+    try:
+        with integrity.no_subprocess():
+            assert jbig2.get_decoder() is own
+        assert jbig2.get_decoder() is own
+    finally:
+        jbig2.set_decoder(had)
+
+
 def test_the_hook_is_installed_once(monkeypatch: pytest.MonkeyPatch):
     added: list = []
     monkeypatch.setattr(integrity.sys, "addaudithook", added.append)

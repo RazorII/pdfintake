@@ -9,7 +9,8 @@
   audit hook installed once per process. ``flow.run`` and ``flow.apply`` hold it for the whole
   run, so a dependency can't call Ghostscript, a Homebrew ``tesseract`` or ``jpegtran`` either.
   The few process starts that raise no audit event (multiprocessing's spawn and forkserver) are
-  wrapped so that they refuse too.
+  wrapped so that they refuse too. pikepdf starts ``jbig2dec`` whenever it meets a JBIG2 picture,
+  so while the guard is held it is told that there is no JBIG2 decoder.
 """
 
 from __future__ import annotations
@@ -190,7 +191,7 @@ class InputSeal:
 # --------------------------------------------------------------------------- no subprocess
 
 _GUARD_LOCK = threading.Lock()
-_GUARD = {"installed": False, "depth": 0}
+_GUARD: dict[str, Any] = {"installed": False, "depth": 0}
 # The audit events that start a process. os.exec covers every exec*, os.spawn every spawn*,
 # os.posix_spawn both posix_spawn and posix_spawnp. Forks are refused too: nothing in a run forks.
 _PROCESS_EVENTS = frozenset({
@@ -240,6 +241,42 @@ def _wrap_unaudited_starts() -> None:
     _wrap(sys.modules.get(_FORKSERVER), _FORKSERVER, "connect_to_new_process")
 
 
+def _set_aside_jbig2_program() -> Any:
+    """Tell pikepdf that no JBIG2 decoder is there, and return the one it had (None: nothing changed).
+
+    pikepdf decodes JBIG2 pictures with the program ``jbig2dec`` and asks for its version whenever a
+    file has one, ``check_pdf_syntax`` included. pikepdf takes a missing program as "can't be decoded"
+    and goes on, but not a refused one: until 0.6.0 that ended every scan with JBIG2 pictures in
+    ``verify_failed`` (found 2026-12-27). Nothing is lost: the pictures are kept as stored bytes and
+    compared as such, and pdfium, which reads JBIG2 itself, renders every page. A decoder other than
+    pikepdf's own stays."""
+    try:
+        import pikepdf
+        from pikepdf import jbig2
+    except ImportError:                                    # reported where the file is opened
+        return None
+    had = jbig2.get_decoder()
+    if not isinstance(had, jbig2.JBIG2Decoder):
+        return None
+
+    class NoProgram(jbig2.JBIG2DecoderInterface):
+        def check_available(self) -> None:
+            raise pikepdf.DependencyError("pdfintake starts no processes, so jbig2dec isn't used")
+
+        def decode_jbig2(self, jbig2: bytes, jbig2_globals: bytes) -> bytes:
+            raise pikepdf.DependencyError("pdfintake starts no processes, so jbig2dec isn't used")
+
+    jbig2.set_decoder(NoProgram())
+    return had
+
+
+def _bring_back_jbig2_program(had: Any) -> None:
+    if had is not None:
+        from pikepdf import jbig2
+
+        jbig2.set_decoder(had)
+
+
 @contextlib.contextmanager
 def no_subprocess() -> Iterator[None]:
     """Refuse every process start in this process while any ``no_subprocess()`` is active."""
@@ -248,9 +285,13 @@ def no_subprocess() -> Iterator[None]:
             sys.addaudithook(_audit)
             _GUARD["installed"] = True
         _wrap_unaudited_starts()
+        if not _GUARD["depth"]:
+            _GUARD["jbig2"] = _set_aside_jbig2_program()
         _GUARD["depth"] += 1
     try:
         yield
     finally:
         with _GUARD_LOCK:
             _GUARD["depth"] -= 1
+            if not _GUARD["depth"]:
+                _bring_back_jbig2_program(_GUARD.pop("jbig2", None))

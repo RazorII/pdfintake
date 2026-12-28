@@ -712,6 +712,158 @@
         }
       },
       "variant": "thorough"
+    },
+    {
+      "version": "0.6.0",
+      "date": "2026-12-27",
+      "mac": {
+        "id": "mac17-8",
+        "description": "MacBook Pro, Apple M5 Pro, 64 GB"
+      },
+      "dataset": {
+        "id": "public-v1",
+        "revision": "8a49cdb9411aa108"
+      },
+      "run": "docs/benchmarks/run-0.6.0-standard-2026-12-27.json",
+      "metrics": {
+        "char_acc": {
+          "label": "Character accuracy",
+          "value": 95.66,
+          "unit": "%",
+          "better": "higher"
+        },
+        "digit_acc": {
+          "label": "Digit accuracy",
+          "value": 97.23,
+          "unit": "%",
+          "better": "higher"
+        },
+        "sec_per_page": {
+          "label": "Seconds per page",
+          "value": 9.08,
+          "unit": "s",
+          "better": "lower"
+        },
+        "kb_per_page": {
+          "label": "Output size per page",
+          "value": 1019.4,
+          "unit": "KB",
+          "better": "lower"
+        }
+      }
+    },
+    {
+      "version": "0.6.0",
+      "date": "2026-12-27",
+      "mac": {
+        "id": "mac17-8",
+        "description": "MacBook Pro, Apple M5 Pro, 64 GB"
+      },
+      "dataset": {
+        "id": "public-v1",
+        "revision": "7df6bfc9dfb5b2ae"
+      },
+      "run": "docs/benchmarks/run-0.6.0-standard-old-pages.json",
+      "metrics": {
+        "char_acc": {
+          "label": "Character accuracy",
+          "value": 95.91,
+          "unit": "%",
+          "better": "higher"
+        },
+        "digit_acc": {
+          "label": "Digit accuracy",
+          "value": 97.25,
+          "unit": "%",
+          "better": "higher"
+        },
+        "sec_per_page": {
+          "label": "Seconds per page",
+          "value": 8.7,
+          "unit": "s",
+          "better": "lower"
+        },
+        "kb_per_page": {
+          "label": "Output size per page",
+          "value": 1018.6,
+          "unit": "KB",
+          "better": "lower"
+        }
+      }
+    },
+    {
+      "version": "0.6.0",
+      "date": "2026-12-28",
+      "mac": {
+        "id": "mac17-8",
+        "description": "MacBook Pro, Apple M5 Pro, 64 GB"
+      },
+      "dataset": {
+        "id": "public-v1",
+        "revision": "8a49cdb9411aa108"
+      },
+      "run": "docs/benchmarks/run-0.6.0-thorough-2026-12-28.json",
+      "metrics": {
+        "char_acc": {
+          "label": "Character accuracy",
+          "value": 95.58,
+          "unit": "%",
+          "better": "higher"
+        },
+        "digit_acc": {
+          "label": "Digit accuracy",
+          "value": 96.04,
+          "unit": "%",
+          "better": "higher"
+        },
+        "kb_per_page": {
+          "label": "Output size per page",
+          "value": 1019.5,
+          "unit": "KB",
+          "better": "lower"
+        }
+      },
+      "variant": "thorough"
+    },
+    {
+      "version": "0.6.0",
+      "date": "2026-12-28",
+      "mac": {
+        "id": "mac17-8",
+        "description": "MacBook Pro, Apple M5 Pro, 64 GB"
+      },
+      "dataset": {
+        "id": "public-v1",
+        "revision": "7df6bfc9dfb5b2ae"
+      },
+      "run": "docs/benchmarks/run-0.6.0-thorough-old-pages.json",
+      "metrics": {
+        "char_acc": {
+          "label": "Character accuracy",
+          "value": 95.83,
+          "unit": "%",
+          "better": "higher"
+        },
+        "digit_acc": {
+          "label": "Digit accuracy",
+          "value": 96.13,
+          "unit": "%",
+          "better": "higher"
+        },
+        "sec_per_page": {
+          "label": "Seconds per page",
+          "value": 21.24,
+          "unit": "s",
+          "better": "lower"
+        },
+        "kb_per_page": {
+          "label": "Output size per page",
+          "value": 1018.7,
+          "unit": "KB",
+          "better": "lower"
+        }
+      },
+      "variant": "thorough"
     }
   ]
 }

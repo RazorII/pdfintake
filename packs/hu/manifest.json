@@ -132,7 +132,7 @@
     "default": {
       "engines": [
         {
-          "id": "tesseract",
+          "id": "tesseract2",
           "engine": "tesseract",
           "role": "reader",
           "params": {
@@ -168,7 +168,7 @@
         "params": {
           "script": "Latin",
           "tie_order": [
-            "tesseract",
+            "tesseract2",
             "rapidocr"
           ],
           "corroborators": []
@@ -243,7 +243,7 @@
       "name": "dropped_accents",
       "version": 1,
       "params": {
-        "source": "tesseract",
+        "source": "tesseract2",
         "table": {
           "ő": [
             "ö"

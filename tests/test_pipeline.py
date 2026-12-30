@@ -1116,13 +1116,13 @@ def test_a_page_without_words_has_no_reader_to_name(tmp_path: Path, fakes: dict[
     fakes["fk_tess"].script = lambda lang, i: []
     fakes["fk_chk"].script = lambda lang, i: []
     o = read_shipped(tmp_path, "hu")
-    assert o.pick.chosen == "tesseract" and o.fills == [] and o.warnings == []
+    assert o.pick.chosen == "tesseract2" and o.fills == [] and o.warnings == []
     fakes["fk_chk"].script = lambda lang, i: EN_TEXT            # no step of this pack takes plain words over
     o = read_shipped(tmp_path / "nor", "nor")
     assert o.pick.chosen == "tesseract3" and o.fills == [] and o.warnings == []
 
 
-@pytest.mark.parametrize("pid,tess", [("hu", "tesseract"), ("pl", "tesseract2")])
+@pytest.mark.parametrize("pid,tess", [("hu", "tesseract2"), ("pl", "tesseract2")])
 def test_where_the_readers_compete_rapidocr_still_adds_what_the_picked_text_lacks(
         pid: str, tess: str, tmp_path: Path, fakes: dict[str, FakeOcr]):
     fakes["fk_tess"].script = lambda lang, i: EN_TEXT

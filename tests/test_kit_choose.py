@@ -452,7 +452,7 @@ PROPOSED = {
     "en": {"darwin-arm64": (21, "3718fdb253d10ba9"), "linux-x86_64": (6, "9b3398067bcf68e4")},
     "es": {"darwin-arm64": (53, "35b0bbae60ac0928"), "linux-x86_64": (13, "a70fa5ec37b6d242")},
     "fr": {"darwin-arm64": (53, "81405d5f8d4155d1"), "linux-x86_64": (13, "a70fa5ec37b6d242")},
-    "hu": {"darwin-arm64": (5, "afb5d23e7cb5b98f"), "linux-x86_64": (5, "afb5d23e7cb5b98f")},
+    "hu": {"darwin-arm64": (5, "e80b324f973e7629"), "linux-x86_64": (5, "e80b324f973e7629")},
     "it": {"darwin-arm64": (53, "f723baa92ef9ed2e"), "linux-x86_64": (13, "a70fa5ec37b6d242")},
     "nor": {"darwin-arm64": (29, "9950105dd6aa933b"), "linux-x86_64": (11, "ff7f783e8bc9dbe2")},
     "pl": {"darwin-arm64": (8, "7ddb998457433ca9"), "linux-x86_64": (5, "b4faaa8dee6aac6d")},

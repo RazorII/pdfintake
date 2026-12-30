@@ -967,7 +967,8 @@ def _row_groups(items: List[Dict[str, Any]], group) -> List[Tuple[Any, List[Dict
 
 def render_readme_table(model: Dict[str, Any]) -> str:
     """The README's table of releases: newest first, a release's results on one Mac in one row, other tools beneath,
-    headed by the short labels, with a key under it. The page's table stays the record."""
+    headed by the short labels, with a key under it. A variant whose metrics no other run has shares the plain run's
+    row, since its columns already say what it is. The page's table stays the record."""
     if not model["versions"]:
         return "No releases are recorded yet."
     if not model["runs"]:
@@ -978,6 +979,14 @@ def render_readme_table(model: Dict[str, Any]) -> str:
         for n in e["metrics"]:
             newest[n] = (e["dataset"]["id"], e["dataset"]["revision"])
 
+    names: Dict[str, set] = {}       # variant ("" for the plain runs) -> every metric it has in any release
+    for e in model["runs"]:
+        names.setdefault(e.get("variant", ""), set()).update(e["metrics"])
+    own = {v for v in names if v and "" in names and not any(names[v] & names[o] for o in names if o != v)}
+
+    def row_variant(e):
+        return "" if e.get("variant", "") in own else e.get("variant", "")
+
     def mac_of(mac_id, variant):
         return model["macs"][mac_id] + (" (%s)" % variant if variant else "")
     lines = []                       # (first cell, mac, row or None)
@@ -987,7 +996,7 @@ def render_readme_table(model: Dict[str, Any]) -> str:
                           None, None))
             continue
         runs = [e for e in model["runs"] if e["version"] == v]
-        for (mac_id, variant), rows in _row_groups(runs, lambda e: (e["mac"]["id"], e.get("variant", ""))):
+        for (mac_id, variant), rows in _row_groups(runs, lambda e: (e["mac"]["id"], row_variant(e))):
             for r in rows:
                 first = v if len(rows) == 1 else "%s (%s)" % (v, ", ".join(r["ds"]))
                 lines.append((first, mac_of(mac_id, variant), r))

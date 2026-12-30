@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "sv",
-  "version": "1.0.0",
-  "requires_core": ">=0.6.0",
+  "version": "1.1.0",
+  "requires_core": ">=0.6.1",
   "title": "Swedish",
   "languages": [
     {
@@ -45,13 +45,15 @@
           "engine": "rapidocr",
           "role": "checker",
           "params": {
-            "rec": "en:rapid-rec-latin",
+            "rec": "en:rapid-rec-latin-v6",
+            "marks": "en:rapid-rec-latin",
             "use_cls": false,
             "min_score": 0.5
           },
           "models": [
-            "en:rapid-det",
+            "en:rapid-det-v6",
             "en:rapid-cls",
+            "en:rapid-rec-latin-v6",
             "en:rapid-rec-latin"
           ]
         }
@@ -77,6 +79,13 @@
   "repairs": [
     {
       "name": "section_sign",
+      "version": 1,
+      "params": {
+        "source": "rapidocr"
+      }
+    },
+    {
+      "name": "lost_marks",
       "version": 1,
       "params": {
         "source": "rapidocr"

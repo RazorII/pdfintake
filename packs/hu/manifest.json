@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "hu",
-  "version": "1.0.1",
-  "requires_core": ">=0.6.0",
+  "version": "1.1.0",
+  "requires_core": ">=0.6.1",
   "title": "Hungarian",
   "languages": [
     {
@@ -147,29 +147,31 @@
         {
           "id": "rapidocr",
           "engine": "rapidocr",
-          "role": "checker",
+          "role": "reader",
           "params": {
-            "rec": "en:rapid-rec-latin",
+            "rec": "en:rapid-rec-latin-v6",
+            "marks": "en:rapid-rec-latin",
             "use_cls": false,
             "min_score": 0.5
           },
           "models": [
-            "en:rapid-det",
+            "en:rapid-det-v6",
             "en:rapid-cls",
+            "en:rapid-rec-latin-v6",
             "en:rapid-rec-latin"
           ]
         }
       ],
       "pick": {
-        "rule": "primary_with_floor",
+        "rule": "corroborated_trigrams",
         "version": 1,
         "params": {
-          "primary": "tesseract",
-          "checker": "rapidocr",
-          "floor": 0.5,
-          "min_words": 20,
-          "word_conf": 0.8,
-          "min_len": 4
+          "script": "Latin",
+          "tie_order": [
+            "tesseract",
+            "rapidocr"
+          ],
+          "corroborators": []
         }
       },
       "fallback": "none"
@@ -236,28 +238,77 @@
           "zur"
         ]
       }
+    },
+    {
+      "name": "dropped_accents",
+      "version": 1,
+      "params": {
+        "source": "tesseract",
+        "table": {
+          "ő": [
+            "ö"
+          ],
+          "Ő": [
+            "Ö"
+          ],
+          "ű": [
+            "ü"
+          ],
+          "Ű": [
+            "Ü"
+          ],
+          "í": [
+            "i"
+          ],
+          "Í": [
+            "I"
+          ]
+        }
+      }
+    },
+    {
+      "name": "lost_marks",
+      "version": 1,
+      "params": {
+        "source": "rapidocr"
+      }
     }
   ],
   "fills": [
     {
       "name": "numbers",
-      "version": 2
+      "version": 2,
+      "params": {
+        "source": "rapidocr"
+      }
     },
     {
       "name": "ids",
-      "version": 1
+      "version": 1,
+      "params": {
+        "source": "rapidocr"
+      }
     },
     {
       "name": "lines",
-      "version": 1
+      "version": 1,
+      "params": {
+        "source": "rapidocr"
+      }
     },
     {
       "name": "words",
-      "version": 1
+      "version": 1,
+      "params": {
+        "source": "rapidocr"
+      }
     },
     {
       "name": "links",
-      "version": 1
+      "version": 1,
+      "params": {
+        "source": "rapidocr"
+      }
     }
   ],
   "models": [

@@ -12,7 +12,7 @@ pdfintake's own code is MIT licensed. Nothing below is copied into this reposito
 | `numpy` | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | image arithmetic and the quality score |
 | `onnxruntime` | MIT | runs RapidOCR's models |
 | `opencv-python-headless` | Apache-2.0 | image handling inside RapidOCR; its wheels bundle codec libraries with their own licences |
-| `pdfintake-data-en` | Apache-2.0 AND OFL-1.1 | the English data: Tesseract `osd` and `eng`, RapidOCR's detection and Latin models, Noto Sans, and a test image (built by this project, see below) |
+| `pdfintake-data-en` | Apache-2.0 AND OFL-1.1 | the English data: Tesseract `osd` and `eng`, RapidOCR's detection and Latin models (PP-OCRv4, v5 and v6), Noto Sans, and a test image (built by this project, see below) |
 | `pikepdf` | MPL-2.0 | reading and writing PDFs; bundles qpdf (Apache-2.0) |
 | `pillow` | MIT-CMU | decoding and, where unavoidable, encoding images |
 | `pillow-heif` | BSD-3-Clause | decoding HEIC photos. That is the licence of its source code; its binary wheels are GPL-2.0, its project says, because they bundle libheif and libde265 (LGPL-3.0) and x265 (GPL-2.0). uv installs it from PyPI on your computer, and this project never redistributes it |
@@ -62,9 +62,9 @@ What each wheel carries, as its pack's `manifest.json` pins it:
 
 | Wheel | Models and fonts |
 |---|---|
-| `pdfintake-data-en` (built in) | Tesseract `osd` (tessdata_best) and `eng` (tessdata_fast); RapidOCR's detection, direction and Latin recognition models; Noto Sans |
+| `pdfintake-data-en` (built in) | Tesseract `osd` (tessdata_best) and `eng` (tessdata_fast); RapidOCR's detection models (PP-OCRv4 and PP-OCRv6), direction model and Latin recognition models (PP-OCRv5 and PP-OCRv6); Noto Sans |
 | `pdfintake-lang-de` | Tesseract `deu` (tessdata_best) |
-| `pdfintake-lang-es`, `pdfintake-lang-fr`, `pdfintake-lang-it`, `pdfintake-lang-pt` | none of their own: they read with the English data's RapidOCR Latin model |
+| `pdfintake-lang-es`, `pdfintake-lang-fr`, `pdfintake-lang-it`, `pdfintake-lang-pt` | none of their own: they read with the English data's RapidOCR Latin models |
 | `pdfintake-lang-hu` | Tesseract `hun` (tessdata_best) |
 | `pdfintake-lang-nor` | Tesseract `nor` (tessdata_best) |
 | `pdfintake-lang-pl` | Tesseract `pol` (tessdata_best) |

@@ -6,6 +6,8 @@ under the Apache License, Version 2.0. The files are distributed unmodified:
   ch_PP-OCRv4_det_mobile.onnx           https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv4/det/ch_PP-OCRv4_det_mobile.onnx
   ch_ppocr_mobile_v2.0_cls_mobile.onnx  https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_mobile.onnx
   latin_PP-OCRv5_rec_mobile.onnx        https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/latin_PP-OCRv5_rec_mobile.onnx
+  PP-OCRv6_det_small.onnx               https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/det/PP-OCRv6_det_small.onnx
+  PP-OCRv6_rec_small.onnx               https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx
 
 RapidOCR's LICENSE carries the same terms under the line
 "Copyright (c) 2021 RapidOCR Authors. All rights reserved."

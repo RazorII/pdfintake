@@ -61,7 +61,7 @@ $.models[0].source: has a query string
  "fallback": "none"}
 ```
 
-- Each engine use has a unique `id` and a role: `reader` competes for the page; `checker` doesn't compete but feeds fills and repairs. A set has at least one reader and at most one checker.
+- Each engine use has a unique `id` and a role: `reader` competes for the page; `checker` doesn't compete but feeds fills and repairs (a set without one can name a reader as a fill's `source`). A set has at least one reader and at most one checker.
 - `models` lists asset references: a key of this pack's `models`, or `en:<key>` for a model of the base pack.
 - `pick` names a registered pick rule and version. `fallback` is `checker` (keep the checker's read, named, when every reader fails) or `none` (no layer for that page).
 
@@ -161,8 +161,11 @@ The authoritative tables are each member's `PARAMS` in the code (`ParamTable.des
 | Parameter | Kind | Required | Default | Allowed |
 |---|---|---|---|---|
 | `rec` | asset_ref | yes |  | one of `onnx_rec` |
+| `marks` | asset_ref | no |  | one of `onnx_rec`; since 0.6.1 |
 | `use_cls` | bool | no | `False` |  |
 | `min_score` | float | no | `0.5` | ≥ 0.0; ≤ 1.0 |
+
+`marks` names a second recogniser for the characters `rec` has no letter for: PP-OCRv6 has no `„`, `‚`, `¡` or `ẞ`. The lines are found once, both recognisers read the same crops, and only those marks are taken from the second. What a recogniser of a later generation (`-v6`) writes as the increment sign (U+2206) or in wide ASCII (U+FF01 to U+FF5E) becomes `Δ` and plain ASCII, which the text layer's fonts have.
 
 **`dots`**. Model kinds: none. Platforms: darwin-arm64. Thorough mode's reader (dots.mocr), which a pack can't name: thorough mode adds it to every OCR page itself, with its own pinned model, when the user turns the mode on. No parameters.
 
@@ -195,6 +198,8 @@ The authoritative tables are each member's `PARAMS` in the code (`ParamTable.des
 
 ### Fills
 
+Every step adds from the checker's read, or since 0.6.1 from the read of the use `source` names: for a set whose readers compete and that has no checker (hu and pl add from RapidOCR where Tesseract's text was picked). Where that use was picked itself, the step adds nothing.
+
 **`lines` v`1`**.
 
 | Parameter | Kind | Required | Default | Allowed |
@@ -202,6 +207,7 @@ The authoritative tables are each member's `PARAMS` in the code (`ParamTable.des
 | `min_score` | float | no | `0.9` | ≥ 0.0; ≤ 1.0 |
 | `min_alnum` | int | no | `8` | ≥ 1; ≤ 200 |
 | `ratio` | float | no | `0.45` | ≥ 0.0; ≤ 1.0 |
+| `source` | use_ref | no |  |  |
 
 **`words` v`1`**. Scripts: Latin only.
 
@@ -209,6 +215,7 @@ The authoritative tables are each member's `PARAMS` in the code (`ParamTable.des
 |---|---|---|---|---|
 | `min_score` | float | no | `0.8` | ≥ 0.0; ≤ 1.0 |
 | `min_letters` | int | no | `4` | ≥ 2; ≤ 24 |
+| `source` | use_ref | no |  |  |
 
 **`numbers` v`1`**.
 
@@ -216,6 +223,7 @@ The authoritative tables are each member's `PARAMS` in the code (`ParamTable.des
 |---|---|---|---|---|
 | `min_digits` | int | no | `3` | ≥ 1; ≤ 32 |
 | `min_score` | float | no | `0.5` | ≥ 0.0; ≤ 1.0 |
+| `source` | use_ref | no |  |  |
 
 **`numbers` v`2`**. v1, with every dash between digits joining a number's groups like the hyphen: the figure dash (U+2012), en dash (U+2013), em dash (U+2014) and minus sign (U+2212), in the picked lines and the checker's read alike. A picked `kl. 08` en dash `16` then holds 0816, so the checker's `kl. 08-16` isn't added again, which v1 does.
 
@@ -223,6 +231,7 @@ The authoritative tables are each member's `PARAMS` in the code (`ParamTable.des
 |---|---|---|---|---|
 | `min_digits` | int | no | `3` | ≥ 1; ≤ 32 |
 | `min_score` | float | no | `0.5` | ≥ 0.0; ≤ 1.0 |
+| `source` | use_ref | no |  |  |
 
 **`ids` v`1`**.
 
@@ -232,12 +241,14 @@ The authoritative tables are each member's `PARAMS` in the code (`ParamTable.des
 | `max_len` | int | no | `16` | ≥ 2; ≤ 64 |
 | `min_score` | float | no | `0.9` | ≥ 0.0; ≤ 1.0 |
 | `near_edits` | int | no | `3` | ≥ 0; ≤ 8 |
+| `source` | use_ref | no |  |  |
 
 **`links` v`1`**.
 
 | Parameter | Kind | Required | Default | Allowed |
 |---|---|---|---|---|
 | `min_score` | float | no | `0.5` | ≥ 0.0; ≤ 1.0 |
+| `source` | use_ref | no |  |  |
 
 ### Repairs
 
@@ -258,7 +269,20 @@ The authoritative tables are each member's `PARAMS` in the code (`ParamTable.des
 | `never` | str | no | `""` | up to 40 letters |
 | `context` | str_list | no |  | 1 to 64 words of letters, up to 20 each, matched ignoring case |
 
+**`dropped_accents` v`1`** (since 0.6.1). `diacritic_word` v1 the other way round: for a main reader that drops accents of the pack's own language, as PP-OCRv6 writes `ł` as `l` and `ő` as `ö`. A word comes back from the `source` read where it stands in the same text row and differs only in the `table` letters. Counts in the record: `fixed` and `unpartnered`.
+
+| Parameter | Kind | Required | Default | Allowed |
+|---|---|---|---|---|
+| `source` | use_ref | yes |  |  |
+| `table` | char_table | yes |  |  |
+
 **`section_sign` v`1`** (since 0.6.0). For a reader whose model doesn't have `§`, as Tesseract's `deu`, `nor`, `swe` and `pol` (tessdata_best) don't: they write `§ 28` as `8 28` or `$ 28`. The sign comes back where the `source` read has it at the same place of the line, the number beside it is the same in both reads, and the line holds one of the forms those models write for it (`8`, `$`, `&`, `S`, `5` or `9`). Counts in the record: `fixed` and `unpartnered`.
+
+| Parameter | Kind | Required | Default | Allowed |
+|---|---|---|---|---|
+| `source` | use_ref | yes |  |  |
+
+**`lost_marks` v`1`** (since 0.6.1). For a reader that drops `„`, `‚` and `¡` at the start of a word or `ẞ` inside one, or writes something else there. A mark comes back from the `source` read where the same word stands in the same text row, within three line heights. Counts in the record: `fixed` and `unpartnered`.
 
 | Parameter | Kind | Required | Default | Allowed |
 |---|---|---|---|---|

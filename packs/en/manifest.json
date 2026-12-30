@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "en",
-  "version": "1.0.1",
-  "requires_core": ">=0.5.6",
+  "version": "1.1.0",
+  "requires_core": ">=0.6.1",
   "base": true,
   "title": "English",
   "languages": [
@@ -46,13 +46,15 @@
           "engine": "rapidocr",
           "role": "checker",
           "params": {
-            "rec": "rapid-rec-latin",
+            "rec": "rapid-rec-latin-v6",
+            "marks": "rapid-rec-latin",
             "use_cls": false,
             "min_score": 0.5
           },
           "models": [
-            "rapid-det",
+            "rapid-det-v6",
             "rapid-cls",
+            "rapid-rec-latin-v6",
             "rapid-rec-latin"
           ]
         }
@@ -78,14 +80,16 @@
           "engine": "rapidocr",
           "role": "reader",
           "params": {
-            "rec": "rapid-rec-latin",
+            "rec": "rapid-rec-latin-v6",
+            "marks": "rapid-rec-latin",
             "use_cls": false,
             "min_score": 0.5
           },
           "models": [
-            "rapid-rec-latin",
+            "rapid-det-v6",
             "rapid-cls",
-            "rapid-det"
+            "rapid-rec-latin-v6",
+            "rapid-rec-latin"
           ]
         },
         {
@@ -117,7 +121,15 @@
   "normalize": [
     "nfc"
   ],
-  "repairs": [],
+  "repairs": [
+    {
+      "name": "lost_marks",
+      "version": 1,
+      "params": {
+        "source": "rapidocr"
+      }
+    }
+  ],
   "fills": [
     {
       "name": "numbers",
@@ -181,6 +193,28 @@
       "bytes": 7904513,
       "sha256": "b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b5f5a",
       "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/latin_PP-OCRv5_rec_mobile.onnx",
+      "licence": "Apache-2.0",
+      "notice": "NOTICE-paddleocr"
+    },
+    {
+      "key": "rapid-det-v6",
+      "file": "PP-OCRv6_det_small.onnx",
+      "engine": "rapidocr",
+      "kind": "onnx_det",
+      "bytes": 9929594,
+      "sha256": "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/det/PP-OCRv6_det_small.onnx",
+      "licence": "Apache-2.0",
+      "notice": "NOTICE-paddleocr"
+    },
+    {
+      "key": "rapid-rec-latin-v6",
+      "file": "PP-OCRv6_rec_small.onnx",
+      "engine": "rapidocr",
+      "kind": "onnx_rec",
+      "bytes": 21234383,
+      "sha256": "6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx",
       "licence": "Apache-2.0",
       "notice": "NOTICE-paddleocr"
     }

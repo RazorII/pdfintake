@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "fr",
-  "version": "1.0.0",
-  "requires_core": ">=0.1.0",
+  "version": "1.1.0",
+  "requires_core": ">=0.6.1",
   "title": "French",
   "languages": [
     {
@@ -32,14 +32,16 @@
           "engine": "rapidocr",
           "role": "reader",
           "params": {
-            "rec": "en:rapid-rec-latin",
+            "rec": "en:rapid-rec-latin-v6",
+            "marks": "en:rapid-rec-latin",
             "use_cls": false,
             "min_score": 0.5
           },
           "models": [
-            "en:rapid-rec-latin",
+            "en:rapid-det-v6",
             "en:rapid-cls",
-            "en:rapid-det"
+            "en:rapid-rec-latin-v6",
+            "en:rapid-rec-latin"
           ]
         }
       ],

@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "pl",
-  "version": "1.0.1",
-  "requires_core": ">=0.6.0",
+  "version": "1.1.0",
+  "requires_core": ">=0.6.1",
   "title": "Polish",
   "languages": [
     {
@@ -43,24 +43,31 @@
         {
           "id": "rapidocr",
           "engine": "rapidocr",
-          "role": "checker",
+          "role": "reader",
           "params": {
-            "rec": "en:rapid-rec-latin",
+            "rec": "en:rapid-rec-latin-v6",
+            "marks": "en:rapid-rec-latin",
             "use_cls": false,
             "min_score": 0.5
           },
           "models": [
-            "en:rapid-rec-latin",
+            "en:rapid-det-v6",
             "en:rapid-cls",
-            "en:rapid-det"
+            "en:rapid-rec-latin-v6",
+            "en:rapid-rec-latin"
           ]
         }
       ],
       "pick": {
-        "rule": "single",
+        "rule": "corroborated_trigrams",
         "version": 1,
         "params": {
-          "reader": "tesseract2"
+          "script": "Latin",
+          "tie_order": [
+            "tesseract2",
+            "rapidocr"
+          ],
+          "corroborators": []
         }
       },
       "fallback": "none"
@@ -76,16 +83,50 @@
       "params": {
         "source": "rapidocr"
       }
+    },
+    {
+      "name": "dropped_accents",
+      "version": 1,
+      "params": {
+        "source": "tesseract2",
+        "table": {
+          "ł": [
+            "l"
+          ],
+          "Ł": [
+            "L"
+          ],
+          "ż": [
+            "z"
+          ],
+          "Ż": [
+            "Z"
+          ]
+        }
+      }
+    },
+    {
+      "name": "lost_marks",
+      "version": 1,
+      "params": {
+        "source": "rapidocr"
+      }
     }
   ],
   "fills": [
     {
       "name": "numbers",
-      "version": 2
+      "version": 2,
+      "params": {
+        "source": "rapidocr"
+      }
     },
     {
       "name": "ids",
-      "version": 1
+      "version": 1,
+      "params": {
+        "source": "rapidocr"
+      }
     }
   ],
   "models": [

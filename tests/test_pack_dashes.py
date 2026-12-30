@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from pdfintake.langpacks import manifest as M
-from pdfintake.langpacks.manifest import ReaderSet
+from pdfintake.langpacks.manifest import EngineUse, ReaderSet
 from pdfintake.ocr import pipeline
 from test_pipeline import KEY, FakeOcr, base_pack, make_pack, pages_for, plan_for, register, use
 
@@ -24,8 +24,14 @@ def _manifest(pid: str) -> M.Manifest:
     return M.parse((PACKS / pid / "manifest.json").read_bytes(), base=base)
 
 
+def _adds(e: EngineUse, rs: ReaderSet) -> bool:
+    """Whether the numbers are added from this use: the checker, or in pl's set the second reader."""
+    return e.role == "checker" or (e.engine == "rapidocr" and rs.pick.rule == "corroborated_trigrams")
+
+
 def _has_checker(pid: str, system: str) -> bool:
-    return any(e.role == "checker" for e in _manifest(pid).readers_for(system).engines)
+    rs = _manifest(pid).readers_for(system)
+    return any(_adds(e, rs) for e in rs.engines)
 
 
 def _layer(root: Path, monkeypatch: pytest.MonkeyPatch, pid: str, system: str, printed: str, checker: str) -> list[str]:
@@ -33,8 +39,8 @@ def _layer(root: Path, monkeypatch: pytest.MonkeyPatch, pid: str, system: str, p
     m = _manifest(pid)
     rs = m.readers_for(system)
     register(monkeypatch, FakeOcr("fk_tess", lambda lang, i: [printed]), FakeOcr("fk_chk", lambda lang, i: [checker]))
-    uses = [use(e.id, "fk_tess", models=("own",), lang=pid) if e.role == "reader" else
-            use(e.id, "fk_chk", "checker", models=("en:chk",), rec="en:chk") for e in rs.engines]
+    uses = [use(e.id, "fk_chk", e.role, models=("en:chk",), rec="en:chk") if _adds(e, rs) else
+            use(e.id, "fk_tess", models=("own",), lang=pid) for e in rs.engines]
     pack = make_pack(root / "packs", pid, {"default": ReaderSet(tuple(uses), rs.pick, rs.fallback)},
                      models={"own": "fk_tess"}, fills=tuple(m.fills))
     [o] = pipeline.read_pages(pages_for(root, 1), [plan_for(0, pid)], {pid: pack}, base_pack(root / "packs"), KEY,

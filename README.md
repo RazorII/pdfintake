@@ -251,7 +251,13 @@ claude plugin install pdfintake@razorii
 
 Install pdfintake first, as in [Install](#install): the plugin doesn't install it, and if it's missing, Claude points you back there. What it runs and downloads, and the six commands to allow in Claude Code so a batch never stops on a permission prompt, are listed in [claude-plugin/README.md](claude-plugin/README.md).
 
-Claude Code doesn't update plugins from this marketplace on its own until you let it: in `/plugin`, open **Marketplaces**, pick **razorii** and choose **Enable auto-update**. Without that, update by hand with `claude plugin update pdfintake@razorii`.
+## Get updates
+
+The pdfintake plugin isn't in Anthropic's directory yet. You get it from my own catalog on GitHub, razorii, which has each version on the day it's released, without Anthropic's check.
+
+In Claude Code, run `claude plugin marketplace add RazorII/claude-plugins`, then `claude plugin install pdfintake@razorii`. To get updates by themselves, open `/plugin`, go to **Marketplaces**, pick **razorii** and choose **Enable auto-update**.
+
+This updates the plugin only. Update pdfintake itself with the line under [Install](#install).
 
 ## Development
 

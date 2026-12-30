@@ -74,9 +74,9 @@ MANIFEST_FILE = "manifest.json"
 BENCH_FILE = "bench.json"
 PAGES_CORPUS_FILE = "corpus-ref.json"      # beside the rendered pages: the corpus they were drawn from
 PRIVATE_FILE = "bench.private.json"
-# Per pick rule, so no rule's sets crowd out another's. 56 is what a pack with three Tesseract models
-# proposes for its largest rule, so none of its sets is cut (40 cut 28 of them).
-MAX_SETS_PER_RULE = 56
+# Per pick rule, so no rule's sets crowd out another's. 75 is what a pack with three Tesseract models
+# proposes for its largest rule, so none of its sets is cut (56, the number until PP-OCRv6 came, cut 35 of them).
+MAX_SETS_PER_RULE = 75
 TIE = 0.005
 MIN_BILINGUAL_WORDS = 20    # words with the second language's letters a condition needs before a bench starts
 _ID_RE = re.compile(r"[a-z]{2,3}(-[a-z0-9]{2,8})?")
@@ -459,10 +459,17 @@ def _refs(draft: "Manifest", base: "Manifest | None") -> list[tuple[str, Any]]:
     return out
 
 
+def _generation(ref: str) -> str:
+    """The model generation at the end of an asset key (``-v6``), or nothing."""
+    m = re.search(r"-v\d+$", ref)
+    return m[0] if m else ""
+
+
 def _models_for(engine: Any, params: Mapping[str, Any], refs: Sequence[tuple[str, Any]]) -> list[str]:
     """The model references a candidate needs: the ones its parameters name (an asset key, or a
     Tesseract language part matching a traineddata file), then one of each other kind its engine
-    reads (a detector, a classifier), this pack's first, then the base pack's."""
+    reads (a detector, a classifier), this pack's first, then the base pack's. A recogniser of a
+    named model generation (``rapid-rec-latin-v6``) gets the detector of the same one."""
     mine = [(ref, a) for ref, a in refs if a.engine == engine.name]
     named: list[str] = []
     strings = [v for v in params.values() if isinstance(v, str)]
@@ -472,13 +479,15 @@ def _models_for(engine: Any, params: Mapping[str, Any], refs: Sequence[tuple[str
         if ref in strings or (a.kind == "traineddata" and stem in parts and stem != "osd"):
             named.append(ref)
     kinds = {a.kind for ref, a in mine if ref in named}
+    generation = _generation(str(params.get("rec") or ""))
     for kind in sorted(getattr(engine, "MODEL_KINDS", ()) or ()):
         if kind in kinds:
             continue
-        for ref, a in mine:
-            if a.kind == kind and kind != "traineddata":
-                named.append(ref)
-                break
+        if kind == "traineddata":
+            continue
+        fits = [ref for ref, a in mine if a.kind == kind]
+        same = [ref for ref in fits if _generation(ref) == generation]
+        named += (same or fits)[:1]
     return named
 
 

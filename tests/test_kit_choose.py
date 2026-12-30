@@ -445,18 +445,19 @@ def test_the_candidate_ceiling_applies_per_rule_and_is_reported(tmp_path: Path, 
 # What the kit proposed for each pack before one could hold several models: how many sets, and a hash of them in
 # their order. The numbers of the sets in every committed bench.json follow this order, so a pack whose list moves
 # has to be benched again before its line here changes. de, nor, pl and sv have
-# only the sets with RapidOCR since 0.6.0: their section_sign repair takes the sign from it. Vision's languages are made up: they differ by macOS.
+# only the sets with RapidOCR since 0.6.0: their section_sign repair takes the sign from it. Since 0.6.1 en and hu too (lost_marks), and hu
+# and pl only the sets with their Tesseract as well (dropped_accents). Vision's languages are made up: they differ by macOS.
 PROPOSED = {
-    "de": {"darwin-arm64": (29, "08367a8271c607d6"), "linux-x86_64": (11, "42ddd0527d7e1100")},
-    "en": {"darwin-arm64": (34, "e6c7d502d6271827"), "linux-x86_64": (7, "7054244ed9197aa1")},
-    "es": {"darwin-arm64": (34, "1a33e3af1597015d"), "linux-x86_64": (7, "eb44305c59f2107c")},
-    "fr": {"darwin-arm64": (34, "7a85f55085de118e"), "linux-x86_64": (7, "eb44305c59f2107c")},
-    "hu": {"darwin-arm64": (11, "165f28c246bc3b83"), "linux-x86_64": (11, "165f28c246bc3b83")},
-    "it": {"darwin-arm64": (34, "2138a852c2165221"), "linux-x86_64": (7, "eb44305c59f2107c")},
-    "nor": {"darwin-arm64": (29, "fd811c414677849e"), "linux-x86_64": (11, "b724b841e5ceecfe")},
-    "pl": {"darwin-arm64": (29, "062b48eea6dd7948"), "linux-x86_64": (11, "8b84c033474e36fc")},
-    "pt": {"darwin-arm64": (34, "117f958ecc816f96"), "linux-x86_64": (7, "eb44305c59f2107c")},
-    "sv": {"darwin-arm64": (11, "5e4b546de134dbc3"), "linux-x86_64": (11, "5e4b546de134dbc3")},
+    "de": {"darwin-arm64": (29, "2a7c3912fbf13e96"), "linux-x86_64": (11, "4dcb9b5a5a31bf98")},
+    "en": {"darwin-arm64": (21, "3718fdb253d10ba9"), "linux-x86_64": (6, "9b3398067bcf68e4")},
+    "es": {"darwin-arm64": (53, "35b0bbae60ac0928"), "linux-x86_64": (13, "a70fa5ec37b6d242")},
+    "fr": {"darwin-arm64": (53, "81405d5f8d4155d1"), "linux-x86_64": (13, "a70fa5ec37b6d242")},
+    "hu": {"darwin-arm64": (5, "afb5d23e7cb5b98f"), "linux-x86_64": (5, "afb5d23e7cb5b98f")},
+    "it": {"darwin-arm64": (53, "f723baa92ef9ed2e"), "linux-x86_64": (13, "a70fa5ec37b6d242")},
+    "nor": {"darwin-arm64": (29, "9950105dd6aa933b"), "linux-x86_64": (11, "ff7f783e8bc9dbe2")},
+    "pl": {"darwin-arm64": (8, "7ddb998457433ca9"), "linux-x86_64": (5, "b4faaa8dee6aac6d")},
+    "pt": {"darwin-arm64": (53, "04d90752318d6255"), "linux-x86_64": (13, "a70fa5ec37b6d242")},
+    "sv": {"darwin-arm64": (11, "f476842d799ee23f"), "linux-x86_64": (11, "f476842d799ee23f")},
     "th": {"darwin-arm64": (71, "79694ed6efee1493"), "linux-x86_64": (23, "a8c205b1600ddf06")},
     "vi": {"darwin-arm64": (53, "af88667e0dd74a76"), "linux-x86_64": (13, "2112e4477ebf2217")},
 }
@@ -478,17 +479,19 @@ def test_a_shipped_pack_is_still_proposed_the_same_sets_in_the_same_order(pack: 
     # A draft with a set of its own that the kit never proposes, so nothing is merged into it: the list then
     # doesn't change with the readers a later bench picks.
     at = "" if pack == "en" else "en:"
-    own = {"engines": [{"id": "own", "engine": "tesseract", "role": "reader", "params": {"lang": "eng", "psm": 6},
+    named = {r["params"]["source"] for r in raw["repairs"] if r["name"] == "dropped_accents"}
+    mine = min(named, default="own")                                   # hu and pl: a repair names their Tesseract
+    own = {"engines": [{"id": mine, "engine": "tesseract", "role": "reader", "params": {"lang": "eng", "psm": 6},
                         "models": [f"{at}eng"]},
                        {"id": "rapidocr", "engine": "rapidocr", "role": "checker",      # a pack's repair can name it
                         "params": {"rec": f"{at}rapid-rec-latin"},
                         "models": [f"{at}rapid-det", f"{at}rapid-cls", f"{at}rapid-rec-latin"]}],
-           "pick": {"rule": "single", "version": 1, "params": {"reader": "own"}}, "fallback": "none"}
+           "pick": {"rule": "single", "version": 1, "params": {"reader": mine}}, "fallback": "none"}
     plain = {**raw, "readers": {"default": own}}
     found = {}
     for key in ("darwin-arm64", "linux-x86_64", "linux-aarch64", "win-amd64"):
         sets, info = B.candidate_sets(M.parse(json.dumps(plain).encode("utf-8"), base=base), key, base, raw=plain)
-        assert info["cut"] == info["merged"] == 0 and sets[0]["engines"][0]["id"] == "own"
+        assert info["cut"] == info["merged"] == 0 and sets[0]["engines"][0]["id"] == mine
         found[key] = (len(sets) - 1, hashlib.sha256(json.dumps(sets[1:], sort_keys=True).encode("utf-8")).hexdigest()[:16])
         # With the pack's own readers: those first, then the same list without the set that equals them.
         shipped, info = B.candidate_sets(M.parse(json.dumps(raw).encode("utf-8"), base=base), key, base, raw=raw)
@@ -514,7 +517,7 @@ def test_no_set_of_a_pack_with_three_models_is_cut(monkeypatch: pytest.MonkeyPat
     raw["readers"] = {"default": {"engines": [tess], "fallback": "none",
                                   "pick": {"rule": "single", "version": 1, "params": {"reader": "tesseract"}}}}
     m = M.parse(json.dumps(raw).encode("utf-8"), base=base)
-    for key, proposed in (("darwin-arm64", 148), ("linux-x86_64", 43)):
+    for key, proposed in (("darwin-arm64", 203), ("linux-x86_64", 79)):
         sets, info = B.candidate_sets(m, key, base, raw=raw)
         assert info["cut_by_rule"] == {} and len(sets) == proposed, key
         langs = {u["params"]["lang"] for s in sets for u in s["engines"] if u["engine"] == "tesseract"}

@@ -793,6 +793,45 @@
     },
     {
       "version": "0.6.0",
+      "date": "2026-12-29",
+      "mac": {
+        "id": "macbookair10-1",
+        "description": "MacBook Air, Apple M1, 16 GB"
+      },
+      "dataset": {
+        "id": "public-v1",
+        "revision": "8a49cdb9411aa108"
+      },
+      "run": "docs/benchmarks/run-0.6.0-standard-2026-12-29.json",
+      "metrics": {
+        "char_acc": {
+          "label": "Character accuracy",
+          "value": 95.66,
+          "unit": "%",
+          "better": "higher"
+        },
+        "digit_acc": {
+          "label": "Digit accuracy",
+          "value": 97.27,
+          "unit": "%",
+          "better": "higher"
+        },
+        "sec_per_page": {
+          "label": "Seconds per page",
+          "value": 22.23,
+          "unit": "s",
+          "better": "lower"
+        },
+        "kb_per_page": {
+          "label": "Output size per page",
+          "value": 1019.4,
+          "unit": "KB",
+          "better": "lower"
+        }
+      }
+    },
+    {
+      "version": "0.6.0",
       "date": "2026-12-28",
       "mac": {
         "id": "mac17-8",

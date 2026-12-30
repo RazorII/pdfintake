@@ -30,6 +30,7 @@ How well each release of pdfintake reads, how fast, and how big its output is, m
 | 0.6.0 | 2026-12-27 | MacBook Pro, Apple M5 Pro, 64 GB | `public-v1` @`8a49cdb9411a` | 95.66 | 97.23 | 9.08 | 1019.4 | [`run-0.6.0-standard-2026-12-27.json`](benchmarks/run-0.6.0-standard-2026-12-27.json) |
 | 0.6.0 | 2026-12-28 | MacBook Pro, Apple M5 Pro, 64 GB (thorough) | `public-v1` @`7df6bfc9dfb5` | 95.83 | 96.13 | 21.24 | 1018.7 | [`run-0.6.0-thorough-old-pages.json`](benchmarks/run-0.6.0-thorough-old-pages.json) |
 | 0.6.0 | 2026-12-28 | MacBook Pro, Apple M5 Pro, 64 GB (thorough) | `public-v1` @`8a49cdb9411a` | 95.58 | 96.04 |  | 1019.5 | [`run-0.6.0-thorough-2026-12-28.json`](benchmarks/run-0.6.0-thorough-2026-12-28.json) |
+| 0.6.0 | 2026-12-29 | MacBook Air, Apple M1, 16 GB | `public-v1` @`8a49cdb9411a` | 95.66 | 97.27 | 22.23 | 1019.4 | [`run-0.6.0-standard-2026-12-29.json`](benchmarks/run-0.6.0-standard-2026-12-29.json) |
 
 The chart joins a line only between runs on the same Mac and the same dataset revision (and variant, where one is named), so a changed machine or dataset starts a new line.
 <!-- bench-history:end -->
@@ -101,6 +102,36 @@ Test conditions:
 | pdfintake's peak memory | not published: the run wasn't clean |
 | Sensors | the Mac's own sensors, read through IOKit and the SMC, without root |
 | Not clean, so its timings, energy and memory aren't published | didn't start cool and idle |
+
+0.6.0, standard readers, on the pages of 0.6.0, on MacBook Air, Apple M1, 16 GB (`macbookair10-1`), 2026-12-29:
+
+| Pack | Pages | Character accuracy (%) | Digit accuracy (%) | Seconds per page | KB per page |
+|---|---:|---:|---:|---:|---:|
+| de | 24 | 99.37 | 99.49 | 21.71 | 1023 |
+| en | 24 | 99.35 | 96.93 | 18.30 | 1012 |
+| es | 24 | 99.35 | 98.87 | 18.61 | 1004 |
+| fr | 24 | 99.41 | 99.90 | 19.79 | 1009 |
+| hu | 24 | 90.48 | 95.18 | 23.95 | 1026 |
+| it | 24 | 99.33 | 93.80 | 19.65 | 1007 |
+| nor | 42 | 93.38 | 96.35 | 25.23 | 1019 |
+| pl | 24 | 93.25 | 97.85 | 22.78 | 1032 |
+| pt | 24 | 99.35 | 98.66 | 19.86 | 1006 |
+| sv | 27 | 95.48 | 97.90 | 26.34 | 1027 |
+| th | 45 | 81.62 | 99.66 | 28.81 | 1050 |
+| vi | 24 | 97.50 | 92.65 | 21.72 | 1017 |
+
+Test conditions:
+
+| Condition | |
+|---|---|
+| The Mac | MacBook Air, Apple M1, 8 CPU cores (4 Performance, 4 Efficiency), 7 GPU cores, 16 GB, macOS 27.3 (26C62) |
+| Setup | on mains power, lid open, nice 0, scheduling priority 31 |
+| Started cool and idle | yes, after waiting 731 s |
+| Chip temperature | 81.1 °C on average, 87.6 at most |
+| Fans | not recorded |
+| System power | 12.2 W on average, 24.9 at most; 7.86 Wh per 100 pages |
+| pdfintake's peak memory | 2.9 GiB (memory footprint, as Activity Monitor counts it) |
+| Sensors | the Mac's own sensors, read through IOKit and the SMC, without root |
 
 0.6.0, standard readers, on the pages used until 0.5.9, on MacBook Pro, Apple M5 Pro, 64 GB (`mac17-8`), 2026-12-27:
 

@@ -211,14 +211,17 @@ It covers embedded TrueType and CFF fonts drawn as Type0 (Identity) fonts, and s
 
 ![pdfintake benchmarks across releases](docs/benchmarks/history.svg)
 
-| 0.5.9 on a MacBook Pro with Apple M5 Pro | Character accuracy | Digit accuracy | Seconds per page | Size per page |
+| 0.6.0 | Character accuracy | Digit accuracy | Seconds per page | Size per page |
 |---|---|---|---|---|
-| Standard | 95.91% | 97.33% | 8.7 s | 1019 KB |
-| Thorough mode | 95.83% | 96.19% | 21.2 s | 1019 KB |
+| Standard, MacBook Pro (M5 Pro, 64 GB) | 95.66% | 97.23% | 9.1 s | 1019 KB |
+| Standard, MacBook Air (M1, 16 GB) | 95.66% | 97.27% | 22.2 s | 1019 KB |
+| Thorough mode, MacBook Pro | 95.58% | 96.04% | not timed on these pages | 1020 KB |
+
+0.6.0 brought new test pages: 330 scored pages, where every release up to 0.5.9 read the same 261. So these figures don't compare with 0.5.9's. On the old 261 pages 0.6.0 scores 95.91% of characters and 97.25% of digits, against 95.91% and 97.33% for 0.5.9, at the same speed (8.7 s a page).
 
 Thorough mode now writes each line it adds where that line is printed, so it scores close to standard. On the scanned mixed-script pages it reads the Greek lines right, where standard gets about 150 characters wrong on each. It still scores a little lower overall, for two reasons. On the clean and small-print versions of those pages, the language pack's own reader already reads the Greek, without its accents, and thorough adds its correct reading beside that one instead of replacing it. On tiny print it also sometimes adds a wrong number (see [Thorough mode](#thorough-mode-apple-silicon-opt-in)).
 
-From 0.5.8 on, every run starts on a cool, idle Mac and records the conditions it ran under. To run them yourself, see [Run it yourself](docs/benchmarks.md#run-it-yourself). Every release from 0.1.0 on reads the same 261 test pages in ten languages, installed the way you'd install it. Per-language numbers, the data and how to rerun them: [docs/benchmarks.md](docs/benchmarks.md).
+From 0.5.8 on, every run starts on a cool, idle Mac and records the conditions it ran under. To run them yourself, see [Run it yourself](docs/benchmarks.md#run-it-yourself). Per-language numbers, the data and how to rerun them: [docs/benchmarks.md](docs/benchmarks.md).
 
 ## What it doesn't do (yet)
 

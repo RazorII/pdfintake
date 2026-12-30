@@ -1706,7 +1706,8 @@ def _read_page(prep: _Prepared | None, page: PageImage, plan: PagePlan, sig: Pag
                                           languages=[c.tag for c in plan.languages])
             for k, v in counts.items():
                 repairs[f"{step.name}.{k}"] = repairs.get(f"{step.name}.{k}", 0) + int(v)
-        page_fills = fills.run_fills(prep.fills, lines, checker, page, script.name or prep.script or "Latin")
+        page_fills = fills.run_fills(prep.fills, lines, checker, page, script.name or prep.script or "Latin",
+                                     {r.use_id: r for r in reads}, pick.chosen)
         if dots is not None and not competes:
             page_fills += thorough_fills(prep, lines, page_fills, dots, page, script.name or prep.script or "Latin")
         elif dots is not None:

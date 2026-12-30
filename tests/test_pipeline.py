@@ -1037,15 +1037,18 @@ def shipped_pack(root: Path, pid: str) -> store.InstalledPack:
     packs = Path(__file__).resolve().parents[1] / "packs"
     real = M.parse((packs / pid / "manifest.json").read_bytes(), base=M.parse((packs / "en" / "manifest.json").read_bytes()))
     rs = real.readers["default"]
-    uses = [use(e.id, "fk_tess" if e.role == "reader" else "fk_chk", e.role,
-                models=("own",) if e.role == "reader" else ("en:chk",),
-                **({"lang": pid} if e.role == "reader" else {"rec": "en:chk"})) for e in rs.engines]
+    uses = [use(e.id, "fk_chk", e.role, models=("en:chk",), rec="en:chk") if e.engine == "rapidocr" else
+            use(e.id, "fk_tess", e.role, models=("own",), lang=pid) for e in rs.engines]
     return make_pack(root, pid, {"default": ReaderSet(tuple(uses), rs.pick, rs.fallback)}, models={"own": "fk_tess"},
                      fills=tuple(real.fills))
 
 
 def read_shipped(folder: Path, pid: str) -> pipeline.PageOCR:
-    en, pack = base_pack(folder / "packs"), shipped_pack(folder / "packs", pid)
+    return _read_one(folder, pid, shipped_pack(folder / "packs", pid))
+
+
+def _read_one(folder: Path, pid: str, pack: store.InstalledPack) -> pipeline.PageOCR:
+    en = base_pack(folder / "packs")
     [o] = pipeline.read_pages(pages_for(folder, 1), [plan_for(0, pid)], {pid: pack}, en, KEY, signals=None, workers=1)
     return o
 
@@ -1058,7 +1061,12 @@ def test_words_from_another_reader_than_the_empty_main_one_are_said(theirs: list
                                                                      tmp_path: Path, fakes: dict[str, FakeOcr]):
     fakes["fk_tess"].script = lambda lang, i: []
     fakes["fk_chk"].script = lambda lang, i: theirs
-    o = read_shipped(tmp_path, "hu")
+    # The rule and fills the hu pack had until 0.6.0: no pack fills plain words from a checker since.
+    pack = make_pack(tmp_path / "packs", "hu", {"default": floor_set(
+        use("tesseract", "fk_tess", models=("own",), lang="hu"),
+        use("rapidocr", "fk_chk", "checker", models=("en:chk",), rec="en:chk"), word_conf=0.8)},
+        models={"own": "fk_tess"}, fills=tuple(StepUse(n, 1, {}) for n in ("numbers", "ids", "lines", "words", "links")))
+    o = _read_one(tmp_path, "hu", pack)
     assert (o.pick.rule, o.pick.chosen, o.pick.fallback, o.pick.lines) == ("primary_with_floor", "tesseract", False, [])
     assert o.pick.warnings == rules_own                         # the rule itself says what it always said
     assert {f.source for f in o.fills} == {"rapidocr"}
@@ -1068,12 +1076,12 @@ def test_words_from_another_reader_than_the_empty_main_one_are_said(theirs: list
 def test_the_single_rules_empty_reader_is_said_too(tmp_path: Path, fakes: dict[str, FakeOcr]):
     fakes["fk_tess"].script = lambda lang, i: []
     fakes["fk_chk"].script = lambda lang, i: ["Ref 4521"]
-    o = read_shipped(tmp_path, "pl")
-    assert (o.pick.rule, o.pick.chosen) == ("single", "tesseract2") and [f.source for f in o.fills] == ["rapidocr"]
+    o = read_shipped(tmp_path, "nor")
+    assert (o.pick.rule, o.pick.chosen) == ("single", "tesseract3") and [f.source for f in o.fills] == ["rapidocr"]
     assert o.warnings == ["main_reader_empty"]
 
 
-@pytest.mark.parametrize("pid", ["pl", "th"])
+@pytest.mark.parametrize("pid", ["nor", "th"])
 def test_the_message_fits_a_page_that_keeps_only_its_numbers(pid: str, tmp_path: Path, fakes: dict[str, FakeOcr]):
     # Most packs take only numbers and codes over from the other reader, so the rest of the page is missing.
     fakes["fk_tess"].script = lambda lang, i: []
@@ -1110,8 +1118,25 @@ def test_a_page_without_words_has_no_reader_to_name(tmp_path: Path, fakes: dict[
     o = read_shipped(tmp_path, "hu")
     assert o.pick.chosen == "tesseract" and o.fills == [] and o.warnings == []
     fakes["fk_chk"].script = lambda lang, i: EN_TEXT            # no step of this pack takes plain words over
-    o = read_shipped(tmp_path / "pl", "pl")
-    assert o.pick.chosen == "tesseract2" and o.fills == [] and o.warnings == []
+    o = read_shipped(tmp_path / "nor", "nor")
+    assert o.pick.chosen == "tesseract3" and o.fills == [] and o.warnings == []
+
+
+@pytest.mark.parametrize("pid,tess", [("hu", "tesseract"), ("pl", "tesseract2")])
+def test_where_the_readers_compete_rapidocr_still_adds_what_the_picked_text_lacks(
+        pid: str, tess: str, tmp_path: Path, fakes: dict[str, FakeOcr]):
+    fakes["fk_tess"].script = lambda lang, i: EN_TEXT
+    fakes["fk_chk"].script = lambda lang, i: ["Ref 4521"]
+    o = read_shipped(tmp_path, pid)
+    assert o.pick.rule == "corroborated_trigrams" and o.pick.chosen == tess
+    assert [(f.text, f.source) for f in o.fills] == [("4521", "rapidocr")] and o.warnings == []
+    fakes["fk_tess"].script = lambda lang, i: ["Ref 4521 the exarnple invoiee"]   # Tesseract adds nothing to RapidOCR's text
+    fakes["fk_chk"].script = lambda lang, i: EN_TEXT
+    o = read_shipped(tmp_path / "other", pid)
+    assert o.pick.chosen == "rapidocr" and o.fills == [] and o.warnings == []
+    fakes["fk_tess"].script = lambda lang, i: []                       # an empty reader loses the page, so nothing is missing
+    o = read_shipped(tmp_path / "empty", pid)
+    assert o.pick.chosen == "rapidocr" and o.fills == [] and o.warnings == []
 
 
 def test_a_fallback_or_a_failed_main_reader_keeps_its_own_code(tmp_path: Path, fakes: dict[str, FakeOcr]):
@@ -2110,7 +2135,7 @@ def test_real_engines_read_thai_hungarian_and_english_pages(tmp_path: Path):
     hu_text = _layer_text(layer[1])
     assert "tapasztalják" in hu_text and ("erdő" in hu_text or "fűre" in hu_text), report
     assert hu.must_survive["double-acute"]["layer"] >= 1
-    assert any(r.meta.get("pass1") for r in hu.reads if r.role == "checker")    # the Latin checker read reused
+    assert any(r.meta.get("pass1") for r in hu.reads if r.engine == "rapidocr")  # the Latin read reused
 
     en_text = _layer_text(layer[2]).lower()
     assert "invoice" in en_text and "4521" in en_text, report

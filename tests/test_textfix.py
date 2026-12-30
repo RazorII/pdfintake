@@ -6,7 +6,7 @@ import pytest
 
 from fixtures import build
 from pdfintake.errors import PackError
-from pdfintake.ocr.textfix import NORMALIZERS, REPAIRS, apply_normalizers, compile_word_pattern, fix_sara_am
+from pdfintake.ocr.textfix import NORMALIZERS, REPAIRS, apply_normalizers, compile_word_pattern, fix_sara_am, marks_from_same_line
 from pdfintake.params import ValidationContext
 from pdfintake.protocols import Normalizer, Repair
 from pdfintake.types import Line, Word
@@ -56,7 +56,7 @@ def test_registry_members_follow_the_protocols() -> None:
     assert set(NORMALIZERS) == {"nfc", "thai_sara_am"}
     for name, n in NORMALIZERS.items():
         assert isinstance(n, Normalizer) and n.name == name
-    assert set(REPAIRS) == {("diacritic_word", 1), ("diacritic_word", 2), ("section_sign", 1)}
+    assert set(REPAIRS) == {("diacritic_word", 1), ("diacritic_word", 2), ("section_sign", 1), ("lost_marks", 1), ("dropped_accents", 1)}
     for (name, version), r in REPAIRS.items():
         assert isinstance(r, Repair) and (r.name, r.version) == (name, version)
 
@@ -251,6 +251,70 @@ def test_diacritic_word_params() -> None:
         rep.PARAMS.validate({"source": "rapidocr", "table": {"ab": ["x"]}}, ctx)
     with pytest.raises(PackError):
         rep.PARAMS.validate({"source": "rapidocr"}, ctx)
+
+
+# --------------------------------------------------------------------------- lost_marks
+
+@pytest.mark.parametrize(("text", "other", "want"), [
+    ("Er sagte Hallo zu ihr", "Er sagte „Hallo zu ihr", "Er sagte „Hallo zu ihr"),
+    ("Er sagte ,Hallo zu ihr", "Er sagte ‚Hallo zu ihr", "Er sagte ‚Hallo zu ihr"),
+    ("siehe (Haus)", "siehe („Haus)", "siehe („Haus)"),
+    ("Hola amigo", "¡Hola amigo", "¡Hola amigo"),
+    ("iHola amigo!", "¡Hola amigo!", "¡Hola amigo!"),               # what a model without ¡ writes
+    ("!Hola amigo!", "¡Hola amigo!", "¡Hola amigo!"),
+    ("HAUPTSTRASSE 4", "HAUPTSTRAẞE 4", "HAUPTSTRAẞE 4"),
+    ("„Hallo Welt", "„Hallo Welt", "„Hallo Welt"),                  # there already
+    ("Hallo Welt", "Hallo Wolt", "Hallo Welt"),                     # nothing but marks comes over
+    ("Hallo Welt", "„Wetter heute", "Hallo Welt"),                  # another word
+    ("iPhone neu", "iPhone neu", "iPhone neu"),
+    ("das Haus das Haus", "das Haus das „Haus", "das Haus das „Haus"),
+    ("", "„Hallo", ""),
+    ("—iOh, señor! -exclamo la dama. iQue", "—¡Oh, señor! —exclamó la dama. ¡Qué", "—¡Oh, señor! -exclamo la dama. ¡Que"),
+    ("«iHola!», dijo", "«¡Hola!», dijo", "«¡Hola!», dijo"),
+    ("Ay de mí!Cuánto he", "¡Ay de mí! ¡Cuánto he", "¡Ay de mí! ¡Cuánto he"),          # the space was lost too
+    ("iIncreible! iEso no!", "¡Increíble! ¡Eso no!", "¡Increible! ¡Eso no!"),             # the accents stay ours
+    ("Y gritó: Viva!", "Y gritó: ¡ Viva!", "Y gritó: ¡Viva!"),
+    (";Ay de mi!", "¡Ay de mi!", "¡Ay de mi!"),
+    ("lmposible!", "¡Imposible!", "¡lmposible!"),
+    ('sagte: "Hallo', "sagte: „Hallo", "sagte: „Hallo"),
+    ("er kam,sagte Hallo", "er kam, sagte „Hallo", "er kam,sagte „Hallo"),
+    ("Preis 12 Euro", "Preis „12 Euro", "Preis „12 Euro"),
+    ("Ali viene", "¡Viene", "Ali viene"[:4] + "¡viene"),
+])
+def test_marks_from_same_line(text: str, other: str, want: str) -> None:
+    assert marks_from_same_line(text, other) == want
+
+
+def marks(line: str, source: str | None, *, at: float = 10, status: str = "ok"):
+    rep = REPAIRS[("lost_marks", 1)]
+    ctx = ValidationContext(frozenset({"tesseract", "rapidocr"}), frozenset(), {}, frozenset(), "repairs[0].params")
+    params = rep.PARAMS.validate({"source": "rapidocr"}, ctx)
+    read = None if source is None else build.engine_read(
+        "rapidocr", role="checker", lines=[ln(source, box(at, 10, 12 * len(source)))], status=status)
+    out, counts = rep.repair([ln(line, box(10, 10, 12 * len(line)))], read, params, languages=["de"])
+    return out[0].text, counts["fixed"], counts["unpartnered"]
+
+
+def test_lost_marks_come_back_from_the_other_reader() -> None:
+    assert marks("Er sagte Hallo zu ihr", "Er sagte „Hallo zu ihr") == ("Er sagte „Hallo zu ihr", 1, 0)
+    assert marks("Er sagte , Hallo zu ihr", "Er sagte „Hallo zu ihr") == ("Er sagte „Hallo zu ihr", 1, 0)
+    assert marks("Er sagte „Hallo zu ihr", "Er sagte „Hallo zu ihr") == ("Er sagte „Hallo zu ihr", 0, 0)
+
+
+def test_lost_marks_need_the_same_word_in_the_same_place() -> None:
+    assert marks("Er sagte Hallo zu ihr", "Er sagte „Wetter zu ihr") == ("Er sagte Hallo zu ihr", 0, 1)
+    assert marks("Er sagte Hallo zu ihr", "Er sagte „Hallo zu ihr", at=900) == ("Er sagte Hallo zu ihr", 0, 1)
+    assert marks("Er sagte Hallo zu ihr", None) == ("Er sagte Hallo zu ihr", 0, 0)
+    assert marks("Er sagte Hallo zu ihr", "Er sagte „Hallo zu ihr", status="failed") == ("Er sagte Hallo zu ihr", 0, 0)
+
+
+def test_lost_marks_keep_the_other_words_boxes() -> None:
+    b = box(10, 10, 300)
+    words = tuple(Word(t, 0.9, box(x, 10, 40)) for t, x in (("sagte", 60), (",", 170), ("Hallo", 200)))
+    src = build.engine_read("rapidocr", role="checker", lines=[ln("sagte „Hallo", b)])
+    out, _ = REPAIRS[("lost_marks", 1)].repair([Line("sagte , Hallo", 0.9, b, words)], src, {"source": "rapidocr"})
+    assert [w.text for w in out[0].words] == ["sagte", "„Hallo"]
+    assert [w.box for w in out[0].words] == [words[0].box, words[2].box]
 
 
 # --------------------------------------------------------------------------- section_sign

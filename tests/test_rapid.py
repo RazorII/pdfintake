@@ -35,8 +35,9 @@ from pdfintake.ocr.engines import rapid
 from pdfintake.params import ValidationContext
 from pdfintake.types import EngineRead, PageImage
 
-KEYS = {"det": "rapid-det", "cls": "rapid-cls", "latin": "rapid-rec-latin", "th": "rapid-rec-th"}
-PACK_OF = {"det": "en", "cls": "en", "latin": "en", "th": "th"}     # which manifest pins each role
+KEYS = {"det": "rapid-det", "cls": "rapid-cls", "latin": "rapid-rec-latin", "th": "rapid-rec-th",
+        "det6": "rapid-det-v6", "latin6": "rapid-rec-latin-v6"}
+PACK_OF = {"det": "en", "cls": "en", "latin": "en", "th": "th", "det6": "en", "latin6": "en"}     # which manifest pins each role
 LINES = ("The example invoice lists seven items", "Total amount 4521 units", "Reference number AB123456")
 
 
@@ -57,7 +58,8 @@ def _models(*roles: str) -> dict[str, Path]:
 
 def _params(rec: str = "rapid-rec-latin", **extra: Any) -> dict[str, Any]:
     models = {k: Path("x") for k in KEYS.values()}
-    kinds = {"rapid-det": "onnx_det", "rapid-cls": "onnx_cls", "rapid-rec-latin": "onnx_rec", "rapid-rec-th": "onnx_rec"}
+    kinds = {"rapid-det": "onnx_det", "rapid-cls": "onnx_cls", "rapid-rec-latin": "onnx_rec", "rapid-rec-th": "onnx_rec",
+             "rapid-det-v6": "onnx_det", "rapid-rec-latin-v6": "onnx_rec"}
     return rapid.ENGINE.PARAMS.validate({"rec": rec, **extra}, _ctx(models, kinds))
 
 
@@ -195,6 +197,73 @@ def test_candidate_params():
               A("tha", "tesseract", "traineddata"), A("a-rec", "rapidocr", "onnx_rec")]
     assert rapid.ENGINE.candidate_params("th", "Thai", assets) == [{"rec": "a-rec"}, {"rec": "rapid-rec-th"}]
     assert rapid.ENGINE.candidate_params("th", "Thai", []) == []
+    assets += [A("rapid-rec-latin", "rapidocr", "onnx_rec"), A("rapid-rec-latin-v6", "rapidocr", "onnx_rec")]
+    v6 = {"rec": "rapid-rec-latin-v6", "marks": "rapid-rec-latin"}
+    of = [p for p in rapid.ENGINE.candidate_params("de", "Latin", assets) if "latin" in p["rec"]]
+    assert of == [v6, {"rec": "rapid-rec-latin"}]                            # the newest first: the kit's `rapidocr`
+    for tag, script in (("vi", "Latin"), ("th", "Thai")):                    # never measured there
+        assert v6 not in rapid.ENGINE.candidate_params(tag, script, assets)
+        assert {"rec": "rapid-rec-latin"} in rapid.ENGINE.candidate_params(tag, script, assets)
+
+
+def _fake_reader(monkeypatch: pytest.MonkeyPatch, reads: dict[str, tuple[tuple[str, float], ...]]) -> list[tuple[str, int]]:
+    """rapidocr replaced by one that reads fixed lines per model path; returns (model, crops) per read."""
+    from types import SimpleNamespace as NS
+    calls: list[tuple[str, int]] = []
+
+    class Fake:
+        def __init__(self, params: dict[str, Any]) -> None:
+            self.rec = params["Rec.model_path"]
+
+        def _load_rec_model(self) -> None:
+            assert Path(self.rec).name in reads
+
+        def recognize_txt(self, crops: list) -> Any:
+            calls.append((Path(self.rec).name, len(crops)))
+            got = reads[Path(self.rec).name]
+            return NS(txts=tuple(t for t, _ in got), scores=tuple(c for _, c in got))
+
+        def __call__(self, arr: Any, use_cls: bool) -> Any:
+            out = self.recognize_txt([arr] * len(reads["main"]))
+            return NS(txts=out.txts, scores=out.scores, boxes=[[[0, 9 * i], [90, 9 * i], [90, 9 * i + 8], [0, 9 * i + 8]]
+                                                               for i in range(len(out.txts))])
+
+    monkeypatch.setattr(rapid, "_rapidocr", lambda: Fake)
+    return calls
+
+
+def _marked_session(min_score: float = 0.5) -> Any:
+    models = rapid._Resolved(det=Path("det"), cls=None, rec=Path("main"), rec_ref="rapid-rec-latin-v6",
+                             marks=Path("second"), marks_ref="rapid-rec-latin")
+    return rapid._Session("rapidocr", "reader", models, use_cls=False, min_score=min_score, spec="s")
+
+
+def test_second_recogniser_gives_only_the_marks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    calls = _fake_reader(monkeypatch, {"main": (("sagte Hallo 28", 0.9), ("und Tschau", 0.9), ("iHola", 0.9)),
+                                       "second": (("sagte „Hallo 23", 0.9), ("und „Tschau", 0.4), ("¡Hola", 0.9))})
+    page, _ = _text_page(tmp_path)
+    read = _read(_marked_session(), page)
+    # The number stays the first reader's, and a second read below min_score gives nothing.
+    assert [ln.text for ln in read.lines] == ["sagte „Hallo 28", "und Tschau", "¡Hola"]
+    assert read.meta["marks"] == "rapid-rec-latin"
+    assert calls == [("main", 3), ("second", 3)]             # the same crops, and the page's lines found once
+
+
+def test_a_later_recogniser_writes_signs_the_text_layer_has(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    wide = "".join(chr(ord(c) + 0xFEE0) for c in "(12:30)")
+    text = chr(0x2206) + "pH " + wide
+    _fake_reader(monkeypatch, {"main": ((text, 0.9),), "second": ((text, 0.9),)})
+    page, _ = _text_page(tmp_path)
+    assert [ln.text for ln in _read(_marked_session(), page).lines] == [chr(0x0394) + "pH (12:30)"]
+    earlier = _marked_session()
+    earlier._rec_ref = "rapid-rec-latin"                      # Vietnamese and Thai: as it was read
+    assert [ln.text for ln in _read(earlier, page).lines] == [text]
+
+
+def test_second_recogniser_out_of_step_fails_the_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _fake_reader(monkeypatch, {"main": (("sagte Hallo", 0.9), ("Welt", 0.9)), "second": (("sagte „Hallo", 0.9),)})
+    page, _ = _text_page(tmp_path)
+    assert _read(_marked_session(), page).status == "failed"
 
 
 def test_contract_case_is_none_without_a_base_pack(monkeypatch: pytest.MonkeyPatch):
@@ -213,7 +282,7 @@ def _fake_session(out: Any) -> Any:
     """A _Session around a stand-in for rapidocr's callable, for tests that need no models."""
     session = object.__new__(rapid._Session)
     session.use_id, session.role, session.spec = "rapidocr", "checker", "rapidocr:fake"
-    session._use_cls, session._rec_ref, session._closed = False, "rapid-rec-latin", False
+    session._use_cls, session._rec_ref, session._marks_ref, session._closed = False, "rapid-rec-latin", None, False
     session._lock = threading.Lock()
     session._ocr = lambda arr, use_cls=False: out  # type: ignore[assignment]
     return session
@@ -477,6 +546,21 @@ def test_open_voter_ignores_the_rest_of_the_base_pack(tmp_path: Path, network_at
     assert voter._ocr.cfg.Rec.model_path == str(found["latin"]) and not voter._use_cls
     read = _read(voter, upright)
     assert [ln.text for ln in read.lines] == list(LINES)
+    assert network_attempts == []
+
+
+def test_v6_reads_with_the_marks_model(tmp_path: Path, network_attempts: list):
+    models = _models("det6", "latin6", "latin")
+    page, _ = _text_page(tmp_path)
+    session = rapid.ENGINE.open("rapidocr", "reader", _params("rapid-rec-latin-v6", marks="rapid-rec-latin"), models)
+    assert session._ocr.cfg.Det.model_path == str(models["rapid-det-v6"])
+    assert session._ocr.cfg.Rec.model_path == str(models["rapid-rec-latin-v6"])
+    read = _read(session, page)
+    assert [ln.text for ln in read.lines] == list(LINES)
+    assert read.spec == "rapidocr:rapid-rec-latin-v6:cls0:min0.5:marks:rapid-rec-latin"
+    gone = {k: v for k, v in models.items() if k != "rapid-rec-latin"}
+    avail = rapid.ENGINE.availability(_params("rapid-rec-latin-v6", marks="rapid-rec-latin"), gone, "linux-x86_64")
+    assert (avail.ok, avail.state) == (False, "missing_model") and "(marks)" in avail.detail
     assert network_attempts == []
 
 

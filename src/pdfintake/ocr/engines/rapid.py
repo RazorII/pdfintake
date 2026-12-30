@@ -19,6 +19,11 @@ Boxes come back in pixels of the page image the engine was given: rapidocr maps 
 resize back, and this module clamps each quad to the image and orders it clockwise from the
 top-left corner. Text is passed raw; normalisers run in the pipeline.
 
+A use may name a second recogniser, ``marks``, for characters the first has no letter for (PP-OCRv6
+has no „ ‚ ¡ or ẞ). The lines are found once and both recognisers read the same crops; only the
+marks are taken from the second (``textfix.marks_from_same_line``), and a second read below
+``min_score`` gives none.
+
 ``open_voter`` is the orientation voter (``pdf/orient.vote``): the detector plus the Latin
 recogniser, classifier off, so text turned 180 degrees stays unreadable and loses the vote. It
 takes the two by their base-pack keys (``rapid-det`` and ``rapid-rec-latin``, with or without the
@@ -27,9 +32,11 @@ takes the two by their base-pack keys (``rapid-det`` and ``rapid-rec-latin``, wi
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.metadata
 import math
 import os
+import re
 import threading
 import time
 from collections.abc import Mapping, Sequence
@@ -40,6 +47,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from ...errors import EngineFailure
 from ...params import Param, ParamTable
 from ...types import EngineRead, Line, PageImage, Quad, Role
+from ..textfix import marks_from_same_line
 from . import Availability, ContractCase, ModelPaths
 
 if TYPE_CHECKING:
@@ -85,6 +93,11 @@ def _rapidocr() -> Any:
 NAME = "rapidocr"
 PLATFORM_KEYS = frozenset({"darwin-arm64", "win-amd64", "linux-x86_64", "linux-aarch64"})
 VOTER_USE_ID = "orient_vote"
+_NOT_LATER = frozenset({"vi"})             # languages PP-OCRv6 lacks letters of
+_LATER = re.compile(r"-v\d+$")             # a recogniser of a later generation, by its asset key
+# What a later recogniser writes for a character the text layer's fonts have only in the plain form: the
+# increment sign for a Greek delta, and the wide ASCII of East Asian print. Left as they are, they'd be lost.
+_PLAIN = {0x2206: 0x0394, **{c: c - 0xFEE0 for c in range(0xFF01, 0xFF5F)}}
 VOTER_DET_KEY = "rapid-det"                # the base pack's detector (packs/en)
 VOTER_REC_KEY = "rapid-rec-latin"          # the base pack's Latin recogniser (packs/en)
 BASE_PREFIX = "en:"
@@ -164,6 +177,8 @@ class _Resolved:
     cls: Path | None
     rec: Path
     rec_ref: str
+    marks: Path | None = None
+    marks_ref: str | None = None
 
 
 class _Unresolved(Exception):
@@ -195,6 +210,21 @@ def _usable(key: str, path: Path) -> _ModelInfo:
     return info
 
 
+def _recogniser(models: ModelPaths, ref: str, param: str) -> tuple[str, Path]:
+    """The recognition model ``ref`` names, checked: there, a recogniser, and with its own character list."""
+    found = _lookup(models, ref)
+    if found is None:
+        raise _Unresolved("missing_model", f"model {ref} ({param}) is missing")
+    key, path = found
+    info = _usable(key, path)
+    if info.kind != "onnx_rec":
+        raise _Unresolved("broken", f"model {key} is a {info.kind}, not a recognition model")
+    if not info.has_keys:
+        raise _Unresolved("broken", f"model {key} carries no character list; rapidocr would download one, "
+                                    "so it is refused")
+    return key, path
+
+
 def _resolve(params: Mapping[str, Any], models: ModelPaths, *, voter: bool = False) -> _Resolved:
     if _IMPORT_ERROR is not None:
         raise _Unresolved("broken", f"rapidocr or onnxruntime can't be imported: {_IMPORT_ERROR}")
@@ -215,16 +245,9 @@ def _resolve(params: Mapping[str, Any], models: ModelPaths, *, voter: bool = Fal
     rec_ref = params.get("rec")
     if not isinstance(rec_ref, str) or not rec_ref:
         raise _Unresolved("broken", "the rec parameter (the recognition model) is missing")
-    found = _lookup(models, rec_ref)
-    if found is None:
-        raise _Unresolved("missing_model", f"model {rec_ref} (rec) is missing")
-    rec_key, rec_path = found
-    info = _usable(rec_key, rec_path)
-    if info.kind != "onnx_rec":
-        raise _Unresolved("broken", f"model {rec_key} is a {info.kind}, not a recognition model")
-    if not info.has_keys:
-        raise _Unresolved("broken", f"model {rec_key} carries no character list; rapidocr would download one, "
-                                    "so it is refused")
+    rec_key, rec_path = _recogniser(models, rec_ref, "rec")
+    marks_ref = params.get("marks")
+    marks_path = _recogniser(models, marks_ref, "marks")[1] if marks_ref else None
     dets: list[tuple[str, Path]] = []
     clss: list[tuple[str, Path]] = []
     for key in sorted(models):
@@ -245,7 +268,8 @@ def _resolve(params: Mapping[str, Any], models: ModelPaths, *, voter: bool = Fal
     cls_path = clss[0][1] if clss else None
     if use_cls and not voter and cls_path is None:
         raise _Unresolved("missing_model", "use_cls is on but no angle-classifier model is among this use's models")
-    return _Resolved(det=dets[0][1], cls=cls_path, rec=rec_path, rec_ref=rec_ref)
+    return _Resolved(det=dets[0][1], cls=cls_path, rec=rec_path, rec_ref=rec_ref,
+                     marks=marks_path, marks_ref=marks_ref or None)
 
 
 # --------------------------------------------------------------------------- the session
@@ -306,6 +330,7 @@ class _Session:
         self.spec = spec
         self._use_cls = bool(use_cls and resolved.cls is not None)
         self._rec_ref = resolved.rec_ref
+        self._marks_ref = resolved.marks_ref
         self._lock = threading.Lock()
         self._closed = False
         params: dict[str, Any] = {
@@ -326,10 +351,26 @@ class _Session:
                 fn = getattr(self._ocr, loader, None)
                 if fn is not None:
                     fn()
+            if resolved.marks is not None:
+                self._read_marks_too(params, resolved.marks, float(min_score))
         except Exception as exc:
             raise EngineFailure("rapidocr_open_failed",
                                 f"rapidocr could not load its models: {type(exc).__name__}: {_short(exc)}",
                                 engine=NAME, use_id=use_id) from exc
+
+    def _read_marks_too(self, params: Mapping[str, Any], marks: Path, min_score: float) -> None:
+        """Let the second recogniser read the crops the first one gets, and take the marks from it."""
+        second = _rapidocr()(params={**params, "Rec.model_path": str(marks)})
+        second._load_rec_model()
+        first = self._ocr.recognize_txt
+
+        def both(crops: Any) -> Any:
+            out, extra = first(crops), second.recognize_txt(crops)
+            out.txts = tuple(marks_from_same_line(t, o) if _conf(c) >= min_score else t
+                             for t, o, c in zip(out.txts, extra.txts, extra.scores, strict=True))
+            return out
+
+        self._ocr.recognize_txt = both
 
     def read(self, page: PageImage, *, timeout_s: float) -> EngineRead:
         start = time.perf_counter()
@@ -371,8 +412,12 @@ class _Session:
             exc = box["error"]
             return result("failed", [], f"rapidocr failed: {type(exc).__name__}: {_short(exc)}")
         lines = self._lines(box.get("out"), page.width, page.height)
+        if _LATER.search(self._rec_ref):
+            lines = [dataclasses.replace(ln, text=ln.text.translate(_PLAIN)) for ln in lines]
         meta = {"version": ENGINE.version(), "rec": self._rec_ref, "cls": self._use_cls,
                 "mean_conf": round(sum(ln.conf for ln in lines) / len(lines), 4) if lines else None}
+        if self._marks_ref is not None:
+            meta["marks"] = self._marks_ref
         return result("ok" if lines else "empty", lines, None, meta)
 
     @staticmethod
@@ -397,8 +442,8 @@ class _Session:
 
 # --------------------------------------------------------------------------- the engine
 
-def _spec(rec_ref: str, use_cls: bool, min_score: float) -> str:
-    return f"{NAME}:{rec_ref}:cls{int(bool(use_cls))}:min{min_score:g}"
+def _spec(rec_ref: str, use_cls: bool, min_score: float, marks_ref: str | None = None) -> str:
+    return f"{NAME}:{rec_ref}:cls{int(bool(use_cls))}:min{min_score:g}" + (f":marks:{marks_ref}" if marks_ref else "")
 
 
 class RapidOcrEngine:
@@ -406,6 +451,7 @@ class RapidOcrEngine:
     api: ClassVar[int] = 1
     PARAMS: ClassVar[ParamTable] = ParamTable(
         Param("rec", "asset_ref", required=True, choices=("onnx_rec",)),
+        Param("marks", "asset_ref", choices=("onnx_rec",)),
         Param("use_cls", "bool", default=False),
         Param("min_score", "float", default=0.5, min=0.0, max=1.0),
     )
@@ -439,12 +485,19 @@ class RapidOcrEngine:
         use_cls = bool(params.get("use_cls", False))
         min_score = float(params.get("min_score", 0.5))
         return _Session(use_id, role, resolved, use_cls=use_cls, min_score=min_score,
-                        spec=_spec(resolved.rec_ref, use_cls, min_score))
+                        spec=_spec(resolved.rec_ref, use_cls, min_score, resolved.marks_ref))
 
     def candidate_params(self, lang_tag: str, script: str, assets: Sequence["Asset"]) -> list[dict[str, Any]]:
-        """One candidate per RapidOCR recogniser among ``assets``, classifier off (the kit benches them)."""
+        """One candidate per RapidOCR recogniser among ``assets``, classifier off (the kit benches them). A
+        recogniser of a later generation (``rapid-rec-latin-v6``) gets the first one, when it's there, for the
+        marks, and comes before it, so the kit's plain ``rapidocr`` is the newest. It's left out where it was
+        never measured: for Vietnamese, whose letters it doesn't have, and for scripts other than Latin."""
         keys = sorted({a.key for a in assets if getattr(a, "engine", None) == NAME and getattr(a, "kind", None) == "onnx_rec"})
-        return [{"rec": key} for key in keys]
+        older = {key: re.sub(r"-v\d+$", "", key) for key in keys}
+        if script != "Latin" or lang_tag.split("-")[0] in _NOT_LATER:
+            keys = [key for key in keys if older[key] == key]
+        keys.sort(key=lambda key: (older[key], -int(key[len(older[key]) + 2:] or 0)))
+        return [{"rec": key, **({"marks": older[key]} if older[key] != key and older[key] in keys else {})} for key in keys]
 
     def contract_case(self) -> ContractCase | None:
         """The base pack's detector and Latin recogniser with a made-up English page; None when the

@@ -353,6 +353,18 @@ def test_run_fills_without_a_checker(page) -> None:
     assert run_fills([], [L("x")], checker(L("4521", 10)), page, "Latin") == []
 
 
+def test_run_fills_from_a_named_source(page) -> None:
+    two, chk = checker(L("Ref 4521", 10)), checker(L("Ref 8845", 10))
+    uses = [Use("numbers", params={"source": "two"})]
+    assert [f.text for f in run_fills(uses, [L("Ref")], chk, page, "Latin", {"two": two}, "one")] == ["4521"]
+    assert [f.text for f in run_fills(uses, [L("Ref")], None, page, "Latin", {"two": two}, "one")] == ["4521"]
+    assert run_fills(uses, [L("Ref")], chk, page, "Latin", {"two": two}, "two") == []        # it is the page's text
+    bad = checker(L("Ref 4521", 10), status="failed")
+    assert run_fills(uses, [L("Ref")], chk, page, "Latin", {"two": bad}, "one") == []        # never the checker instead
+    with pytest.raises(PackError):
+        run_fills(uses, [L("Ref")], chk, page, "Latin", {"one": two}, "one")
+
+
 def test_run_fills_runs_the_numbers_version_the_pack_lists(page) -> None:
     chosen, chk = [L("Åpent kl. 08\u201316")], checker(L("Åpent kl. 08-16", 10, 0.9))
     assert [f.text for f in run_fills([Use("numbers")], chosen, chk, page, "Latin")] == ["08-16"]

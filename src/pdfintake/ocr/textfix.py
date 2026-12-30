@@ -36,12 +36,25 @@ Repairs (``REPAIRS``) run on the picked lines with the checker's read:
   picked line holds one of the forms the models were seen to write there (``_SIGN_FORM``).
   Counts: ``fixed`` and ``unpartnered``.
 
+* ``lost_marks`` v1: „ ‚ and ¡ at the start of a word, and ẞ inside one, for a reader that drops them
+  or writes something else there (Tesseract often writes „ as a comma of its own). A mark comes back
+  from the ``source`` read where the same word stands in the same text row, within three line heights.
+  Counts: ``fixed`` and ``unpartnered``.
+
+* ``dropped_accents`` v1: ``diacritic_word`` v1 the other way round, for a main reader that drops the
+  accents of the pack's own language (PP-OCRv6 writes ł as l and ő as ö), from a ``source`` that keeps
+  them. A name of its own, because a pack may name a repair once and Hungarian uses both.
+
 Repairs take the page's detected languages (ISO 639-1 tags, primary first) as ``languages``;
-``diacritic_word`` v1 and ``section_sign`` ignore them.
+``diacritic_word`` v1, ``dropped_accents``, ``section_sign`` and ``lost_marks`` ignore them.
+
+``marks_from_same_line`` is the engine-side half of ``lost_marks``: RapidOCR's PP-OCRv6 recogniser has
+no „ ‚ ¡ or ẞ in its alphabet, so a second recogniser reads the same line crops and gives them back.
 """
 
 from __future__ import annotations
 
+import difflib
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
@@ -234,6 +247,10 @@ class _DiacriticWordV1:
         return _diacritic_words(lines, checker, params.get("table") or {})
 
 
+class _DroppedAccentsV1(_DiacriticWordV1):
+    name: ClassVar[str] = "dropped_accents"
+
+
 class _DiacriticWordV2:
     name: ClassVar[str] = "diacritic_word"
     version: ClassVar[int] = 2
@@ -408,6 +425,161 @@ class _SectionSignV1:
         return _section_signs(lines, checker)
 
 
+_LEAD_MARKS = "„‚¡"
+_SHARP = "ẞ"
+# What a model without the mark was seen to write in its place, right before the word.
+_STAND_INS: Mapping[str, str] = MappingProxyType({"¡": "i!l1|jIJ;:", "„": ",'\"`´“”", "‚": ",'`´‘’"})
+
+
+def _has_mark(tok: str) -> bool:
+    """Whether a token holds a mark worth taking: one at its start, or ẞ in it, on a real word."""
+    lead = re.match(r"\W*", tok)
+    return bool(_core(tok)) and (_SHARP in tok or any(c in _LEAD_MARKS for c in (lead[0] if lead else "")))
+
+
+def _folded(tok: str) -> str:
+    """A word for comparing: no punctuation at its ends, and ẞ as the forms a model without it writes."""
+    return _core(tok).upper().replace(_SHARP, "SS").replace("ß", "SS").replace("B", "SS")
+
+
+def _marked(ours: str, theirs: str) -> str | None:
+    """``ours`` with the marks ``theirs`` has, or None when the two aren't the same word."""
+    lead = re.match(r"\W*", theirs)[0]                   # type: ignore[index]
+    if not _core(ours) or _folded(ours) != _folded(theirs):
+        return None
+    if any(c in _LEAD_MARKS for c in lead) and not any(c in _LEAD_MARKS for c in ours):
+        ours = lead + re.sub(r"^\W*", "", ours)
+    if _SHARP in theirs and _SHARP not in ours:
+        ours = ours.replace(_core(ours), _core(theirs), 1)
+    return ours
+
+
+def _bare(text: str) -> str:
+    """``text`` in lower case without accents, one character for each of its own."""
+    return "".join(unicodedata.normalize("NFD", c)[0].lower()[:1] or c for c in text)
+
+
+def _word_in(text: str, other: str, at: int, there: Mapping[int, int]) -> int | None:
+    """Where the word of ``other`` that starts at ``at`` starts in ``text``, or None when it isn't there.
+    ``there`` maps the characters both reads share. Three in five of the word's letters must be shared."""
+    end = at
+    while end < len(other) and other[end].isalnum():
+        end += 1
+    shared = [(k, there[k]) for k in range(at, end) if k in there]
+    if not shared or 5 * len(shared) < 3 * (end - at) or shared[0][0] - at > 2:
+        return None
+    start = shared[0][1] - (shared[0][0] - at)
+    return start if start >= 0 and text[start].isalnum() and " " not in text[start:shared[-1][1]] else None
+
+
+def marks_from_same_line(text: str, other: str) -> str:
+    """``text`` with the marks ``other`` has, where both are reads of the same line crop. The two are
+    aligned letter by letter, so a word the readers wrote a little differently still gets its mark, and
+    nothing but the marks, and a space the first read left out before one, comes from ``other``."""
+    if _SHARP in other and _SHARP not in text:
+        ours, theirs = text.split(" "), other.split(" ")
+        if len(ours) == len(theirs):
+            text = " ".join((_marked(a, b) or a) if _SHARP in b else a for a, b in zip(ours, theirs))
+    if not any(c in other for c in _LEAD_MARKS):
+        return text
+    blocks = difflib.SequenceMatcher(None, _bare(other), _bare(text), autojunk=False).get_matching_blocks()
+    there = {m.a + i: m.b + i for m in blocks for i in range(m.size)}
+    puts: list[tuple[int, int, str]] = []                # (from, to, what stands there now)
+    for run in re.finditer(r"[^\w\s]*([„‚¡])[^\w\s]*\s?(?=\w)", other):
+        mark, after = run[1], other[run.end(1):run.end()].rstrip()
+        start = _word_in(text, other, run.end(), there)
+        if start is None:
+            continue
+        left = start
+        while left and not text[left - 1].isalnum() and not text[left - 1].isspace():
+            left -= 1
+        lead = text[left:start]
+        if any(c in _LEAD_MARKS for c in lead):
+            continue
+        if after and lead.endswith(after):
+            lead = lead[:-len(after)]
+        if not lead and left and text[left - 1] in _STAND_INS[mark] and (left == 1 or not text[left - 2].isalnum()):
+            left -= 1                                    # iHola, —iHola: the i stands for ¡
+            while left and not text[left - 1].isalnum() and not text[left - 1].isspace():
+                left -= 1
+            lead = text[left:start - 1]
+        elif lead and lead[-1] in _STAND_INS[mark] and (left == 0 or text[left - 1].isspace()):
+            lead = lead.rstrip(_STAND_INS[mark])
+        glued = bool(left) and not text[left - 1].isspace() and run.start() > 0 and other[run.start() - 1].isspace()
+        puts.append((left, start, lead + (" " if glued else "") + mark + after))
+    for left, start, put in reversed(puts):
+        text = text[:left] + put + text[start:]
+    return text
+
+
+def _lost_marks(lines: list[Line], source: EngineRead | None) -> tuple[list[Line], dict[str, int]]:
+    """``lines`` with the marks ``source`` read put back, and counts."""
+    counts = {"fixed": 0, "unpartnered": 0}
+    if source is None or source.status != "ok":
+        return list(lines), counts
+    placed: dict[int, list[tuple[str, float]]] = {}
+    new: dict[int, dict[int, str]] = {}
+    gone: dict[int, set[int]] = {}
+    claimed: set[tuple[int, int]] = set()
+    for sl in source.lines:
+        if not any(c in (sl.text or "") for c in _LEAD_MARKS + _SHARP):
+            continue
+        rows = [i for i, ln in enumerate(lines) if _same_row(sl.box, ln.box)]
+        for i in rows:
+            placed.setdefault(i, _placed(lines[i]))
+        _, y0, _, y1 = _rect(sl.box)
+        reach = _SIGN_REACH * (y1 - y0)
+        for tok, x in _placed(sl):
+            if not _has_mark(tok):
+                continue
+            best: tuple[float, int, int, str] | None = None
+            for li in rows:
+                for k, (t, at) in enumerate(placed[li]):
+                    if (li, k) in claimed or abs(at - x) > reach or (best is not None and abs(at - x) >= best[0]):
+                        continue
+                    put = _marked(t, tok)
+                    if put is not None:
+                        best = (abs(at - x), li, k, put)
+            if best is None:
+                counts["unpartnered"] += 1
+                continue
+            _, li, k, put = best
+            claimed.add((li, k))
+            if put == placed[li][k][0]:
+                continue
+            new.setdefault(li, {})[k] = put
+            counts["fixed"] += 1
+            if put[:1] in "„‚" and k and placed[li][k - 1][0] == ",":
+                gone.setdefault(li, set()).add(k - 1)    # Tesseract's comma where „ stands
+    out: list[Line] = []
+    for li, ln in enumerate(lines):
+        if li not in new:
+            out.append(ln)
+            continue
+        was = ln.text.split(" ")
+        keep = [k for k in range(len(was)) if k not in gone.get(li, ())]
+        toks = [new[li].get(k, was[k]) for k in keep]
+        words: tuple[Word, ...] = ()
+        if len(ln.words) == len(was):
+            words = tuple(Word(t, ln.words[k].conf, ln.words[k].box) for t, k in zip(toks, keep))
+        out.append(Line(" ".join(toks), ln.conf, ln.box, words))
+    return out, counts
+
+
+class _LostMarksV1:
+    name: ClassVar[str] = "lost_marks"
+    version: ClassVar[int] = 1
+    PARAMS: ClassVar[ParamTable] = ParamTable(
+        Param("source", "use_ref", required=True),       # the use whose read has the marks
+    )
+
+    def repair(self, lines: list[Line], checker: EngineRead | None, params: Mapping[str, Any], *,
+               languages: Sequence[str] = ()) -> tuple[list[Line], dict[str, int]]:
+        """The picked lines with the source's marks, and counts ``fixed`` and ``unpartnered``."""
+        return _lost_marks(lines, checker)
+
+
 REPAIRS: Mapping[tuple[str, int], Repair] = MappingProxyType({
-    (r.name, r.version): r for r in (_DiacriticWordV1(), _DiacriticWordV2(), _SectionSignV1())
+    (r.name, r.version): r for r in (_DiacriticWordV1(), _DiacriticWordV2(), _SectionSignV1(), _LostMarksV1(),
+                                    _DroppedAccentsV1())
 })

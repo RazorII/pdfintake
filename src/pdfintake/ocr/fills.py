@@ -243,6 +243,11 @@ def _confident(checker: EngineRead, min_score: float) -> Iterable[Line]:
 
 # --------------------------------------------------------------------------- the steps
 
+# The use whose read the step adds from, for a set whose readers compete and that has no checker (hu, pl:
+# Tesseract and RapidOCR). Without it the step adds from the checker. On a page where that use was picked
+# the step adds nothing.
+_SOURCE = Param("source", "use_ref")
+
 class _LinesV1:
     name: ClassVar[str] = "lines"
     version: ClassVar[int] = 1
@@ -251,6 +256,7 @@ class _LinesV1:
         Param("min_score", "float", default=0.9, min=0.0, max=1.0),
         Param("min_alnum", "int", default=8, min=1, max=200),
         Param("ratio", "float", default=0.45, min=0.0, max=1.0),
+        _SOURCE,
     )
 
     def fill(self, chosen: Sequence[Line], checker: EngineRead, page: PageImage,
@@ -290,6 +296,7 @@ class _WordsV1:
     PARAMS: ClassVar[ParamTable] = ParamTable(
         Param("min_score", "float", default=0.8, min=0.0, max=1.0),
         Param("min_letters", "int", default=4, min=2, max=24),
+        _SOURCE,
     )
 
     @staticmethod
@@ -323,6 +330,7 @@ class _NumbersV1:
     PARAMS: ClassVar[ParamTable] = ParamTable(
         Param("min_digits", "int", default=3, min=1, max=_GROUP_CAP),
         Param("min_score", "float", default=0.5, min=0.0, max=1.0),
+        _SOURCE,
     )
 
     def fill(self, chosen: Sequence[Line], checker: EngineRead, page: PageImage,
@@ -353,6 +361,7 @@ class _NumbersV2:
     PARAMS: ClassVar[ParamTable] = ParamTable(
         Param("min_digits", "int", default=3, min=1, max=_GROUP_CAP),
         Param("min_score", "float", default=0.5, min=0.0, max=1.0),
+        _SOURCE,
     )
 
     def fill(self, chosen: Sequence[Line], checker: EngineRead, page: PageImage,
@@ -382,6 +391,7 @@ class _IdsV1:
         Param("max_len", "int", default=16, min=2, max=64),
         Param("min_score", "float", default=0.9, min=0.0, max=1.0),
         Param("near_edits", "int", default=3, min=0, max=8),
+        _SOURCE,
     )
 
     def fill(self, chosen: Sequence[Line], checker: EngineRead, page: PageImage,
@@ -416,6 +426,7 @@ class _LinksV1:
     scripts_ok: ClassVar[frozenset[str] | None] = None
     PARAMS: ClassVar[ParamTable] = ParamTable(
         Param("min_score", "float", default=0.5, min=0.0, max=1.0),
+        _SOURCE,
     )
 
     def fill(self, chosen: Sequence[Line], checker: EngineRead, page: PageImage,
@@ -605,8 +616,11 @@ def agreed_tokens(reads: Sequence[EngineRead], chosen: Sequence[Line]) -> list[F
 
 
 def run_fills(steps: Sequence["StepUse"], chosen: Sequence[Line], checker: EngineRead | None,
-              page: PageImage, script: str) -> list[Fill]:
-    """Every listed fill step, in ``ORDER``, against the checker's read; [] without a usable checker.
+              page: PageImage, script: str, reads: Mapping[str, EngineRead] | None = None,
+              picked: str | None = None) -> list[Fill]:
+    """Every listed fill step, in ``ORDER``, against the checker's read, or the read of the use its
+    ``source`` names (``reads``, by use id) unless that is the ``picked`` one; a step without a usable
+    read to add from adds nothing.
 
     A step whose ``scripts_ok`` excludes the page's ``script`` is skipped (the loader already
     refuses it on a pack whose scripts it can't serve). Each step's params are checked against its
@@ -618,15 +632,18 @@ def run_fills(steps: Sequence["StepUse"], chosen: Sequence[Line], checker: Engin
         if use.name not in ORDER:
             raise PackError("unknown_fill", f"fill {use.name!r} has no place in the fill order", fill=use.name)
         resolved.append((ORDER.index(use.name), step, use))
-    if checker is None or checker.status != "ok" or not checker.lines:
-        return []
+    reads = reads or {}
     resolved.sort(key=lambda t: t[0])
     out: list[Fill] = []
     for _, step, use in resolved:
         if step.scripts_ok is not None and script not in step.scripts_ok:
             continue
-        ctx = ValidationContext(frozenset(), frozenset(), {}, frozenset(), f"fills.{use.name}")
+        ctx = ValidationContext(frozenset(reads), frozenset(), {}, frozenset(), f"fills.{use.name}")
         params = step.PARAMS.validate(dict(getattr(use, "params", None) or {}), ctx)
+        source = params.get("source")
+        read = checker if source is None else reads.get(source) if source != picked else None
+        if read is None or read.status != "ok" or not read.lines:
+            continue
         sees = SEES[use.name]
-        out.extend(step.fill(chosen, checker, page, params, tuple(f for f in out if f.kind in sees)))
+        out.extend(step.fill(chosen, read, page, params, tuple(f for f in out if f.kind in sees)))
     return out

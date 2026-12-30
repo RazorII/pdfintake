@@ -944,7 +944,7 @@ class _Semantic:
             if not isinstance(raw, Mapping):
                 continue
             where = f"{path}.params"
-            sets = self.reader_ids if group == "repairs" else {"": frozenset()}
+            sets = self.reader_ids if group == "repairs" or "source" in raw else {"": frozenset()}
             for rkey, ids in (sets.items() if sets else [("", frozenset())]):
                 try:
                     self.params.setdefault(where, member.PARAMS.validate(raw, self._ctx(ids, where)))

@@ -26,7 +26,7 @@ _os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 _warnings.filterwarnings("ignore", message=r"This document has [0-9]+ form widget annotation",
                          module=r"pdfintake(\.|$)")
 
-# With no JBIG2 decoder (integrity.no_subprocess), pikepdf warns on every syntax check of a file with
+# With no JBIG2 decoder (integrity.no_subprocess, pikepdf before 10.20), it warns on every syntax check of a file with
 # JBIG2 pictures that it can't test all streams. pdfintake keeps those pictures as they are and says so
 # in the record (contains_jbig2), so the line on stderr would only worry the reader.
 _warnings.filterwarnings("ignore", message=r"pikepdf is missing some specialized decoders")

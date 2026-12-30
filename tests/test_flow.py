@@ -349,7 +349,7 @@ def jbig2_pdf(path: Path) -> Path:
 
 
 def test_a_scan_with_jbig2_pictures_gets_a_searchable_output(env: Env, tmp_path: Path, untouched):
-    # pikepdf asks the program jbig2dec about such a picture, which a run refuses. Until 0.6.0 that
+    # Before 10.20, pikepdf asks the program jbig2dec about such a picture, which a run refuses. Until 0.6.0 that
     # ended every such scan with "the check could not run (PermissionError)" and no file.
     import pikepdf
 
@@ -364,6 +364,29 @@ def test_a_scan_with_jbig2_pictures_gets_a_searchable_output(env: Env, tmp_path:
     with pikepdf.open(src) as a, pikepdf.open(out) as b:
         before, after = (p.pages[0].Resources.XObject.Im0 for p in (a, b))
         assert after.Filter == pikepdf.Name.JBIG2Decode and after.read_raw_bytes() == before.read_raw_bytes()
+
+
+def test_a_damaged_jbig2_picture_doesnt_cost_the_other_pages_their_text(env: Env, tmp_path: Path, untouched):
+    # The decoder built into pikepdf 10.20 reports such a picture, where earlier versions said
+    # nothing. The input came with that damage, so it isn't the output's to fail on.
+    import pikepdf
+
+    src, broken = jbig2_pdf(tmp_path / "Scan.pdf"), b"\x00" * 64
+    with pikepdf.open(src, allow_overwriting_input=True) as pdf:
+        page = pdf.add_blank_page(page_size=(595.2, 841.92))
+        page.Resources = pikepdf.Dictionary(XObject=pikepdf.Dictionary(Im0=pdf.make_stream(
+            broken, Type=pikepdf.Name.XObject, Subtype=pikepdf.Name.Image, Width=1240, Height=1754,
+            ColorSpace=pikepdf.Name.DeviceGray, BitsPerComponent=1, Filter=pikepdf.Name.JBIG2Decode)))
+        page.Contents = pdf.make_stream(b"q 595.2 0 0 841.92 0 0 cm /Im0 Do Q")
+        pdf.save(src)
+    untouched(src)
+    rec = flow.run([src])[0]
+    data = assert_record_ok(rec)
+    assert (rec.status, rec.exit) == ("done", 0), [c for c in data["verify"] if not c["ok"]]
+    out = tmp_path / "Scan (searchable).pdf"
+    assert "4521" in pdf_text(out)
+    with pikepdf.open(out) as pdf:
+        assert pdf.pages[1].Resources.XObject.Im0.read_raw_bytes() == broken
 
 
 def test_a_jbig2_picture_puts_no_warning_on_stderr(tmp_path: Path):

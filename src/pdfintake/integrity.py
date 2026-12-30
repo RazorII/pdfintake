@@ -9,8 +9,9 @@
   audit hook installed once per process. ``flow.run`` and ``flow.apply`` hold it for the whole
   run, so a dependency can't call Ghostscript, a Homebrew ``tesseract`` or ``jpegtran`` either.
   The few process starts that raise no audit event (multiprocessing's spawn and forkserver) are
-  wrapped so that they refuse too. pikepdf starts ``jbig2dec`` whenever it meets a JBIG2 picture,
-  so while the guard is held it is told that there is no JBIG2 decoder.
+  wrapped so that they refuse too. Before 10.20, pikepdf starts ``jbig2dec`` whenever it
+  meets a JBIG2 picture, so while the guard is held it is told that there is no JBIG2 decoder.
+  The decoder built into 10.20 starts nothing and stays.
 """
 
 from __future__ import annotations
@@ -244,12 +245,12 @@ def _wrap_unaudited_starts() -> None:
 def _set_aside_jbig2_program() -> Any:
     """Tell pikepdf that no JBIG2 decoder is there, and return the one it had (None: nothing changed).
 
-    pikepdf decodes JBIG2 pictures with the program ``jbig2dec`` and asks for its version whenever a
-    file has one, ``check_pdf_syntax`` included. pikepdf takes a missing program as "can't be decoded"
+    Before 10.20, or built without its own decoder, pikepdf decodes JBIG2 pictures with the program
+    ``jbig2dec`` and asks for its version whenever a file has one, ``check_pdf_syntax`` included. pikepdf takes a missing program as "can't be decoded"
     and goes on, but not a refused one: until 0.6.0 that ended every scan with JBIG2 pictures in
     ``verify_failed`` (found 2026-12-27). Nothing is lost: the pictures are kept as stored bytes and
-    compared as such, and pdfium, which reads JBIG2 itself, renders every page. A decoder other than
-    pikepdf's own stays."""
+    compared as such, and pdfium, which reads JBIG2 itself, renders every page. Any other
+    decoder stays: the one built into pikepdf 10.20 runs in this process and starts nothing."""
     try:
         import pikepdf
         from pikepdf import jbig2

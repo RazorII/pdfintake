@@ -363,16 +363,35 @@ def test_no_subprocess_ends_even_when_the_body_raises():
 def test_pikepdf_has_no_jbig2_program_while_the_guard_is_held():
     from pikepdf import jbig2
 
-    had = jbig2.get_decoder()
+    # Set here, because it's the default only before pikepdf 10.20, which has a decoder of its own.
+    default, had = jbig2.get_decoder(), jbig2.JBIG2Decoder()
+    jbig2.set_decoder(had)
+    try:
+        with integrity.no_subprocess():
+            with integrity.no_subprocess():
+                pass
+            assert jbig2.get_decoder().available() is False   # not a PermissionError, which nothing catches
+        assert jbig2.get_decoder() is had
+        with pytest.raises(ValueError):
+            with integrity.no_subprocess():
+                raise ValueError("boom")
+        assert jbig2.get_decoder() is had
+    finally:
+        jbig2.set_decoder(default)
+
+
+def test_pikepdfs_own_default_jbig2_decoder_is_judged_by_what_it_starts():
+    from pikepdf import jbig2
+
+    default = jbig2.get_decoder()
+    built_in = getattr(jbig2, "BuiltinJBIG2Decoder", None)    # pikepdf 10.20 and newer
     with integrity.no_subprocess():
-        with integrity.no_subprocess():
-            pass
-        assert jbig2.get_decoder().available() is False       # not a PermissionError, which nothing catches
-    assert jbig2.get_decoder() is had
-    with pytest.raises(ValueError):
-        with integrity.no_subprocess():
-            raise ValueError("boom")
-    assert jbig2.get_decoder() is had
+        now = jbig2.get_decoder()
+        if built_in is not None and isinstance(default, built_in):
+            assert now is default and now.available() is True
+        else:
+            assert isinstance(default, jbig2.JBIG2Decoder) and now.available() is False
+    assert jbig2.get_decoder() is default
 
 
 def test_another_jbig2_decoder_is_left_alone():

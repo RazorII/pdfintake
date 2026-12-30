@@ -257,7 +257,7 @@ The pdfintake plugin isn't in Anthropic's directory yet. You get it from my own 
 
 In Claude Code, run `claude plugin marketplace add RazorII/claude-plugins`, then `claude plugin install pdfintake@razorii`. To get updates by themselves, open `/plugin`, go to **Marketplaces**, pick **razorii** and choose **Enable auto-update**.
 
-This updates the plugin only. Update pdfintake itself with the line under [Install](#install).
+This updates the plugin only. Update pdfintake itself with the line under [Install](#install). The plugin works only with the pdfintake of its own number, so after a plugin update Claude stops until you've updated pdfintake too.
 
 ## Development
 

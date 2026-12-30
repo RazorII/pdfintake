@@ -11,14 +11,13 @@ English is built in, and French, German, Hungarian, Italian, Norwegian and Danis
 - A place where Claude can run commands: Claude Code on macOS, Windows or Linux, or claude.ai's own sandbox.
 - Python 3.11 to 3.14. uv picks a suitable Python on its own.
 - A Mac with Apple silicon and macOS 15 or newer, 64-bit Windows 10 or newer on an Intel or AMD processor, or 64-bit Linux (x86_64 or ARM). Intel Macs and Windows on ARM aren't supported yet, because two of the libraries pdfintake needs have no build for them.
-- pdfintake 0.5.7 or newer, installed as [its README says](https://github.com/RazorII/pdfintake#install). The plugin doesn't install it.
-- To get a scan's or a photo's words without making a PDF, the `pdfintake read` command, which came with 0.5.9. Without it, Claude makes a searchable PDF and reads the text from that.
+- pdfintake 0.6.1, exactly that version, installed as [its README for 0.6.1 says](https://github.com/RazorII/pdfintake/blob/v0.6.1/README.md#install). The plugin doesn't install it. Before it does anything else, Claude checks the version. If yours is another one, older or newer, Claude tells you so and stops. Each release of the plugin works with the pdfintake of the same number, so update the two together.
 - Internet access whenever a document needs a language pack that isn't downloaded yet.
 
 ## What the plugin runs and connects to
 
 - **The plugin is one skill**: instructions that tell Claude how to use the `pdfintake` command. It has no hooks, no MCP servers and no background processes.
-- **It runs one command, `pdfintake`**, MIT licensed, source at [github.com/RazorII/pdfintake](https://github.com/RazorII/pdfintake). The plugin doesn't install it: if it's missing, Claude tells you and points you to the install instructions in pdfintake's README.
+- **It runs one command, `pdfintake`**, MIT licensed, source at [github.com/RazorII/pdfintake](https://github.com/RazorII/pdfintake). The plugin doesn't install it: if it's missing, or isn't version 0.6.1, Claude tells you and points you to that version's install instructions.
 - **pdfintake does all its work on your computer.** OCR runs locally with Tesseract, RapidOCR and, on a Mac, Apple Vision. pdfintake never starts another program while it works, so no outside PDF or OCR tool ever touches your files.
 - **It connects to these sites and no others:**
   - `github.com`: where pdfintake is installed from, and where the English data and any language pack come from, as files attached to pdfintake's own GitHub releases.

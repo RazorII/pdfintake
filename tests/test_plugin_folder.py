@@ -262,7 +262,7 @@ def test_download_rule_catches_each_command_url_and_hash(tmp_path: Path, line: s
 def test_download_rule_lets_plain_prose_say_install(tmp_path: Path):
     p = _plugin(tmp_path)
     (p / "README.md").write_text(
-        "pdfintake 1.0.0 or newer, installed as its README says. The plugin doesn't install it.\n"
+        "pdfintake 1.0.0, installed as its README says. The plugin doesn't install it.\n"
         "```\nclaude plugin install example@market\npdfintake run 'scan.pdf' --json\n```\n", encoding="utf-8")
     assert download_problems(p) == []
 

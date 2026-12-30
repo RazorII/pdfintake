@@ -1,8 +1,8 @@
 """The command, the plugin and the skill carry one version, and a release can only go out whole.
 
 Claude Code only hands out a new copy of a plugin when its version changes, so the plugin's version
-moves with the command's on every release. The skill doesn't install the command: it names the
-oldest pdfintake it works with, which never leads the release. pdfintake also pins its data wheels: the pyproject pin of the English wheel must equal the
+moves with the command's on every release. The skill doesn't install the command: it names the one
+pdfintake it works with, this release's, and links to that release's install instructions. pdfintake also pins its data wheels: the pyproject pin of the English wheel must equal the
 index's ``en`` entry, every published pack needs a canary, and ``index.json`` must regenerate
 identically (strictly at release: nothing in packs/ ahead of it).
 
@@ -109,29 +109,71 @@ def test_plugin_version_matches_package():
     assert manifest["version"] == __version__
 
 
-def _version(v: str) -> tuple[int, ...]:
-    return tuple(int(x) for x in v.split("."))
+PLUGIN_VERSION = re.compile(r"(?<![0-9.])v?(\d+\.\d+\.\d+)(?![0-9])")
+VERSION_RANGE = re.compile(r"\d+\.\d+(?:\.\d+)?\**\s+(?:or|and)\s+(?:any\s+)?(?:newer|later|above|higher|up|older)|"
+                           r"(?:older|newer|later|earlier)\s+than\s+\**(?:pdfintake\s+)?v?\d|"
+                           r"pdfintake\s*(?:>=|~=|\^|>)\s*\d|\d+\.\d+\.\d+\+", re.I)
+MOVING_LINK = re.compile(r"github\.com/RazorII/pdfintake/?#[\w-]+|"
+                         r"github\.com/RazorII/pdfintake/(?:blob|tree|raw)/(?!v\d)[^\s)]*README\.md[^\s)]*|"
+                         r"github\.com/RazorII/pdfintake/releases/latest")
 
 
-def test_the_skill_and_the_plugin_readme_name_one_minimum_version():
-    """The plugin doesn't install pdfintake: section 1 of the skill tells the user which pdfintake it
-    needs, and the plugin README says the same. That minimum moves only when the skill needs a newer
-    pdfintake, so it may trail the release, but never lead it."""
+def one_version_problems(text: str, version: str) -> list[str]:
+    """The text names pdfintake ``version`` and no other, no range of versions, and links to that
+    release's own install instructions, never to the ones of whatever is newest."""
+    problems = [f"names version {v}" for v in sorted(set(PLUGIN_VERSION.findall(text)) - {version})]
+    if f"pdfintake {version}" not in text:
+        problems.append(f"doesn't say it needs pdfintake {version}")
+    problems += [f"a range of versions: {m.group(0)!r}" for m in VERSION_RANGE.finditer(text)]
+    problems += [f"a link that moves with the newest release: {m.group(0)}" for m in MOVING_LINK.finditer(text)]
+    if f"https://github.com/RazorII/pdfintake/blob/v{version}/README.md#install" not in text:
+        problems.append(f"no link to the install instructions of v{version}")
+    return problems
+
+
+def test_the_skill_and_the_plugin_readme_name_exactly_this_release():
+    """The plugin doesn't install pdfintake, so the version it asks for decides what a user runs. A range
+    ("or newer") would let that change after the plugin was reviewed. It names this release, alone."""
+    for doc in (SKILL, PLUGIN_README):
+        assert one_version_problems(_need(doc).read_text(encoding="utf-8"), __version__) == [], doc.name
+
+
+def test_the_skill_compares_the_version_and_stops_on_any_other():
     skill = _need(SKILL).read_text(encoding="utf-8")
-    plugin = _need(PLUGIN_README).read_text(encoding="utf-8")
     find = re.search(r"^## 1\. Find pdfintake\n(.*?)(?=^## 2\. )", skill, flags=re.S | re.M)
     assert find, "SKILL.md has no '## 1. Find pdfintake' section"
-    older = set(re.findall(r"older than (\d+\.\d+\.\d+)", find.group(1)))
-    newer = set(re.findall(r"(\d+\.\d+\.\d+) or newer", find.group(1)))
-    assert older and newer, (older, newer)
-    in_skill = set(re.findall(r"pdfintake (\d+\.\d+\.\d+) or newer", skill)) | set(
-        re.findall(r"older than (\d+\.\d+\.\d+)", skill))
-    in_plugin = set(re.findall(r"pdfintake (\d+\.\d+\.\d+) or newer", plugin))
-    assert in_plugin, "the plugin README doesn't say which pdfintake it needs"
-    named = older | newer | in_skill | in_plugin
-    assert len(named) == 1, named
-    (minimum,) = named
-    assert _version(minimum) <= _version(__version__), (minimum, __version__)
+    first = find.group(1)
+    assert "`pdfintake --version`" in first and f"exactly `pdfintake {__version__}`" in first
+    assert "older or newer" in first and "stop" in first
+    # What the command prints is what the skill compares with; the check comes before any other command.
+    assert first.index("exactly `pdfintake ") < first.index("pdfintake doctor")
+
+
+def test_the_plugins_links_into_the_readme_name_real_headings():
+    slugs = {re.sub(r"[^\w\- ]", "", h.lower()).strip().replace(" ", "-")
+             for h in re.findall(r"^#{2,4} (.+)$", _need(README).read_text(encoding="utf-8"), flags=re.M)}
+    for doc in (SKILL, PLUGIN_README):
+        anchors = re.findall(r"/README\.md#([\w-]+)", _need(doc).read_text(encoding="utf-8"))
+        assert anchors and set(anchors) <= slugs, (doc.name, sorted(set(anchors) - slugs))
+
+
+GOOD = "Needs pdfintake 1.2.3, see https://github.com/RazorII/pdfintake/blob/v1.2.3/README.md#install."
+
+
+@pytest.mark.parametrize("extra", [
+    "pdfintake 1.2.3 or newer", "pdfintake **1.2.3** or later", "older than 1.2.3", "newer than pdfintake 1.2.3",
+    "pdfintake >= 1.2.3", "pdfintake 1.2.3+", "since 1.2.2", "v1.3.0", "pdfintake 1.2 or newer",
+    "https://github.com/RazorII/pdfintake#install", "https://github.com/RazorII/pdfintake/blob/main/README.md#install",
+    "https://github.com/RazorII/pdfintake/releases/latest"])
+def test_the_one_version_rule_catches_ranges_other_versions_and_moving_links(extra: str):
+    assert one_version_problems(GOOD, "1.2.3") == []
+    assert one_version_problems(f"{GOOD}\n{extra}\n", "1.2.3"), extra
+
+
+def test_the_one_version_rule_catches_a_release_that_left_the_plugin_behind():
+    found = one_version_problems(GOOD, "1.2.4")
+    assert "names version 1.2.3" in found and "doesn't say it needs pdfintake 1.2.4" in found
+    assert "no link to the install instructions of v1.2.4" in found
 
 
 README = ROOT / "README.md"

@@ -10,7 +10,7 @@ pdfintake turns images into an upright PDF without touching their pixels, adds a
 
 **Nothing is asked, before or during a run.** People hand pdfintake big piles of PDFs and want them done in the background. So don't ask questions, don't offer a menu of choices, and don't stop to check "should I…". Read the request, turn the user's own words into flags, run the whole batch, and give **one summary at the end** (section 5). Anything the user might still want (another language for a page, smaller copies, a password for skipped files) goes into that summary as a one-line offer, never as a question that holds anything up. Thorough mode on a Mac with Apple silicon is one of those offers too (section 5).
 
-This skill needs **pdfintake 0.5.7 or newer**. It works wherever you can run shell commands: Claude Code on macOS, Windows or Linux, and claude.ai's own sandbox.
+This skill needs **pdfintake 0.6.1**, that exact version: the skill and the command are released together, and it describes no other. It works wherever you can run shell commands: Claude Code on macOS, Windows or Linux, and claude.ai's own sandbox.
 
 ## 1. Find pdfintake
 
@@ -20,7 +20,13 @@ uv puts the command in `~/.local/bin`, which often isn't on the shell's PATH. So
 2. `~/.local/bin/pdfintake --version` (on Windows, `%USERPROFILE%\.local\bin\pdfintake.exe --version`)
 3. `"$(uv tool dir --bin)/pdfintake" --version`, when uv is installed
 
-Use whichever works for everything below. This plugin doesn't install pdfintake. If none of them works, or the version is older than 0.5.7, tell the user that this skill needs pdfintake 0.5.7 or newer, point them to the install instructions at https://github.com/RazorII/pdfintake#install, and stop.
+Use the first one that prints exactly `pdfintake 0.6.1` for everything below. Any other version doesn't count, whether it's older or newer, so when the first place has another one, look in the next.
+
+This plugin doesn't install pdfintake. If none of them prints that version, stop, and don't run any other pdfintake command. Tell the user:
+
+- that this plugin needs pdfintake 0.6.1, and which version you found, or that you found none;
+- where the install instructions for that version are: https://github.com/RazorII/pdfintake/blob/v0.6.1/README.md#install. They replace another version that's already installed;
+- when the version you found is newer, that updating this plugin may also solve it, because each release of the plugin works with the pdfintake of the same number.
 
 Then run `pdfintake doctor --json` once per environment. Exit 3 means something it needs is missing or broken; the JSON names it. Tell the user plainly. If a download failed, say that an organisation's network setting may block downloads from github.com, and that nothing can be converted until it's allowed.
 
@@ -109,7 +115,7 @@ Short, plain and in this order. Leave out any part with nothing in it.
 3. **Language**, one line per file: pages read with an uncertain language (`language_uncertain`), or in a language with no pack yet (`no_pack_for_language`, `pack_not_installed`, `pack_broken`). Use the offer's `summary` from the record. When a language has no pack, say once that anyone can add one (the repository's `docs/add-a-language.md`).
 4. **Smaller copies**, in one line, when records carry a `smaller` offer: "12 files could be made about 60% smaller (180 MB to 70 MB in all); ask if you want smaller copies."
 5. **Thorough mode**, when a record carries a `thorough` offer (a Mac with Apple silicon where the user hasn't decided yet), once per conversation: give the offer's `summary` in its own words (what the mode needs, what it costs, what it gives), and say that you can set it up, or that a "no thanks" stops the offer for good. Nothing waits on it. Then, only on the user's word:
-   - **Yes:** run `pdfintake thorough enable --json`. It downloads 4.4 GB and reads a test page, so it can take several minutes; say so, and run it in the background if you can. Exit 3 means it couldn't, and the JSON's `error.message` says why. With the code `thorough_libraries_missing`, thorough mode's extra libraries aren't installed yet: point the user to the README's [Thorough mode](https://github.com/RazorII/pdfintake#thorough-mode-apple-silicon-opt-in) section and stop. Report any other code (no room, a blocked download, a failed test read) and stop. When it worked, say in one line that this batch can be read again in thorough mode.
+   - **Yes:** run `pdfintake thorough enable --json`. It downloads 4.4 GB and reads a test page, so it can take several minutes; say so, and run it in the background if you can. Exit 3 means it couldn't, and the JSON's `error.message` says why. With the code `thorough_libraries_missing`, thorough mode's extra libraries aren't installed yet: point the user to the README's [Thorough mode](https://github.com/RazorII/pdfintake/blob/v0.6.1/README.md#thorough-mode-apple-silicon-opt-in) section and stop. Report any other code (no room, a blocked download, a failed test read) and stop. When it worked, say in one line that this batch can be read again in thorough mode.
    - **No:** run `pdfintake thorough decline --json`, and don't bring it up again. The user can still turn it on later with `pdfintake thorough enable`.
    - **Nothing said** (they moved on): leave it; later batches' records keep offering it.
 
@@ -275,7 +281,6 @@ pdfintake text 'OUTPUT.pdf' --record RECORD-ID
   With one file, `text` ends after the last page: it has no `done` line.
 
 - **A PDF that already has a text layer** gives its words with `text`, which never reads a page with OCR and refuses images.
-- **`read` came with pdfintake 0.5.9.** If `pdfintake --version` shows an older one, use `run`, then `text`.
 - `--lang`, `--force-lang`, `--fetch never` and `--paths-from` mean the same as in section 2. Pass `--thorough` only when the user asks for it: the saved choice doesn't count here.
 
 Many files go in one call, PDFs and images mixed. Write the lines to a temporary file, read what you need from it, and delete it unless the user wants to keep it:

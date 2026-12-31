@@ -20,7 +20,9 @@ twice. ``links`` sees only the line fills: an ``ids`` fill can hold a web addres
 * ``numbers`` v1 (any script): a checker number of ``min_digits``+ digits that is not one of the
   chosen read's digit groups. Digit groups compare whole: "250.00" stands for 250 and 25000 but
   never 2500, and 350 is not present inside 1350. A long number (8+ digits) goes in as plain
-  digits followed by the checker's own form.
+  digits followed by the checker's own form. v2 joins groups at every dash, and v3 takes a number
+  written with a space between its thousands as one ("15 119,48" is there when the chosen read
+  has "15119,48").
 * ``ids`` v1: a checker token that mixes letters and digits (``min_len`` to ``max_len`` once
   folded) and isn't anywhere in the chosen text, at any distance. An ID that is the chosen text
   plus one character at either end is present (a reader glues a neighbouring glyph to a code).
@@ -73,6 +75,8 @@ _NUM = re.compile(r"[0-9]+(?:[-./,:][0-9]+)*")               # a number in the c
 # so the chosen read and the checker's split a number the same way.
 _NUM_RUN_V2 = re.compile(r"[0-9]+(?:[ ,./:\-\u2012\u2013\u2014\u2212]{1,3}[0-9]+)*")
 _NUM_V2 = re.compile(r"[0-9]+(?:[-\u2012\u2013\u2014\u2212./,:][0-9]+)*")
+# numbers v3's: one number with its thousands set apart by a space, "15 119,48" (also a no-break or a thin one).
+_SPACED = re.compile(r"(?<![0-9])(?<![0-9][.,])[0-9]{1,3}(?:[ \u00a0\u2009\u202f][0-9]{3})+(?:[.,][0-9]+)?(?![0-9])")
 _GROUP_CAP = 32
 _ID = re.compile(r"[A-Za-z0-9]+(?:[-./][A-Za-z0-9]+)*")
 _WORD = re.compile(r"[^\W\d_]+")
@@ -371,7 +375,11 @@ class _NumbersV2:
         out: list[Fill] = []
         seen: set[str] = set()
         for ln in _confident(checker, min_score):
-            for m in _NUM_V2.finditer(_ascii_digits(ln.text)):
+            line = _ascii_digits(ln.text)
+            there = self._there(line, have)
+            for m in _NUM_V2.finditer(line):
+                if any(a <= m.start() and m.end() <= b for a, b in there):
+                    continue
                 raw = m.group(0)
                 d = re.sub(r"[^0-9]", "", raw)
                 if len(d) < min_digits or d in have or d in seen:
@@ -380,6 +388,20 @@ class _NumbersV2:
                 text = f"{d} {raw}" if len(d) >= 8 and raw != d else raw
                 out.append(Fill("number", text, ln.conf, ln.box, checker.use_id))
         return out
+
+    def _there(self, line: str, have: set[str]) -> list[tuple[int, int]]:
+        """The parts of a checker line whose numbers the chosen read has in another form: none in v2."""
+        return []
+
+
+class _NumbersV3(_NumbersV2):
+    """v2, with a number whose thousands a space sets apart compared whole first: a chosen "15119,48" holds the
+    checker's "15 119,48", so its "119,48" isn't added as a number of its own (PP-OCRv6 sometimes drops
+    that space). When the chosen read lacks the whole number, its parts are checked one by one, as in v2."""
+    version: ClassVar[int] = 3
+
+    def _there(self, line: str, have: set[str]) -> list[tuple[int, int]]:
+        return [m.span() for m in _SPACED.finditer(line) if re.sub(r"[^0-9]", "", m.group()) in have]
 
 
 class _IdsV1:
@@ -445,7 +467,7 @@ class _LinksV1:
 
 
 FILLS: Mapping[tuple[str, int], FillStep] = MappingProxyType({
-    (s.name, s.version): s for s in (_LinesV1(), _WordsV1(), _NumbersV1(), _NumbersV2(), _IdsV1(), _LinksV1())
+    (s.name, s.version): s for s in (_LinesV1(), _WordsV1(), _NumbersV1(), _NumbersV2(), _NumbersV3(), _IdsV1(), _LinksV1())
 })
 
 

@@ -233,6 +233,14 @@ Every step adds from the checker's read, or since 0.6.1 from the read of the use
 | `min_score` | float | no | `0.5` | ≥ 0.0; ≤ 1.0 |
 | `source` | use_ref | no |  |  |
 
+**`numbers` v`3`** (since 0.6.1). v2, with a number that has a space between its thousands compared whole first. When the picked lines hold `15119,48` and the checker reads `15 119,48`, v2 adds `119,48` as a number of its own; v3 doesn't. When the picked lines lack the whole number, its parts are checked one by one, as in v2. Two numbers that look like one (`10 250`) are compared as one too.
+
+| Parameter | Kind | Required | Default | Allowed |
+|---|---|---|---|---|
+| `min_digits` | int | no | `3` | ≥ 1; ≤ 32 |
+| `min_score` | float | no | `0.5` | ≥ 0.0; ≤ 1.0 |
+| `source` | use_ref | no |  |  |
+
 **`ids` v`1`**.
 
 | Parameter | Kind | Required | Default | Allowed |

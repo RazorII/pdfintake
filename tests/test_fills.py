@@ -52,7 +52,7 @@ def step(name: str, chosen, chk, page, already=(), version: int = 1, **params) -
 # --------------------------------------------------------------------------- the registry
 
 def test_registry() -> None:
-    assert set(FILLS) == {(n, 1) for n in ORDER} | {("numbers", 2)}
+    assert set(FILLS) == {(n, 1) for n in ORDER} | {("numbers", 2), ("numbers", 3)}
     assert ORDER == ("lines", "words", "numbers", "ids", "links")
     for (name, version), s in FILLS.items():
         assert isinstance(s, FillStep) and (s.name, s.version) == (name, version)
@@ -134,7 +134,7 @@ def test_fold_and_flatten() -> None:
 
 # --------------------------------------------------------------------------- numbers
 
-@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("version", [1, 2, 3])
 def test_numbers(page, version: int) -> None:
     chosen = [L("Total 2,740.00", 10), L("Number 4242", 40)]
     chk = checker(L("Total 2,740.00", 10, 0.95),                 # present: nothing added
@@ -149,7 +149,7 @@ def test_numbers(page, version: int) -> None:
     assert fills[0].box == chk.lines[1].box and fills[0].conf == 0.93
 
 
-@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("version", [1, 2, 3])
 def test_numbers_whole_groups(page, version: int) -> None:
     # 250.00 never counts as 2500, and 350 doesn't match inside 1350
     fills = step("numbers", [L("Amount 250.00 and 1350")], checker(L("2500 350 25000", 10, 0.9)), page, version=version)
@@ -177,6 +177,33 @@ def test_numbers_v2_en_dash_in_chosen_is_not_added_again(page) -> None:
     assert fills == []
 
 
+@pytest.mark.parametrize("space", [" ", "\u00a0", "\u2009", "\u202f"])
+def test_numbers_v3_spaced_thousands_are_one_number(page, space: str) -> None:
+    # the chosen read lost the space: v2 adds the last groups as a number of their own, v3 doesn't
+    chosen, chk = [L("valor: 15119,48")], checker(L(f"valor: 15{space}119,48", 10, 0.9))
+    assert [f.text for f in step("numbers", chosen, chk, page, version=2)] == ["119,48"]
+    assert step("numbers", chosen, chk, page, version=3) == []
+    # a dot before the number, as in "Nr.15 119,48" or a dotted leader, changes nothing
+    for lead in ("Nr.", "....."):
+        assert step("numbers", chosen, checker(L(f"{lead}15{space}119,48", 10, 0.9)), page, version=3) == []
+    # so do two spaces in one number, and a number beside it that's missing still goes in
+    fills = step("numbers", [L("1234567 x")], checker(L(f"1{space}234{space}567 9999", 10, 0.9)), page, version=3)
+    assert [f.text for f in fills] == ["9999"]
+
+
+@pytest.mark.parametrize("chosen", ["valor: 15719,48", "valor:", "valor: 15"])
+def test_numbers_v3_adds_a_spaced_number_that_is_missing(page, chosen: str) -> None:
+    fills = [step("numbers", [L(chosen)], checker(L("valor: 15 119,48", 10, 0.9)), page, version=v) for v in (2, 3)]
+    assert [f.text for f in fills[1]] == ["119,48"] and fills[0] == fills[1]
+
+
+def test_numbers_v3_keeps_neighbours_apart(page) -> None:
+    # four digits after the space, or a longer number before it: two numbers, not one
+    for text, want in (("15 1194", ["1194"]), ("2024 119", ["2024", "119"]), ("2.024 119", ["2.024", "119"])):
+        assert [f.text for f in step("numbers", [L("151194 2024119")], checker(L(text, 10, 0.9)), page,
+                                     version=3)] == want
+
+
 @pytest.mark.parametrize("dash", DASHES)
 def test_numbers_v2_every_dash_splits_like_the_hyphen(page, dash: str) -> None:
     # a dash in the chosen read, or in the checker's, joins the groups as the hyphen does
@@ -190,7 +217,7 @@ def test_numbers_v2_every_dash_splits_like_the_hyphen(page, dash: str) -> None:
     assert [f.text for f in fills] == [f"09{dash}17"]
 
 
-@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("version", [1, 2, 3])
 def test_numbers_params(page, version: int) -> None:
     fills = step("numbers", [L("x")], checker(L("12 345", 10, 0.6)), page, version=version, min_digits=2,
                  min_score=0.7)

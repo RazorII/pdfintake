@@ -136,93 +136,94 @@
       "darwin-arm64": {
         "metrics": {
           "words": [
-            0.9885,
-            0.9814,
-            0.9399
+            0.9851,
+            0.9834,
+            0.9712
           ],
           "trigrams": [
-            0.9995,
-            0.9979,
-            0.9649
+            0.9986,
+            0.9985,
+            0.9959
           ],
           "digits": [
-            0.9984,
-            0.9951,
-            0.9773
+            0.9977,
+            1.0,
+            0.9984
           ],
           "must-accents": [
             1.0,
-            0.9949,
-            0.9811
+            0.9898,
+            0.9944
           ]
         },
-        "worst_page": 0.631,
-        "seconds_per_page": 6.2058,
+        "worst_page": 0.8756,
+        "seconds_per_page": 4.3018,
         "selection": {
           "policy": "maximin-v2",
-          "margin": -0.0001
+          "margin": 0.0,
+          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
         }
       },
       "linux-x86_64": {
         "metrics": {
           "words": [
-            0.9883,
-            0.981,
-            0.941
+            0.9834,
+            0.9834,
+            0.9713
           ],
           "trigrams": [
-            0.9995,
-            0.9979,
-            0.9654
+            0.9987,
+            0.9985,
+            0.996
           ],
           "digits": [
-            0.9886,
-            0.9886,
-            0.9773
+            0.9921,
+            1.0,
+            0.9968
           ],
           "must-accents": [
             1.0,
-            0.9949,
-            0.981
+            0.9898,
+            0.9944
           ]
         },
-        "worst_page": 0.6395,
-        "seconds_per_page": 12.4655,
+        "worst_page": 0.8756,
+        "seconds_per_page": 21.9733,
         "selection": {
           "policy": "maximin-v2",
           "margin": 0.0,
-          "override_reason": "a tie; the shipped set stays"
+          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
         }
       },
       "win-amd64": {
         "metrics": {
           "words": [
-            0.9883,
-            0.981,
-            0.941
+            0.9834,
+            0.9834,
+            0.9713
           ],
           "trigrams": [
-            0.9995,
-            0.9979,
-            0.9654
+            0.9987,
+            0.9985,
+            0.996
           ],
           "digits": [
-            0.9886,
-            0.9886,
-            0.9773
+            0.9921,
+            1.0,
+            0.9968
           ],
           "must-accents": [
             1.0,
-            0.9949,
-            0.981
+            0.9898,
+            0.9944
           ]
         },
-        "worst_page": 0.6395,
-        "seconds_per_page": 13.7253,
+        "worst_page": 0.8756,
+        "seconds_per_page": 25.2076,
         "selection": {
           "policy": "maximin-v2",
           "margin": 0.0,
-          "override_reason": "a tie; the shipped set stays"
+          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
         }
       }
     }

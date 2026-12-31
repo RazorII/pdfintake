@@ -144,17 +144,17 @@
           "words": [
             0.9811,
             0.9747,
-            0.8706
+            0.871
           ],
           "trigrams": [
             0.9975,
             0.988,
-            0.921
+            0.9211
           ],
           "digits": [
             0.9719,
             0.9617,
-            0.9329
+            0.9342
           ],
           "must-a-ring": [
             1.0,
@@ -167,11 +167,12 @@
             0.9512
           ]
         },
-        "worst_page": 0.438,
-        "seconds_per_page": 12.6108,
+        "worst_page": 0.441,
+        "seconds_per_page": 8.7657,
         "selection": {
           "policy": "maximin-v2",
-          "margin": 0.0
+          "margin": 0.0,
+          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
         },
         "scans": {
           "pages": 11,
@@ -195,17 +196,17 @@
           "words": [
             0.9811,
             0.9748,
-            0.8705
+            0.871
           ],
           "trigrams": [
             0.9975,
             0.988,
-            0.921
+            0.9211
           ],
           "digits": [
             0.9719,
             0.9617,
-            0.9307
+            0.9329
           ],
           "must-a-ring": [
             1.0,
@@ -218,12 +219,11 @@
             0.9512
           ]
         },
-        "worst_page": 0.438,
-        "seconds_per_page": 23.3007,
+        "worst_page": 0.4405,
+        "seconds_per_page": 43.5072,
         "selection": {
           "policy": "maximin-v2",
-          "margin": 0.0,
-          "override_reason": "a tie; the shipped set stays"
+          "margin": 0.0
         },
         "scans": {
           "pages": 11,
@@ -247,17 +247,17 @@
           "words": [
             0.9811,
             0.9747,
-            0.8705
+            0.871
           ],
           "trigrams": [
             0.9975,
             0.988,
-            0.921
+            0.9211
           ],
           "digits": [
             0.9719,
             0.9617,
-            0.9307
+            0.9329
           ],
           "must-a-ring": [
             1.0,
@@ -270,12 +270,12 @@
             0.9512
           ]
         },
-        "worst_page": 0.438,
-        "seconds_per_page": 16.2138,
+        "worst_page": 0.4405,
+        "seconds_per_page": 37.263,
         "selection": {
           "policy": "maximin-v2",
           "margin": 0.0,
-          "override_reason": "a tie; the shipped set stays"
+          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
         },
         "scans": {
           "pages": 11,

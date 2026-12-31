@@ -163,93 +163,94 @@
       "darwin-arm64": {
         "metrics": {
           "words": [
+            0.9786,
             0.9751,
-            0.9696,
-            0.8632
+            0.9563
           ],
           "trigrams": [
-            0.9952,
-            0.9897,
-            0.9125
+            0.9983,
+            0.9973,
+            0.9909
           ],
           "digits": [
             0.9743,
-            0.9661,
-            0.9131
+            0.9697,
+            0.9697
           ],
           "must-ogonek-kreska": [
             1.0,
-            1.0,
-            0.9967
+            0.9967,
+            0.9377
           ]
         },
-        "worst_page": 0.099,
-        "seconds_per_page": 4.9943,
+        "worst_page": 0.8339,
+        "seconds_per_page": 6.0746,
         "selection": {
           "policy": "maximin-v2",
-          "margin": 0.0
+          "margin": -0.0024,
+          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
         }
       },
       "linux-x86_64": {
         "metrics": {
           "words": [
-            0.9751,
-            0.9696,
-            0.8631
+            0.9786,
+            0.9752,
+            0.9562
           ],
           "trigrams": [
-            0.9952,
-            0.9897,
-            0.9125
+            0.9983,
+            0.9974,
+            0.9909
           ],
           "digits": [
             0.9743,
-            0.9661,
-            0.9113
+            0.9697,
+            0.9697
           ],
           "must-ogonek-kreska": [
             1.0,
-            1.0,
-            0.9967
+            0.9973,
+            0.937
           ]
         },
-        "worst_page": 0.0985,
-        "seconds_per_page": 10.8988,
+        "worst_page": 0.8329,
+        "seconds_per_page": 19.742,
         "selection": {
           "policy": "maximin-v2",
-          "margin": 0.0,
-          "override_reason": "a tie; the shipped set stays"
+          "margin": -0.0024,
+          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
         }
       },
       "win-amd64": {
         "metrics": {
           "words": [
-            0.9751,
-            0.9696,
-            0.8631
+            0.9786,
+            0.9752,
+            0.9562
           ],
           "trigrams": [
-            0.9952,
-            0.9897,
-            0.9125
+            0.9983,
+            0.9974,
+            0.9909
           ],
           "digits": [
             0.9743,
-            0.9661,
-            0.9113
+            0.9697,
+            0.9697
           ],
           "must-ogonek-kreska": [
             1.0,
-            1.0,
-            0.9967
+            0.9973,
+            0.937
           ]
         },
-        "worst_page": 0.0985,
-        "seconds_per_page": 18.0478,
+        "worst_page": 0.8329,
+        "seconds_per_page": 41.0928,
         "selection": {
           "policy": "maximin-v2",
-          "margin": 0.0,
-          "override_reason": "a tie; the shipped set stays"
+          "margin": -0.0024,
+          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
         }
       }
     }

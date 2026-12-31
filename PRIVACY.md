@@ -11,6 +11,8 @@ pdfintake and its Claude plugin collect no data.
 
   - `huggingface.co` and its download hosts under `hf.co`, only if you turn on thorough mode (`pdfintake thorough enable`, Apple silicon only): its model is downloaded from there once, and every file is checked against its pinned SHA-256. After that the mode runs offline.
 
+  `pdfintake doctor --check-network` asks `github.com` whether it answers, and downloads nothing.
+
   GitHub, Hugging Face and the Python Package Index see what any download shows them: your IP address and the file you asked for. Their own privacy policies cover that ([GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement), [Hugging Face](https://huggingface.co/privacy), [PyPI](https://policies.python.org/pypi.org/Privacy-Notice/)).
 - **A language pack is downloaded only when a document needs it**, without asking, so a batch never stops. `--fetch never` keeps pdfintake fully offline once it's installed. The request names only the pack, never anything about your document.
 - **Installed fonts are read where they are, never sent or copied.** To rebuild a broken font map, pdfintake compares the glyph shapes in your PDF with the fonts in your system's font folders (read-only). Nothing from those fonts goes into the output or the record, and no font is downloaded.

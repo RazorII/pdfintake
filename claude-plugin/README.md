@@ -1,6 +1,6 @@
 # pdfintake plugin for Claude
 
-Turns scans, phone photos and PDFs into small, searchable PDFs, on your own computer. Several photos become one PDF without losing any quality, every page that's only a picture of text gets an invisible text layer so you can search and copy it, and the file is shrunk losslessly. A smaller, slightly compressed copy is made only when you ask for one. Your original file is never changed.
+Turns scans, phone photos and PDFs into small, searchable PDFs, on your own computer. Several photos become one PDF. JPEG, PNG and TIFF lose nothing on the way; HEIC, AVIF and lossy WebP, which a PDF can't hold as they are, are encoded once as high-quality JPEG. Every page that's only a picture of text gets an invisible text layer so you can search and copy it, and the file is shrunk losslessly. A smaller, slightly compressed copy is made only when you ask for one. Your original file is never changed.
 
 It works through a whole pile of files without stopping to ask you anything. Claude reads what you asked for, runs the batch, and gives you one short summary at the end: what was written, which files it skipped and why, and what it could still do if you want.
 
@@ -35,7 +35,7 @@ English is built in, and French, German, Hungarian, Italian, Norwegian and Danis
 ## Examples
 
 - "Make this scan searchable: `scan-0042.pdf`." Claude writes `scan-0042 (searchable).pdf` beside it and tells you the size before and after and anything that didn't read cleanly.
-- "Combine these four phone photos of the invoice into one PDF." Claude turns them into one upright, searchable PDF in the order you gave, with the photos' quality untouched.
+- "Combine these four phone photos of the invoice into one PDF." Claude turns them into one upright, searchable PDF in the order you gave.
 - "Make everything in this folder searchable." Claude runs the whole folder in one go and reports once at the end: how many files were written, which ones need a password it doesn't have, and how many could be made smaller.
 - "These letters are from my landlord: make them searchable." Claude leaves each original exactly as received and writes `<name> (searchable copy).pdf` beside it.
 - "Make these small enough to email." Claude shrinks them losslessly and also saves a `(smaller).pdf` copy of each one where that saves a lot while still looking the same.

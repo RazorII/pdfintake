@@ -6,7 +6,7 @@ license: MIT
 
 # pdfintake: scans and photos to small, searchable PDFs
 
-pdfintake turns images into an upright PDF without touching their pixels, adds an invisible OCR text layer to pages that are only pictures of text, and shrinks the result losslessly. It never changes the input file. `run` and `apply` write a JSON record for every document, and every word you show the user about what they did comes from that record. `read` and `text` write no record: they give you the document's own words (section 8).
+pdfintake turns images into an upright PDF without touching their pixels (HEIC, AVIF and lossy WebP, which a PDF can't hold as they are, are encoded once as JPEG), adds an invisible OCR text layer to pages that are only pictures of text, and shrinks the result losslessly. It never changes the input file. `run` and `apply` write a JSON record for every document, and every word you show the user about what they did comes from that record. `read` and `text` write no record: they give you the document's own words (section 8).
 
 **Nothing is asked, before or during a run.** People hand pdfintake big piles of PDFs and want them done in the background. So don't ask questions, don't offer a menu of choices, and don't stop to check "should I…". Read the request, turn the user's own words into flags, run the whole batch, and give **one summary at the end** (section 5). Anything the user might still want (another language for a page, smaller copies, a password for skipped files) goes into that summary as a one-line offer, never as a question that holds anything up. Thorough mode on a Mac with Apple silicon is one of those offers too (section 5).
 

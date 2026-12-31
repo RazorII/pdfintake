@@ -256,15 +256,15 @@
         },
         "probe": false
       },
-      "manifest_sha256": "0a9626d5d3d939f53a1dba2fbf4e65a5b6ea60322af674872e10ac8fc2df3d45",
+      "manifest_sha256": "37c25177c9c1547686a0a29947269831dfae23f20dcc47ba9c2820c348c73b40",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-hu",
         "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_hu-1.1.0-py3-none-any.whl",
-        "sha256": "4a68bd5e97887ae561aac1238fdce5953f9a73cd3ec562314cc0b5f5cf7c3e39",
-        "bytes": 12389893
+        "sha256": "0e0a5653679dab0c66d54994feb786ec73f021ec9f06890192c1ac003741e25f",
+        "bytes": 12390580
       },
-      "installed_bytes": 12387961
+      "installed_bytes": 12388648
     },
     {
       "id": "it",

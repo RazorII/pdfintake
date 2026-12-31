@@ -42,14 +42,22 @@ Repairs (``REPAIRS``) run on the picked lines with the checker's read:
   Counts: ``fixed`` and ``unpartnered``.
 
 * ``dropped_accents`` v1: ``diacritic_word`` v1 the other way round, for a main reader that drops the
-  accents of the pack's own language (PP-OCRv6 writes ł as l and ő as ö), from a ``source`` that keeps
+  accents of the pack's own language (PP-OCRv6 writes ł as l and ő as ö or õ), from a ``source`` that keeps
   them. A name of its own, because a pack may name a repair once and Hungarian uses both.
+
+* ``foreign_letters`` v1: for a reader with one alphabet for many languages, which now and then writes a
+  letter the page's languages don't have (PP-OCRv6 writes ő as õ or ô in Hungarian). ``table`` says
+  which letter each such form stands for. It needs no second read. It runs only on a page whose detected
+  languages are all in ``languages``, leaves a word alone that holds another accented letter not in
+  ``own`` (a foreign name or quote), and changes a capitalised word only for the forms in ``names``.
+  Count: ``fixed``.
 
 Repairs take the page's detected languages (ISO 639-1 tags, primary first) as ``languages``;
 ``diacritic_word`` v1, ``dropped_accents``, ``section_sign`` and ``lost_marks`` ignore them.
 
 ``marks_from_same_line`` is the engine-side half of ``lost_marks``: RapidOCR's PP-OCRv6 recogniser has
 no „ ‚ ¡ or ẞ in its alphabet, so a second recogniser reads the same line crops and gives them back.
+It also writes small bullets as ·; one standing alone becomes • again where the second read has it.
 """
 
 from __future__ import annotations
@@ -120,6 +128,7 @@ def apply_normalizers(names: Sequence[str], lines: Sequence[Line]) -> list[Line]
 
 # --------------------------------------------------------------------------- repairs
 
+_LETTERS = re.compile(r"[^\W\d_]+")
 _EDGE = re.compile(r"^\W+|\W+$")
 
 
@@ -475,11 +484,19 @@ def _word_in(text: str, other: str, at: int, there: Mapping[int, int]) -> int | 
 def marks_from_same_line(text: str, other: str) -> str:
     """``text`` with the marks ``other`` has, where both are reads of the same line crop. The two are
     aligned letter by letter, so a word the readers wrote a little differently still gets its mark, and
-    nothing but the marks, and a space the first read left out before one, comes from ``other``."""
+    nothing but the marks, a bullet the first read has as ``·``, and a space it left out before a mark,
+    comes from ``other``."""
     if _SHARP in other and _SHARP not in text:
         ours, theirs = text.split(" "), other.split(" ")
         if len(ours) == len(theirs):
             text = " ".join((_marked(a, b) or a) if _SHARP in b else a for a, b in zip(ours, theirs))
+    if "•" in other and "•" not in text:
+        ours, dots = text.split(" "), [t for t in other.split(" ") if t in ("•", "·")]
+        at = [i for i, t in enumerate(ours) if t == "·"]
+        if len(at) == len(dots):                         # a bullet PP-OCRv6 wrote as a middle dot
+            for i, dot in zip(at, dots):
+                ours[i] = dot
+            text = " ".join(ours)
     if not any(c in other for c in _LEAD_MARKS):
         return text
     blocks = difflib.SequenceMatcher(None, _bare(other), _bare(text), autojunk=False).get_matching_blocks()
@@ -579,7 +596,54 @@ class _LostMarksV1:
         return _lost_marks(lines, checker)
 
 
+class _ForeignLettersV1:
+    name: ClassVar[str] = "foreign_letters"
+    version: ClassVar[int] = 1
+    PARAMS: ClassVar[ParamTable] = ParamTable(
+        Param("table", "char_table", required=True),     # letter -> the forms the reader writes it as
+        # run only on a page whose detected languages are all among these; none of them has the forms
+        Param("languages", "str_list", required=True, pattern=r"[a-z]{2,3}", min=1, max=4),
+        Param("own", "str", default="", pattern=r"[^\W\d_]{0,40}"),     # the languages' other accented letters
+        Param("names", "str", default="", pattern=r"[^\W\d_]{0,40}"),   # forms changed in a capitalised word too
+    )
+
+    def repair(self, lines: list[Line], checker: EngineRead | None, params: Mapping[str, Any], *,
+               languages: Sequence[str] = ()) -> tuple[list[Line], dict[str, int]]:
+        """The picked lines with the table's letters for their forms, and the words ``fixed``."""
+        table = params.get("table") or {}
+        right = {form: letter for letter, forms in table.items() for form in forms}
+        if not right or not languages or not set(languages) <= set(params.get("languages") or ()):
+            return list(lines), {"fixed": 0}
+        known = frozenset(str(params.get("own") or "")) | frozenset(table) | frozenset(right)
+        names = frozenset(str(params.get("names") or ""))
+        swap = str.maketrans(right)
+        fixed = 0
+
+        def mend(m: re.Match[str]) -> str:
+            nonlocal fixed
+            word = m[0]
+            forms = {ch for ch in word if ch in right}
+            if not forms or any(ord(ch) > 127 and ch not in known for ch in word):
+                return word
+            if word[0].isupper() and not word.isupper() and not forms <= names:
+                return word
+            fixed += 1
+            return word.translate(swap)
+
+        out = []
+        for ln in lines:
+            text = _LETTERS.sub(mend, ln.text)
+            if text == ln.text:
+                out.append(ln)
+                continue
+            # One letter for one letter, so each word keeps its place.
+            toks = text.split(" ")
+            words = tuple(Word(t, w.conf, w.box) for t, w in zip(toks, ln.words)) if len(ln.words) == len(toks) else ()
+            out.append(Line(text, ln.conf, ln.box, words))
+        return out, {"fixed": fixed}
+
+
 REPAIRS: Mapping[tuple[str, int], Repair] = MappingProxyType({
     (r.name, r.version): r for r in (_DiacriticWordV1(), _DiacriticWordV2(), _SectionSignV1(), _LostMarksV1(),
-                                    _DroppedAccentsV1())
+                                    _DroppedAccentsV1(), _ForeignLettersV1())
 })

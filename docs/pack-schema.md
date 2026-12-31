@@ -165,7 +165,7 @@ The authoritative tables are each member's `PARAMS` in the code (`ParamTable.des
 | `use_cls` | bool | no | `False` |  |
 | `min_score` | float | no | `0.5` | ≥ 0.0; ≤ 1.0 |
 
-`marks` names a second recogniser for the characters `rec` has no letter for: PP-OCRv6 has no `„`, `‚`, `¡` or `ẞ`. The lines are found once, both recognisers read the same crops, and only those marks are taken from the second. What a recogniser of a later generation (`-v6`) writes as the increment sign (U+2206) or in wide ASCII (U+FF01 to U+FF5E) becomes `Δ` and plain ASCII, which the text layer's fonts have.
+`marks` names a second recogniser for the characters `rec` has no letter for: PP-OCRv6 has no `„`, `‚`, `¡` or `ẞ`. The lines are found once, both recognisers read the same crops, and only those marks, and a standalone `•` the first wrote as `·`, are taken from the second. What a recogniser of a later generation (`-v6`) writes as the increment sign (U+2206) or in wide ASCII (U+FF01 to U+FF5E) becomes `Δ` and plain ASCII, which the text layer's fonts have.
 
 **`dots`**. Model kinds: none. Platforms: darwin-arm64. Thorough mode's reader (dots.mocr), which a pack can't name: thorough mode adds it to every OCR page itself, with its own pinned model, when the user turns the mode on. No parameters.
 
@@ -269,12 +269,21 @@ Every step adds from the checker's read, or since 0.6.1 from the read of the use
 | `never` | str | no | `""` | up to 40 letters |
 | `context` | str_list | no |  | 1 to 64 words of letters, up to 20 each, matched ignoring case |
 
-**`dropped_accents` v`1`** (since 0.6.1). `diacritic_word` v1 the other way round: for a main reader that drops accents of the pack's own language, as PP-OCRv6 writes `ł` as `l` and `ő` as `ö`. A word comes back from the `source` read where it stands in the same text row and differs only in the `table` letters. Counts in the record: `fixed` and `unpartnered`.
+**`dropped_accents` v`1`** (since 0.6.1). `diacritic_word` v1 the other way round: for a main reader that drops accents of the pack's own language, as PP-OCRv6 writes `ł` as `l` and `ő` as `ö` or `õ`. A word comes back from the `source` read where it stands in the same text row and differs only in the `table` letters. Counts in the record: `fixed` and `unpartnered`.
 
 | Parameter | Kind | Required | Default | Allowed |
 |---|---|---|---|---|
 | `source` | use_ref | yes |  |  |
 | `table` | char_table | yes |  |  |
+
+**`foreign_letters` v`1`** (since 0.6.1). For a reader with one alphabet for many languages, which now and then writes a letter the page's languages don't have: PP-OCRv6 writes the Hungarian `ő` as `õ` or `ô`. Each form in the `table` becomes the letter it stands for, with no second read needed. It runs only on a page whose detected languages are all in `languages`, and leaves a word alone that holds any other accented letter not in `own`, so most foreign names and quotes stay. A foreign word whose only accents are such forms (`août`) is changed too. Count in the record: `fixed`.
+
+| Parameter | Kind | Required | Default | Allowed |
+|---|---|---|---|---|
+| `table` | char_table | yes |  |  |
+| `languages` | str_list | yes |  | 1 to 4 language codes, `[a-z]{2,3}`, none of which has the forms |
+| `own` | str | no | `""` | the languages' other accented letters, up to 40 |
+| `names` | str | no | `""` | the forms also changed in a capitalised word, up to 40 letters |
 
 **`section_sign` v`1`** (since 0.6.0). For a reader whose model doesn't have `§`, as Tesseract's `deu`, `nor`, `swe` and `pol` (tessdata_best) don't: they write `§ 28` as `8 28` or `$ 28`. The sign comes back where the `source` read has it at the same place of the line, the number beside it is the same in both reads, and the line holds one of the forms those models write for it (`8`, `$`, `&`, `S`, `5` or `9`). Counts in the record: `fixed` and `unpartnered`.
 

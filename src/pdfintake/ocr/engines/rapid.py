@@ -21,8 +21,8 @@ top-left corner. Text is passed raw; normalisers run in the pipeline.
 
 A use may name a second recogniser, ``marks``, for characters the first has no letter for (PP-OCRv6
 has no „ ‚ ¡ or ẞ). The lines are found once and both recognisers read the same crops; only the
-marks are taken from the second (``textfix.marks_from_same_line``), and a second read below
-``min_score`` gives none.
+marks, and a standalone bullet the first wrote as ``·``, are taken from the second
+(``textfix.marks_from_same_line``), and a second read below ``min_score`` gives none.
 
 ``open_voter`` is the orientation voter (``pdf/orient.vote``): the detector plus the Latin
 recogniser, classifier off, so text turned 180 degrees stays unreadable and loses the vote. It

@@ -56,7 +56,8 @@ def test_registry_members_follow_the_protocols() -> None:
     assert set(NORMALIZERS) == {"nfc", "thai_sara_am"}
     for name, n in NORMALIZERS.items():
         assert isinstance(n, Normalizer) and n.name == name
-    assert set(REPAIRS) == {("diacritic_word", 1), ("diacritic_word", 2), ("section_sign", 1), ("lost_marks", 1), ("dropped_accents", 1)}
+    assert set(REPAIRS) == {("diacritic_word", 1), ("diacritic_word", 2), ("section_sign", 1), ("lost_marks", 1), ("dropped_accents", 1),
+                            ("foreign_letters", 1)}
     for (name, version), r in REPAIRS.items():
         assert isinstance(r, Repair) and (r.name, r.version) == (name, version)
 
@@ -280,6 +281,10 @@ def test_diacritic_word_params() -> None:
     ("er kam,sagte Hallo", "er kam, sagte „Hallo", "er kam,sagte „Hallo"),
     ("Preis 12 Euro", "Preis „12 Euro", "Preis „12 Euro"),
     ("Ali viene", "¡Viene", "Ali viene"[:4] + "¡viene"),
+    ("Skin · Oil ·", "Skin • Oil •", "Skin • Oil •"),
+    ("Skin · Oil", "Skin • Oil •", "Skin · Oil"),                                         # not the same count: left alone
+    ("kW·h · 3·4", "kW•h • 3•4", "kW·h • 3·4"),                                           # only a dot standing alone
+    ("a · b", "a · b", "a · b"),
 ])
 def test_marks_from_same_line(text: str, other: str, want: str) -> None:
     assert marks_from_same_line(text, other) == want
@@ -379,3 +384,31 @@ def test_section_sign_keeps_word_boxes() -> None:
     out, _ = REPAIRS[("section_sign", 1)].repair([Line("nach 8 28", 0.9, b, words)], src, {"source": "rapidocr"})
     assert [w.text for w in out[0].words] == ["nach", "§", "28"]
     assert [w.box for w in out[0].words] == [w.box for w in words]
+
+
+def own_letters(line: str, languages: list[str]) -> tuple[str, int]:
+    rep = REPAIRS[("foreign_letters", 1)]
+    ctx = ValidationContext(frozenset({"rapidocr"}), frozenset(), {}, frozenset(), "repairs[0].params")
+    raw = {"table": {"ő": ["õ", "ô"], "ű": ["û", "ũ"], "Ő": ["Õ", "Ô"], "Ű": ["Û", "Ũ"]},
+           "languages": ["hu", "de", "en"], "own": "áéíóöúüÁÉÍÓÖÚÜäßÄ", "names": "õÕ"}
+    out, counts = rep.repair([ln(line, box(10, 10, 12 * len(line)))], None, rep.PARAMS.validate(raw, ctx),
+                             languages=languages)
+    return out[0].text, counts["fixed"]
+
+
+@pytest.mark.parametrize(("line", "want", "fixed"), [
+    ("mérõállás, tûz.", "mérőállás, tűz.", 2),
+    ("BEJELENTÔ Bejelentõ", "BEJELENTŐ Bejelentő", 2),
+    ("Côte d'Azur, Rhône", "Côte d'Azur, Rhône", 0),        # a name keeps ô
+    ("crêpe, São, garçon", "crêpe, São, garçon", 0),        # another accent: a foreign word
+    ("août", "aoűt", 1),                                    # the price: its only accent is one of the forms
+    ("a mérőállás", "a mérőállás", 0),
+])
+def test_foreign_letters_become_the_languages_own(line: str, want: str, fixed: int) -> None:
+    assert own_letters(line, ["hu"]) == (want, fixed)
+
+
+def test_foreign_letters_only_where_every_language_lacks_them() -> None:
+    assert own_letters("a mérõállás", ["hu", "de"]) == ("a mérőállás", 1)
+    assert own_letters("a mérõállás", ["hu", "pt"]) == ("a mérõállás", 0)
+    assert own_letters("a mérõállás", []) == ("a mérõállás", 0)

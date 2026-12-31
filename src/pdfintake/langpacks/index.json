@@ -429,7 +429,7 @@
     },
     {
       "id": "nor",
-      "version": "1.1.0",
+      "version": "1.0.0",
       "base": false,
       "title": "Norwegian and Danish",
       "scripts": [
@@ -456,19 +456,19 @@
         },
         "probe": false
       },
-      "manifest_sha256": "0d03fc7f121ecfc4fb85403ae146b1e974bea53451ee8ef83b6594ffe13d2c65",
+      "manifest_sha256": "93681b7bcdfa5d672e17d9c51b4527adba3895d107f86dde3bc6565d9946ddf6",
       "dist": {
-        "kind": "fetch",
+        "bytes": 14359246,
         "distribution": "pdfintake-lang-nor",
-        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_nor-1.1.0-py3-none-any.whl",
-        "sha256": "c61bd420ad84bd380f5b6a35b2362fa5b398eeb78b19476e15633d6233bb0c99",
-        "bytes": 14359458
+        "kind": "fetch",
+        "sha256": "320447723d7b9ecb83af909d35565ae1a09ccc8666d53d2a7083c60ebc2c7a6e",
+        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.0/pdfintake_lang_nor-1.0.0-py3-none-any.whl"
       },
-      "installed_bytes": 14357490
+      "installed_bytes": 14357278
     },
     {
       "id": "sv",
-      "version": "1.1.0",
+      "version": "1.0.0",
       "base": false,
       "title": "Swedish",
       "scripts": [
@@ -488,15 +488,15 @@
         },
         "probe": false
       },
-      "manifest_sha256": "94d5954a50de88a3d82f91fc0a2526f61c9580916464e2bf034ad261080c9216",
+      "manifest_sha256": "0202354fd92efb5c50304c20cfb7014e6fd97514dca315429f01d0f888df960d",
       "dist": {
-        "kind": "fetch",
+        "bytes": 14367163,
         "distribution": "pdfintake-lang-sv",
-        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_sv-1.1.0-py3-none-any.whl",
-        "sha256": "31f1a66a297191f644f13a1dd82271e27e9bbdf88c23cdf6e9d77c6b183da892",
-        "bytes": 14367515
+        "kind": "fetch",
+        "sha256": "8ad72b826a65b34a69154df6b73c51585f65d142519c02baf6d22f1573b4d46c",
+        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.0/pdfintake_lang_sv-1.0.0-py3-none-any.whl"
       },
-      "installed_bytes": 14365585
+      "installed_bytes": 14365233
     }
   ]
 }

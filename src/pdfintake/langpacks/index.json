@@ -24,15 +24,15 @@
         },
         "probe": false
       },
-      "manifest_sha256": "b03e86299054fce32bb04202b3aa485c3d08cf91deb1f8bfded5cd64effe3f1e",
+      "manifest_sha256": "c4528285e91e7d0ea3c4caa47a6d3904b3c9d33ebb8757378aa513040a819357",
       "dist": {
         "kind": "installed",
         "distribution": "pdfintake-data-en",
         "url": null,
-        "sha256": "b1fe752ede5b7caa8fa7d259a017a76726eb15fd7a158192dddc7ece73e18883",
-        "bytes": 59556654
+        "sha256": "1f60343eb4d8168c242a53ce0677260568a9e3ae41e85fcc451b7bcf9a296d73",
+        "bytes": 59557921
       },
-      "installed_bytes": 59552274
+      "installed_bytes": 59553541
     },
     {
       "id": "de",
@@ -120,15 +120,15 @@
         },
         "probe": false
       },
-      "manifest_sha256": "9b8866933fe43e9120b5def0400e5ccae3fa059a92a8631fed85bf4fdf3fe7ed",
+      "manifest_sha256": "3179cfa8bce029ea7a71fe0eb5c179acef77156f99110f7b48467ac8889efe9b",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-fr",
         "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_fr-1.1.0-py3-none-any.whl",
-        "sha256": "65d8649b13c8d0efc46e047893847a540922299ca4e1d34997771e11440562db",
-        "bytes": 28504
+        "sha256": "750bdaecd7c3950d8c12f09e0540320d6b7b107b1fe20733bcf2a5c5821c0290",
+        "bytes": 29695
       },
-      "installed_bytes": 27085
+      "installed_bytes": 28276
     },
     {
       "id": "hu",
@@ -256,12 +256,12 @@
         },
         "probe": false
       },
-      "manifest_sha256": "37c25177c9c1547686a0a29947269831dfae23f20dcc47ba9c2820c348c73b40",
+      "manifest_sha256": "807a32be19a83a9408ec2e464c936ae1eb56d577900f0c5802fb7343f2bb8a3d",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-hu",
         "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_hu-1.1.0-py3-none-any.whl",
-        "sha256": "0e0a5653679dab0c66d54994feb786ec73f021ec9f06890192c1ac003741e25f",
+        "sha256": "dbf115e7933e32c6c634129ff85ca79cd39e4d400e83aec2569a50dd970beeec",
         "bytes": 12390580
       },
       "installed_bytes": 12388648

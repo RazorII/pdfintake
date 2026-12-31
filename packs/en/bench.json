@@ -7076,6 +7076,4450 @@
      ]
     }
    ]
+  },
+  "linux-x86_64": {
+   "platform": "linux-x86_64",
+   "engine_versions": {
+    "rapidocr": "3.10.1",
+    "tesseract": "5.5.4 (tesserocr 2.13.0)"
+   },
+   "steps": {
+    "normalize": [
+     "nfc"
+    ],
+    "repairs": [
+     "lost_marks v1"
+    ],
+    "fills": [
+     "numbers v2",
+     "ids v1"
+    ],
+    "sha256": "4b48d66a8cb8cd46b0c0f2e48e82d70d922d4c62ff79efc820bca3b67e68aadc",
+    "letters": {},
+    "second_script": null
+   },
+   "sets": [
+    {
+     "index": 0,
+     "reader_set": {
+      "engines": [
+       {
+        "id": "tesseract",
+        "engine": "tesseract",
+        "role": "reader",
+        "params": {
+         "lang": "eng",
+         "psm": 3,
+         "timeout_s": 300.0
+        },
+        "models": [
+         "eng"
+        ]
+       },
+       {
+        "id": "rapidocr",
+        "engine": "rapidocr",
+        "role": "checker",
+        "params": {
+         "rec": "rapid-rec-latin-v6",
+         "marks": "rapid-rec-latin",
+         "use_cls": false,
+         "min_score": 0.5
+        },
+        "models": [
+         "rapid-det-v6",
+         "rapid-cls",
+         "rapid-rec-latin-v6",
+         "rapid-rec-latin"
+        ]
+       }
+      ],
+      "pick": {
+       "rule": "primary_with_floor",
+       "version": 1,
+       "params": {
+        "primary": "tesseract",
+        "checker": "rapidocr",
+        "floor": 0.5,
+        "min_words": 20,
+        "word_conf": 0.8,
+        "min_len": 4
+       }
+      },
+      "fallback": "checker"
+     },
+     "engines": 2,
+     "vision": false,
+     "primary_metric": "words",
+     "ok": true,
+     "failed_reads": 0,
+     "metrics": {
+      "words": {
+       "clean": 0.9841,
+       "scan": 0.9804,
+       "small": 0.9706
+      },
+      "trigrams": {
+       "clean": 0.9986,
+       "scan": 0.9938,
+       "small": 0.9956
+      },
+      "digits": {
+       "clean": 1.0,
+       "scan": 1.0,
+       "small": 1.0
+      }
+     },
+     "must": {},
+     "must_coverage": {},
+     "worst_page": 0.8775,
+     "seconds_per_page": 21.6416,
+     "pages": [
+      {
+       "page": "prose-0-clean",
+       "cond": "clean",
+       "words": 0.9984871406959153,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 25.4424,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-scan",
+       "cond": "scan",
+       "words": 0.9984871406959153,
+       "trigrams": 0.9990645463049579,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 24.7493,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-small",
+       "cond": "small",
+       "words": 0.9924357034795764,
+       "trigrams": 0.9987527284066106,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 21.9356,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-clean",
+       "cond": "clean",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 25.2851,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-scan",
+       "cond": "scan",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.3297,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-small",
+       "cond": "small",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 20.9459,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-clean",
+       "cond": "clean",
+       "words": 0.9969558599695586,
+       "trigrams": 0.9980897803247374,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 25.5245,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.6451,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-small",
+       "cond": "small",
+       "words": 0.9939117199391172,
+       "trigrams": 0.9990448901623686,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 20.2399,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-clean",
+       "cond": "clean",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 25.9588,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-scan",
+       "cond": "scan",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 22.0533,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-small",
+       "cond": "small",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 21.3585,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.7601,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.4736,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 3.9208,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.1039,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.1762,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 3.5944,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-clean",
+       "cond": "clean",
+       "words": 0.9985,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 57.7688,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-scan",
+       "cond": "scan",
+       "words": 0.9655,
+       "trigrams": 0.960329888297317,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 64.7971,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-small",
+       "cond": "small",
+       "words": 0.9045,
+       "trigrams": 0.975571562793611,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 51.8273,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-clean",
+       "cond": "clean",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 10.7948,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-scan",
+       "cond": "scan",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 10.959,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-small",
+       "cond": "small",
+       "words": 0.8774509803921569,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.7552,
+       "must_counts": {}
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "reader_set": {
+      "engines": [
+       {
+        "id": "tesseract",
+        "engine": "tesseract",
+        "role": "reader",
+        "params": {
+         "lang": "eng",
+         "psm": 3,
+         "timeout_s": 300.0
+        },
+        "models": [
+         "eng"
+        ]
+       },
+       {
+        "id": "rapidocr",
+        "engine": "rapidocr",
+        "role": "checker",
+        "params": {
+         "rec": "rapid-rec-latin-v6",
+         "marks": "rapid-rec-latin",
+         "use_cls": false,
+         "min_score": 0.5
+        },
+        "models": [
+         "rapid-rec-latin",
+         "rapid-rec-latin-v6",
+         "rapid-cls",
+         "rapid-det-v6"
+        ]
+       }
+      ],
+      "pick": {
+       "rule": "single",
+       "version": 1,
+       "params": {
+        "reader": "tesseract"
+       }
+      },
+      "fallback": "none"
+     },
+     "engines": 2,
+     "vision": false,
+     "primary_metric": "words",
+     "ok": true,
+     "failed_reads": 0,
+     "metrics": {
+      "words": {
+       "clean": 0.9841,
+       "scan": 0.9804,
+       "small": 0.8756
+      },
+      "trigrams": {
+       "clean": 0.9986,
+       "scan": 0.9938,
+       "small": 0.9189
+      },
+      "digits": {
+       "clean": 1.0,
+       "scan": 1.0,
+       "small": 0.9655
+      }
+     },
+     "must": {},
+     "must_coverage": {},
+     "worst_page": 0.1445,
+     "seconds_per_page": 21.467,
+     "pages": [
+      {
+       "page": "prose-0-clean",
+       "cond": "clean",
+       "words": 0.9984871406959153,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 28.0585,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-scan",
+       "cond": "scan",
+       "words": 0.9984871406959153,
+       "trigrams": 0.9990645463049579,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 24.3064,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-small",
+       "cond": "small",
+       "words": 0.9924357034795764,
+       "trigrams": 0.9987527284066106,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 21.9382,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-clean",
+       "cond": "clean",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 24.4414,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-scan",
+       "cond": "scan",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 22.2281,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-small",
+       "cond": "small",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 22.5954,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-clean",
+       "cond": "clean",
+       "words": 0.9969558599695586,
+       "trigrams": 0.9980897803247374,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 24.8072,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.0638,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-small",
+       "cond": "small",
+       "words": 0.9939117199391172,
+       "trigrams": 0.9990448901623686,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 20.5327,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-clean",
+       "cond": "clean",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 24.2592,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-scan",
+       "cond": "scan",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 26.0215,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-small",
+       "cond": "small",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 20.7761,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.0482,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.5698,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 4.069,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.561,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.5787,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 3.6451,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-clean",
+       "cond": "clean",
+       "words": 0.9985,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 55.405,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-scan",
+       "cond": "scan",
+       "words": 0.9655,
+       "trigrams": 0.960329888297317,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 62.7378,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-small",
+       "cond": "small",
+       "words": 0.1445,
+       "trigrams": 0.3622507568639733,
+       "digits": 0.7241379310344828,
+       "must": {},
+       "seconds": 49.9712,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-clean",
+       "cond": "clean",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 10.2986,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-scan",
+       "cond": "scan",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 10.2535,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-small",
+       "cond": "small",
+       "words": 0.8774509803921569,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.0423,
+       "must_counts": {}
+      }
+     ]
+    },
+    {
+     "index": 2,
+     "reader_set": {
+      "engines": [
+       {
+        "id": "tesseract",
+        "engine": "tesseract",
+        "role": "reader",
+        "params": {
+         "lang": "eng",
+         "psm": 3,
+         "timeout_s": 300.0
+        },
+        "models": [
+         "eng"
+        ]
+       },
+       {
+        "id": "rapidocr",
+        "engine": "rapidocr",
+        "role": "checker",
+        "params": {
+         "rec": "rapid-rec-latin-v6",
+         "marks": "rapid-rec-latin",
+         "use_cls": false,
+         "min_score": 0.5
+        },
+        "models": [
+         "rapid-rec-latin",
+         "rapid-rec-latin-v6",
+         "rapid-cls",
+         "rapid-det-v6"
+        ]
+       }
+      ],
+      "pick": {
+       "rule": "primary_with_floor",
+       "version": 1,
+       "params": {
+        "primary": "tesseract",
+        "checker": "rapidocr",
+        "floor": 0.5,
+        "min_words": 20,
+        "word_conf": 0.8,
+        "min_len": 4
+       }
+      },
+      "fallback": "none"
+     },
+     "engines": 2,
+     "vision": false,
+     "primary_metric": "words",
+     "ok": true,
+     "failed_reads": 0,
+     "metrics": {
+      "words": {
+       "clean": 0.9841,
+       "scan": 0.9804,
+       "small": 0.8756
+      },
+      "trigrams": {
+       "clean": 0.9986,
+       "scan": 0.9938,
+       "small": 0.9189
+      },
+      "digits": {
+       "clean": 1.0,
+       "scan": 1.0,
+       "small": 0.9655
+      }
+     },
+     "must": {},
+     "must_coverage": {},
+     "worst_page": 0.1445,
+     "seconds_per_page": 21.2675,
+     "pages": [
+      {
+       "page": "prose-0-clean",
+       "cond": "clean",
+       "words": 0.9984871406959153,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 25.8925,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-scan",
+       "cond": "scan",
+       "words": 0.9984871406959153,
+       "trigrams": 0.9990645463049579,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.1011,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-small",
+       "cond": "small",
+       "words": 0.9924357034795764,
+       "trigrams": 0.9987527284066106,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 18.6794,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-clean",
+       "cond": "clean",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.4721,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-scan",
+       "cond": "scan",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.775,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-small",
+       "cond": "small",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 20.4161,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-clean",
+       "cond": "clean",
+       "words": 0.9969558599695586,
+       "trigrams": 0.9980897803247374,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 25.3993,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 24.5106,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-small",
+       "cond": "small",
+       "words": 0.9939117199391172,
+       "trigrams": 0.9990448901623686,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 19.249,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-clean",
+       "cond": "clean",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 21.8699,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-scan",
+       "cond": "scan",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 22.6733,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-small",
+       "cond": "small",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 20.8509,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.7213,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.3974,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 4.9769,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.4648,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.4873,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 3.6912,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-clean",
+       "cond": "clean",
+       "words": 0.9985,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 63.5613,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-scan",
+       "cond": "scan",
+       "words": 0.9655,
+       "trigrams": 0.960329888297317,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 58.1489,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-small",
+       "cond": "small",
+       "words": 0.1445,
+       "trigrams": 0.3622507568639733,
+       "digits": 0.7241379310344828,
+       "must": {},
+       "seconds": 54.0393,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-clean",
+       "cond": "clean",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 10.4697,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-scan",
+       "cond": "scan",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 9.8433,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-small",
+       "cond": "small",
+       "words": 0.8774509803921569,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.7297,
+       "must_counts": {}
+      }
+     ]
+    },
+    {
+     "index": 3,
+     "reader_set": {
+      "engines": [
+       {
+        "id": "rapidocr",
+        "engine": "rapidocr",
+        "role": "reader",
+        "params": {
+         "rec": "rapid-rec-latin-v6",
+         "marks": "rapid-rec-latin",
+         "use_cls": false,
+         "min_score": 0.5
+        },
+        "models": [
+         "rapid-rec-latin",
+         "rapid-rec-latin-v6",
+         "rapid-cls",
+         "rapid-det-v6"
+        ]
+       }
+      ],
+      "pick": {
+       "rule": "single",
+       "version": 1,
+       "params": {
+        "reader": "rapidocr"
+       }
+      },
+      "fallback": "none"
+     },
+     "engines": 1,
+     "vision": false,
+     "primary_metric": "words",
+     "ok": true,
+     "failed_reads": 0,
+     "metrics": {
+      "words": {
+       "clean": 0.9886,
+       "scan": 0.9842,
+       "small": 0.9696
+      },
+      "trigrams": {
+       "clean": 0.9987,
+       "scan": 0.9988,
+       "small": 0.9958
+      },
+      "digits": {
+       "clean": 1.0,
+       "scan": 1.0,
+       "small": 0.9952
+      }
+     },
+     "must": {},
+     "must_coverage": {},
+     "worst_page": 0.8824,
+     "seconds_per_page": 19.4812,
+     "pages": [
+      {
+       "page": "prose-0-clean",
+       "cond": "clean",
+       "words": 0.9984871406959153,
+       "trigrams": 0.9990645463049579,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 22.636,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.4015,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 19.6969,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-clean",
+       "cond": "clean",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 22.8424,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-scan",
+       "cond": "scan",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 22.2326,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-small",
+       "cond": "small",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 20.2542,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.077,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 21.9518,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 20.3978,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-clean",
+       "cond": "clean",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 22.8103,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-scan",
+       "cond": "scan",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 21.5038,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-small",
+       "cond": "small",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 18.8948,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.1344,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 5.424,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-small",
+       "cond": "small",
+       "words": 0.972972972972973,
+       "trigrams": 1.0,
+       "digits": 0.9615384615384616,
+       "must": {},
+       "seconds": 3.6462,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 5.6544,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 5.4298,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 3.5861,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-clean",
+       "cond": "clean",
+       "words": 0.997,
+       "trigrams": 0.9992692347844243,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 54.8911,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-scan",
+       "cond": "scan",
+       "words": 0.9945,
+       "trigrams": 0.9990604447228312,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 49.9814,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-small",
+       "cond": "small",
+       "words": 0.9045,
+       "trigrams": 0.975571562793611,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 48.0561,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-clean",
+       "cond": "clean",
+       "words": 0.9166666666666666,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 9.1288,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-scan",
+       "cond": "scan",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.4804,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-small",
+       "cond": "small",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.4364,
+       "must_counts": {}
+      }
+     ]
+    },
+    {
+     "index": 4,
+     "reader_set": {
+      "engines": [
+       {
+        "id": "rapidocr",
+        "engine": "rapidocr",
+        "role": "reader",
+        "params": {
+         "rec": "rapid-rec-latin-v6",
+         "marks": "rapid-rec-latin",
+         "use_cls": false,
+         "min_score": 0.5
+        },
+        "models": [
+         "rapid-rec-latin",
+         "rapid-rec-latin-v6",
+         "rapid-cls",
+         "rapid-det-v6"
+        ]
+       },
+       {
+        "id": "tesseract",
+        "engine": "tesseract",
+        "role": "checker",
+        "params": {
+         "lang": "eng",
+         "psm": 3,
+         "timeout_s": 300.0
+        },
+        "models": [
+         "eng"
+        ]
+       }
+      ],
+      "pick": {
+       "rule": "single",
+       "version": 1,
+       "params": {
+        "reader": "rapidocr"
+       }
+      },
+      "fallback": "none"
+     },
+     "engines": 2,
+     "vision": false,
+     "primary_metric": "words",
+     "ok": true,
+     "failed_reads": 0,
+     "metrics": {
+      "words": {
+       "clean": 0.9886,
+       "scan": 0.9842,
+       "small": 0.9713
+      },
+      "trigrams": {
+       "clean": 0.9987,
+       "scan": 0.9988,
+       "small": 0.9958
+      },
+      "digits": {
+       "clean": 1.0,
+       "scan": 1.0,
+       "small": 0.9976
+      }
+     },
+     "must": {},
+     "must_coverage": {},
+     "worst_page": 0.8824,
+     "seconds_per_page": 20.7554,
+     "pages": [
+      {
+       "page": "prose-0-clean",
+       "cond": "clean",
+       "words": 0.9984871406959153,
+       "trigrams": 0.9990645463049579,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.6409,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.2771,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 19.9156,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-clean",
+       "cond": "clean",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 24.1097,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-scan",
+       "cond": "scan",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 19.9012,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-small",
+       "cond": "small",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 19.6708,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 25.8666,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 22.8643,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 20.286,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-clean",
+       "cond": "clean",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 22.9802,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-scan",
+       "cond": "scan",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.4814,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-small",
+       "cond": "small",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 20.1503,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.6834,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.8005,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-small",
+       "cond": "small",
+       "words": 0.9864864864864865,
+       "trigrams": 1.0,
+       "digits": 0.9807692307692307,
+       "must": {},
+       "seconds": 4.784,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.1066,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.081,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 3.4217,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-clean",
+       "cond": "clean",
+       "words": 0.997,
+       "trigrams": 0.9992692347844243,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 60.5925,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-scan",
+       "cond": "scan",
+       "words": 0.9945,
+       "trigrams": 0.9990604447228312,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 61.9043,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-small",
+       "cond": "small",
+       "words": 0.9045,
+       "trigrams": 0.975571562793611,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 46.3863,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-clean",
+       "cond": "clean",
+       "words": 0.9166666666666666,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 10.271,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-scan",
+       "cond": "scan",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 10.1607,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-small",
+       "cond": "small",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.7928,
+       "must_counts": {}
+      }
+     ]
+    },
+    {
+     "index": 5,
+     "reader_set": {
+      "engines": [
+       {
+        "id": "rapidocr",
+        "engine": "rapidocr",
+        "role": "reader",
+        "params": {
+         "rec": "rapid-rec-latin-v6",
+         "marks": "rapid-rec-latin",
+         "use_cls": false,
+         "min_score": 0.5
+        },
+        "models": [
+         "rapid-rec-latin",
+         "rapid-rec-latin-v6",
+         "rapid-cls",
+         "rapid-det-v6"
+        ]
+       },
+       {
+        "id": "tesseract",
+        "engine": "tesseract",
+        "role": "checker",
+        "params": {
+         "lang": "eng",
+         "psm": 3,
+         "timeout_s": 300.0
+        },
+        "models": [
+         "eng"
+        ]
+       }
+      ],
+      "pick": {
+       "rule": "primary_with_floor",
+       "version": 1,
+       "params": {
+        "primary": "rapidocr",
+        "checker": "tesseract",
+        "floor": 0.5,
+        "min_words": 20,
+        "word_conf": 0.8,
+        "min_len": 4
+       }
+      },
+      "fallback": "none"
+     },
+     "engines": 2,
+     "vision": false,
+     "primary_metric": "words",
+     "ok": true,
+     "failed_reads": 0,
+     "metrics": {
+      "words": {
+       "clean": 0.9886,
+       "scan": 0.9842,
+       "small": 0.9713
+      },
+      "trigrams": {
+       "clean": 0.9987,
+       "scan": 0.9988,
+       "small": 0.9958
+      },
+      "digits": {
+       "clean": 1.0,
+       "scan": 1.0,
+       "small": 0.9976
+      }
+     },
+     "must": {},
+     "must_coverage": {},
+     "worst_page": 0.8824,
+     "seconds_per_page": 20.9867,
+     "pages": [
+      {
+       "page": "prose-0-clean",
+       "cond": "clean",
+       "words": 0.9984871406959153,
+       "trigrams": 0.9990645463049579,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.9075,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 24.3656,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 18.9985,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-clean",
+       "cond": "clean",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 24.8154,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-scan",
+       "cond": "scan",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 21.7982,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-small",
+       "cond": "small",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 19.8251,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 26.6651,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 22.6433,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 19.2247,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-clean",
+       "cond": "clean",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.5353,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-scan",
+       "cond": "scan",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 22.0296,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-small",
+       "cond": "small",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 21.8564,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.9861,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.6843,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-small",
+       "cond": "small",
+       "words": 0.9864864864864865,
+       "trigrams": 1.0,
+       "digits": 0.9807692307692307,
+       "must": {},
+       "seconds": 4.3094,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.9442,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.3986,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 3.7437,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-clean",
+       "cond": "clean",
+       "words": 0.997,
+       "trigrams": 0.9992692347844243,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 63.6973,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-scan",
+       "cond": "scan",
+       "words": 0.9945,
+       "trigrams": 0.9990604447228312,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 56.6265,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-small",
+       "cond": "small",
+       "words": 0.9045,
+       "trigrams": 0.975571562793611,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 50.598,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-clean",
+       "cond": "clean",
+       "words": 0.9166666666666666,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 9.932,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-scan",
+       "cond": "scan",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 10.1663,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-small",
+       "cond": "small",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.9302,
+       "must_counts": {}
+      }
+     ]
+    },
+    {
+     "index": 6,
+     "reader_set": {
+      "engines": [
+       {
+        "id": "tesseract",
+        "engine": "tesseract",
+        "role": "reader",
+        "params": {
+         "lang": "eng",
+         "psm": 3,
+         "timeout_s": 300.0
+        },
+        "models": [
+         "eng"
+        ]
+       },
+       {
+        "id": "rapidocr",
+        "engine": "rapidocr",
+        "role": "reader",
+        "params": {
+         "rec": "rapid-rec-latin-v6",
+         "marks": "rapid-rec-latin",
+         "use_cls": false,
+         "min_score": 0.5
+        },
+        "models": [
+         "rapid-rec-latin",
+         "rapid-rec-latin-v6",
+         "rapid-cls",
+         "rapid-det-v6"
+        ]
+       }
+      ],
+      "pick": {
+       "rule": "corroborated_trigrams",
+       "version": 1,
+       "params": {
+        "script": "Latin",
+        "tie_order": [
+         "tesseract",
+         "rapidocr"
+        ],
+        "corroborators": []
+       }
+      },
+      "fallback": "none"
+     },
+     "engines": 2,
+     "vision": false,
+     "primary_metric": "words",
+     "ok": true,
+     "failed_reads": 0,
+     "metrics": {
+      "words": {
+       "clean": 0.984,
+       "scan": 0.984,
+       "small": 0.9716
+      },
+      "trigrams": {
+       "clean": 0.9986,
+       "scan": 0.9986,
+       "small": 0.9957
+      },
+      "digits": {
+       "clean": 1.0,
+       "scan": 1.0,
+       "small": 1.0
+      }
+     },
+     "must": {},
+     "must_coverage": {},
+     "worst_page": 0.8775,
+     "seconds_per_page": 20.828,
+     "pages": [
+      {
+       "page": "prose-0-clean",
+       "cond": "clean",
+       "words": 0.9984871406959153,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 25.478,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-scan",
+       "cond": "scan",
+       "words": 0.9984871406959153,
+       "trigrams": 0.9990645463049579,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 22.7021,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 20.1767,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-clean",
+       "cond": "clean",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.3817,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-scan",
+       "cond": "scan",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 22.3747,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-small",
+       "cond": "small",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 20.2168,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-clean",
+       "cond": "clean",
+       "words": 0.9969558599695586,
+       "trigrams": 0.9980897803247374,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.7445,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 22.1731,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-small",
+       "cond": "small",
+       "words": 0.9939117199391172,
+       "trigrams": 0.9990448901623686,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 19.2037,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-clean",
+       "cond": "clean",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 25.0858,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-scan",
+       "cond": "scan",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 23.8104,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-small",
+       "cond": "small",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 20.6786,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.6422,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.2811,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 3.7474,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.6378,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 5.806,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 4.0559,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-clean",
+       "cond": "clean",
+       "words": 0.997,
+       "trigrams": 0.9992692347844243,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 57.1227,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-scan",
+       "cond": "scan",
+       "words": 0.9945,
+       "trigrams": 0.9990604447228312,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 58.3397,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-small",
+       "cond": "small",
+       "words": 0.9045,
+       "trigrams": 0.975571562793611,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 50.5354,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-clean",
+       "cond": "clean",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 10.7592,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-scan",
+       "cond": "scan",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 11.244,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-small",
+       "cond": "small",
+       "words": 0.8774509803921569,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.674,
+       "must_counts": {}
+      }
+     ]
+    }
+   ]
+  },
+  "win-amd64": {
+   "platform": "win-amd64",
+   "engine_versions": {
+    "rapidocr": "3.10.1",
+    "tesseract": "5.5.4 (tesserocr 2.13.0)"
+   },
+   "steps": {
+    "normalize": [
+     "nfc"
+    ],
+    "repairs": [
+     "lost_marks v1"
+    ],
+    "fills": [
+     "numbers v2",
+     "ids v1"
+    ],
+    "sha256": "4b48d66a8cb8cd46b0c0f2e48e82d70d922d4c62ff79efc820bca3b67e68aadc",
+    "letters": {},
+    "second_script": null
+   },
+   "sets": [
+    {
+     "index": 0,
+     "reader_set": {
+      "engines": [
+       {
+        "id": "tesseract",
+        "engine": "tesseract",
+        "role": "reader",
+        "params": {
+         "lang": "eng",
+         "psm": 3,
+         "timeout_s": 300.0
+        },
+        "models": [
+         "eng"
+        ]
+       },
+       {
+        "id": "rapidocr",
+        "engine": "rapidocr",
+        "role": "checker",
+        "params": {
+         "rec": "rapid-rec-latin-v6",
+         "marks": "rapid-rec-latin",
+         "use_cls": false,
+         "min_score": 0.5
+        },
+        "models": [
+         "rapid-det-v6",
+         "rapid-cls",
+         "rapid-rec-latin-v6",
+         "rapid-rec-latin"
+        ]
+       }
+      ],
+      "pick": {
+       "rule": "primary_with_floor",
+       "version": 1,
+       "params": {
+        "primary": "tesseract",
+        "checker": "rapidocr",
+        "floor": 0.5,
+        "min_words": 20,
+        "word_conf": 0.8,
+        "min_len": 4
+       }
+      },
+      "fallback": "checker"
+     },
+     "engines": 2,
+     "vision": false,
+     "primary_metric": "words",
+     "ok": true,
+     "failed_reads": 0,
+     "metrics": {
+      "words": {
+       "clean": 0.9841,
+       "scan": 0.9804,
+       "small": 0.9706
+      },
+      "trigrams": {
+       "clean": 0.9986,
+       "scan": 0.9938,
+       "small": 0.9956
+      },
+      "digits": {
+       "clean": 1.0,
+       "scan": 1.0,
+       "small": 1.0
+      }
+     },
+     "must": {},
+     "must_coverage": {},
+     "worst_page": 0.8775,
+     "seconds_per_page": 33.1957,
+     "pages": [
+      {
+       "page": "prose-0-clean",
+       "cond": "clean",
+       "words": 0.9984871406959153,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 41.4255,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-scan",
+       "cond": "scan",
+       "words": 0.9984871406959153,
+       "trigrams": 0.9990645463049579,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 38.7623,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-small",
+       "cond": "small",
+       "words": 0.9924357034795764,
+       "trigrams": 0.9987527284066106,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 37.7274,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-clean",
+       "cond": "clean",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 40.3275,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-scan",
+       "cond": "scan",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 37.3606,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-small",
+       "cond": "small",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 35.0014,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-clean",
+       "cond": "clean",
+       "words": 0.9969558599695586,
+       "trigrams": 0.9980897803247374,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 39.6921,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 35.5346,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-small",
+       "cond": "small",
+       "words": 0.9939117199391172,
+       "trigrams": 0.9990448901623686,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 33.1471,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-clean",
+       "cond": "clean",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 38.8337,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-scan",
+       "cond": "scan",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 37.9526,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-small",
+       "cond": "small",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 35.9837,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 9.4321,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.2812,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.9672,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.0873,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.9048,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 5.9522,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-clean",
+       "cond": "clean",
+       "words": 0.9985,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 92.7854,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-scan",
+       "cond": "scan",
+       "words": 0.9655,
+       "trigrams": 0.960329888297317,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 84.9414,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-small",
+       "cond": "small",
+       "words": 0.9045,
+       "trigrams": 0.975571562793611,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 78.0257,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-clean",
+       "cond": "clean",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 15.15,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-scan",
+       "cond": "scan",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 14.4235,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-small",
+       "cond": "small",
+       "words": 0.8774509803921569,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 12.9973,
+       "must_counts": {}
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "reader_set": {
+      "engines": [
+       {
+        "id": "tesseract",
+        "engine": "tesseract",
+        "role": "reader",
+        "params": {
+         "lang": "eng",
+         "psm": 3,
+         "timeout_s": 300.0
+        },
+        "models": [
+         "eng"
+        ]
+       },
+       {
+        "id": "rapidocr",
+        "engine": "rapidocr",
+        "role": "checker",
+        "params": {
+         "rec": "rapid-rec-latin-v6",
+         "marks": "rapid-rec-latin",
+         "use_cls": false,
+         "min_score": 0.5
+        },
+        "models": [
+         "rapid-rec-latin",
+         "rapid-rec-latin-v6",
+         "rapid-cls",
+         "rapid-det-v6"
+        ]
+       }
+      ],
+      "pick": {
+       "rule": "single",
+       "version": 1,
+       "params": {
+        "reader": "tesseract"
+       }
+      },
+      "fallback": "none"
+     },
+     "engines": 2,
+     "vision": false,
+     "primary_metric": "words",
+     "ok": true,
+     "failed_reads": 0,
+     "metrics": {
+      "words": {
+       "clean": 0.9841,
+       "scan": 0.9804,
+       "small": 0.8756
+      },
+      "trigrams": {
+       "clean": 0.9986,
+       "scan": 0.9938,
+       "small": 0.9189
+      },
+      "digits": {
+       "clean": 1.0,
+       "scan": 1.0,
+       "small": 0.9655
+      }
+     },
+     "must": {},
+     "must_coverage": {},
+     "worst_page": 0.1445,
+     "seconds_per_page": 35.8273,
+     "pages": [
+      {
+       "page": "prose-0-clean",
+       "cond": "clean",
+       "words": 0.9984871406959153,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 40.3498,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-scan",
+       "cond": "scan",
+       "words": 0.9984871406959153,
+       "trigrams": 0.9990645463049579,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 38.5985,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-small",
+       "cond": "small",
+       "words": 0.9924357034795764,
+       "trigrams": 0.9987527284066106,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.0187,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-clean",
+       "cond": "clean",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 39.5307,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-scan",
+       "cond": "scan",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 37.2015,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-small",
+       "cond": "small",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.5337,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-clean",
+       "cond": "clean",
+       "words": 0.9969558599695586,
+       "trigrams": 0.9980897803247374,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 41.4211,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 37.8682,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-small",
+       "cond": "small",
+       "words": 0.9939117199391172,
+       "trigrams": 0.9990448901623686,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 38.0711,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-clean",
+       "cond": "clean",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 39.189,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-scan",
+       "cond": "scan",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 39.6034,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-small",
+       "cond": "small",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 37.5707,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 10.0926,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.8454,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.1751,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.9724,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.5555,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.4977,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-clean",
+       "cond": "clean",
+       "words": 0.9985,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 108.6991,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-scan",
+       "cond": "scan",
+       "words": 0.9655,
+       "trigrams": 0.960329888297317,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 100.9449,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-small",
+       "cond": "small",
+       "words": 0.1445,
+       "trigrams": 0.3622507568639733,
+       "digits": 0.7241379310344828,
+       "must": {},
+       "seconds": 92.4414,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-clean",
+       "cond": "clean",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 16.1021,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-scan",
+       "cond": "scan",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 15.6204,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-small",
+       "cond": "small",
+       "words": 0.8774509803921569,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 13.9526,
+       "must_counts": {}
+      }
+     ]
+    },
+    {
+     "index": 2,
+     "reader_set": {
+      "engines": [
+       {
+        "id": "tesseract",
+        "engine": "tesseract",
+        "role": "reader",
+        "params": {
+         "lang": "eng",
+         "psm": 3,
+         "timeout_s": 300.0
+        },
+        "models": [
+         "eng"
+        ]
+       },
+       {
+        "id": "rapidocr",
+        "engine": "rapidocr",
+        "role": "checker",
+        "params": {
+         "rec": "rapid-rec-latin-v6",
+         "marks": "rapid-rec-latin",
+         "use_cls": false,
+         "min_score": 0.5
+        },
+        "models": [
+         "rapid-rec-latin",
+         "rapid-rec-latin-v6",
+         "rapid-cls",
+         "rapid-det-v6"
+        ]
+       }
+      ],
+      "pick": {
+       "rule": "primary_with_floor",
+       "version": 1,
+       "params": {
+        "primary": "tesseract",
+        "checker": "rapidocr",
+        "floor": 0.5,
+        "min_words": 20,
+        "word_conf": 0.8,
+        "min_len": 4
+       }
+      },
+      "fallback": "none"
+     },
+     "engines": 2,
+     "vision": false,
+     "primary_metric": "words",
+     "ok": true,
+     "failed_reads": 0,
+     "metrics": {
+      "words": {
+       "clean": 0.9841,
+       "scan": 0.9804,
+       "small": 0.8756
+      },
+      "trigrams": {
+       "clean": 0.9986,
+       "scan": 0.9938,
+       "small": 0.9189
+      },
+      "digits": {
+       "clean": 1.0,
+       "scan": 1.0,
+       "small": 0.9655
+      }
+     },
+     "must": {},
+     "must_coverage": {},
+     "worst_page": 0.1445,
+     "seconds_per_page": 35.0502,
+     "pages": [
+      {
+       "page": "prose-0-clean",
+       "cond": "clean",
+       "words": 0.9984871406959153,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 53.1321,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-scan",
+       "cond": "scan",
+       "words": 0.9984871406959153,
+       "trigrams": 0.9990645463049579,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 49.6364,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-small",
+       "cond": "small",
+       "words": 0.9924357034795764,
+       "trigrams": 0.9987527284066106,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 44.1497,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-clean",
+       "cond": "clean",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 50.9477,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-scan",
+       "cond": "scan",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.8087,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-small",
+       "cond": "small",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 35.0027,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-clean",
+       "cond": "clean",
+       "words": 0.9969558599695586,
+       "trigrams": 0.9980897803247374,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 40.4948,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 35.98,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-small",
+       "cond": "small",
+       "words": 0.9939117199391172,
+       "trigrams": 0.9990448901623686,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.1128,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-clean",
+       "cond": "clean",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 38.6432,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-scan",
+       "cond": "scan",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 37.7,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-small",
+       "cond": "small",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 35.0893,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 9.118,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.2968,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.7516,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.2368,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.179,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.4642,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-clean",
+       "cond": "clean",
+       "words": 0.9985,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 93.4112,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-scan",
+       "cond": "scan",
+       "words": 0.9655,
+       "trigrams": 0.960329888297317,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 84.8094,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-small",
+       "cond": "small",
+       "words": 0.1445,
+       "trigrams": 0.3622507568639733,
+       "digits": 0.7241379310344828,
+       "must": {},
+       "seconds": 78.3157,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-clean",
+       "cond": "clean",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 15.6928,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-scan",
+       "cond": "scan",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 15.0458,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-small",
+       "cond": "small",
+       "words": 0.8774509803921569,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 13.1872,
+       "must_counts": {}
+      }
+     ]
+    },
+    {
+     "index": 3,
+     "reader_set": {
+      "engines": [
+       {
+        "id": "rapidocr",
+        "engine": "rapidocr",
+        "role": "reader",
+        "params": {
+         "rec": "rapid-rec-latin-v6",
+         "marks": "rapid-rec-latin",
+         "use_cls": false,
+         "min_score": 0.5
+        },
+        "models": [
+         "rapid-rec-latin",
+         "rapid-rec-latin-v6",
+         "rapid-cls",
+         "rapid-det-v6"
+        ]
+       }
+      ],
+      "pick": {
+       "rule": "single",
+       "version": 1,
+       "params": {
+        "reader": "rapidocr"
+       }
+      },
+      "fallback": "none"
+     },
+     "engines": 1,
+     "vision": false,
+     "primary_metric": "words",
+     "ok": true,
+     "failed_reads": 0,
+     "metrics": {
+      "words": {
+       "clean": 0.9886,
+       "scan": 0.9842,
+       "small": 0.9696
+      },
+      "trigrams": {
+       "clean": 0.9987,
+       "scan": 0.9988,
+       "small": 0.9958
+      },
+      "digits": {
+       "clean": 1.0,
+       "scan": 1.0,
+       "small": 0.9952
+      }
+     },
+     "must": {},
+     "must_coverage": {},
+     "worst_page": 0.8824,
+     "seconds_per_page": 31.3432,
+     "pages": [
+      {
+       "page": "prose-0-clean",
+       "cond": "clean",
+       "words": 0.9984871406959153,
+       "trigrams": 0.9990645463049579,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 37.1079,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 34.5351,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 34.3582,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-clean",
+       "cond": "clean",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 35.6089,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-scan",
+       "cond": "scan",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 37.3641,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-small",
+       "cond": "small",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 37.2173,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 39.3728,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.8893,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 34.009,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-clean",
+       "cond": "clean",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 35.7075,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-scan",
+       "cond": "scan",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 35.4056,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-small",
+       "cond": "small",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.2988,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.817,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.7974,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-small",
+       "cond": "small",
+       "words": 0.972972972972973,
+       "trigrams": 1.0,
+       "digits": 0.9615384615384616,
+       "must": {},
+       "seconds": 7.3888,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.6997,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.4717,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.1117,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-clean",
+       "cond": "clean",
+       "words": 0.997,
+       "trigrams": 0.9992692347844243,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 83.3529,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-scan",
+       "cond": "scan",
+       "words": 0.9945,
+       "trigrams": 0.9990604447228312,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 77.8369,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-small",
+       "cond": "small",
+       "words": 0.9045,
+       "trigrams": 0.975571562793611,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 73.3124,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-clean",
+       "cond": "clean",
+       "words": 0.9166666666666666,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 13.6498,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-scan",
+       "cond": "scan",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 12.9879,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-small",
+       "cond": "small",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 11.936,
+       "must_counts": {}
+      }
+     ]
+    },
+    {
+     "index": 4,
+     "reader_set": {
+      "engines": [
+       {
+        "id": "rapidocr",
+        "engine": "rapidocr",
+        "role": "reader",
+        "params": {
+         "rec": "rapid-rec-latin-v6",
+         "marks": "rapid-rec-latin",
+         "use_cls": false,
+         "min_score": 0.5
+        },
+        "models": [
+         "rapid-rec-latin",
+         "rapid-rec-latin-v6",
+         "rapid-cls",
+         "rapid-det-v6"
+        ]
+       },
+       {
+        "id": "tesseract",
+        "engine": "tesseract",
+        "role": "checker",
+        "params": {
+         "lang": "eng",
+         "psm": 3,
+         "timeout_s": 300.0
+        },
+        "models": [
+         "eng"
+        ]
+       }
+      ],
+      "pick": {
+       "rule": "single",
+       "version": 1,
+       "params": {
+        "reader": "rapidocr"
+       }
+      },
+      "fallback": "none"
+     },
+     "engines": 2,
+     "vision": false,
+     "primary_metric": "words",
+     "ok": true,
+     "failed_reads": 0,
+     "metrics": {
+      "words": {
+       "clean": 0.9886,
+       "scan": 0.9842,
+       "small": 0.9713
+      },
+      "trigrams": {
+       "clean": 0.9987,
+       "scan": 0.9988,
+       "small": 0.9958
+      },
+      "digits": {
+       "clean": 1.0,
+       "scan": 1.0,
+       "small": 0.9976
+      }
+     },
+     "must": {},
+     "must_coverage": {},
+     "worst_page": 0.8824,
+     "seconds_per_page": 33.2721,
+     "pages": [
+      {
+       "page": "prose-0-clean",
+       "cond": "clean",
+       "words": 0.9984871406959153,
+       "trigrams": 0.9990645463049579,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 41.5977,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 38.787,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 37.074,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-clean",
+       "cond": "clean",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 40.2888,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-scan",
+       "cond": "scan",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 37.3913,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-small",
+       "cond": "small",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 34.8896,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 40.7115,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.2029,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 33.5878,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-clean",
+       "cond": "clean",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 38.2281,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-scan",
+       "cond": "scan",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 38.2358,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-small",
+       "cond": "small",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.6448,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 10.2119,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.5239,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-small",
+       "cond": "small",
+       "words": 0.9864864864864865,
+       "trigrams": 1.0,
+       "digits": 0.9807692307692307,
+       "must": {},
+       "seconds": 7.0715,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.5923,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.0062,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.0668,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-clean",
+       "cond": "clean",
+       "words": 0.997,
+       "trigrams": 0.9992692347844243,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 92.5945,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-scan",
+       "cond": "scan",
+       "words": 0.9945,
+       "trigrams": 0.9990604447228312,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 84.4414,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-small",
+       "cond": "small",
+       "words": 0.9045,
+       "trigrams": 0.975571562793611,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 76.9015,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-clean",
+       "cond": "clean",
+       "words": 0.9166666666666666,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 14.8023,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-scan",
+       "cond": "scan",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 14.3724,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-small",
+       "cond": "small",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 13.3072,
+       "must_counts": {}
+      }
+     ]
+    },
+    {
+     "index": 5,
+     "reader_set": {
+      "engines": [
+       {
+        "id": "rapidocr",
+        "engine": "rapidocr",
+        "role": "reader",
+        "params": {
+         "rec": "rapid-rec-latin-v6",
+         "marks": "rapid-rec-latin",
+         "use_cls": false,
+         "min_score": 0.5
+        },
+        "models": [
+         "rapid-rec-latin",
+         "rapid-rec-latin-v6",
+         "rapid-cls",
+         "rapid-det-v6"
+        ]
+       },
+       {
+        "id": "tesseract",
+        "engine": "tesseract",
+        "role": "checker",
+        "params": {
+         "lang": "eng",
+         "psm": 3,
+         "timeout_s": 300.0
+        },
+        "models": [
+         "eng"
+        ]
+       }
+      ],
+      "pick": {
+       "rule": "primary_with_floor",
+       "version": 1,
+       "params": {
+        "primary": "rapidocr",
+        "checker": "tesseract",
+        "floor": 0.5,
+        "min_words": 20,
+        "word_conf": 0.8,
+        "min_len": 4
+       }
+      },
+      "fallback": "none"
+     },
+     "engines": 2,
+     "vision": false,
+     "primary_metric": "words",
+     "ok": true,
+     "failed_reads": 0,
+     "metrics": {
+      "words": {
+       "clean": 0.9886,
+       "scan": 0.9842,
+       "small": 0.9713
+      },
+      "trigrams": {
+       "clean": 0.9987,
+       "scan": 0.9988,
+       "small": 0.9958
+      },
+      "digits": {
+       "clean": 1.0,
+       "scan": 1.0,
+       "small": 0.9976
+      }
+     },
+     "must": {},
+     "must_coverage": {},
+     "worst_page": 0.8824,
+     "seconds_per_page": 32.4889,
+     "pages": [
+      {
+       "page": "prose-0-clean",
+       "cond": "clean",
+       "words": 0.9984871406959153,
+       "trigrams": 0.9990645463049579,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 39.8596,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 37.4576,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.0039,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-clean",
+       "cond": "clean",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 38.7021,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-scan",
+       "cond": "scan",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 35.8635,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-small",
+       "cond": "small",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 33.7204,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 38.9656,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.3722,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 32.5082,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-clean",
+       "cond": "clean",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.4388,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-scan",
+       "cond": "scan",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.5031,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-small",
+       "cond": "small",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 34.4675,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 9.5583,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.143,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-small",
+       "cond": "small",
+       "words": 0.9864864864864865,
+       "trigrams": 1.0,
+       "digits": 0.9807692307692307,
+       "must": {},
+       "seconds": 6.7536,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.275,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.9656,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 5.8881,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-clean",
+       "cond": "clean",
+       "words": 0.997,
+       "trigrams": 0.9992692347844243,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 92.0881,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-scan",
+       "cond": "scan",
+       "words": 0.9945,
+       "trigrams": 0.9990604447228312,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 84.1443,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-small",
+       "cond": "small",
+       "words": 0.9045,
+       "trigrams": 0.975571562793611,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 76.9986,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-clean",
+       "cond": "clean",
+       "words": 0.9166666666666666,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 15.0676,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-scan",
+       "cond": "scan",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 14.6327,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-small",
+       "cond": "small",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 13.3566,
+       "must_counts": {}
+      }
+     ]
+    },
+    {
+     "index": 6,
+     "reader_set": {
+      "engines": [
+       {
+        "id": "tesseract",
+        "engine": "tesseract",
+        "role": "reader",
+        "params": {
+         "lang": "eng",
+         "psm": 3,
+         "timeout_s": 300.0
+        },
+        "models": [
+         "eng"
+        ]
+       },
+       {
+        "id": "rapidocr",
+        "engine": "rapidocr",
+        "role": "reader",
+        "params": {
+         "rec": "rapid-rec-latin-v6",
+         "marks": "rapid-rec-latin",
+         "use_cls": false,
+         "min_score": 0.5
+        },
+        "models": [
+         "rapid-rec-latin",
+         "rapid-rec-latin-v6",
+         "rapid-cls",
+         "rapid-det-v6"
+        ]
+       }
+      ],
+      "pick": {
+       "rule": "corroborated_trigrams",
+       "version": 1,
+       "params": {
+        "script": "Latin",
+        "tie_order": [
+         "tesseract",
+         "rapidocr"
+        ],
+        "corroborators": []
+       }
+      },
+      "fallback": "none"
+     },
+     "engines": 2,
+     "vision": false,
+     "primary_metric": "words",
+     "ok": true,
+     "failed_reads": 0,
+     "metrics": {
+      "words": {
+       "clean": 0.984,
+       "scan": 0.984,
+       "small": 0.9716
+      },
+      "trigrams": {
+       "clean": 0.9986,
+       "scan": 0.9986,
+       "small": 0.9957
+      },
+      "digits": {
+       "clean": 1.0,
+       "scan": 1.0,
+       "small": 1.0
+      }
+     },
+     "must": {},
+     "must_coverage": {},
+     "worst_page": 0.8775,
+     "seconds_per_page": 32.6524,
+     "pages": [
+      {
+       "page": "prose-0-clean",
+       "cond": "clean",
+       "words": 0.9984871406959153,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 39.3908,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-scan",
+       "cond": "scan",
+       "words": 0.9984871406959153,
+       "trigrams": 0.9990645463049579,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 37.1826,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 35.4137,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-clean",
+       "cond": "clean",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 38.4615,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-scan",
+       "cond": "scan",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.1389,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-1-small",
+       "cond": "small",
+       "words": 0.9985422740524781,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 35.4576,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-clean",
+       "cond": "clean",
+       "words": 0.9969558599695586,
+       "trigrams": 0.9980897803247374,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 39.8879,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.3728,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-2-small",
+       "cond": "small",
+       "words": 0.9939117199391172,
+       "trigrams": 0.9990448901623686,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 35.4827,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-clean",
+       "cond": "clean",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.2473,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-scan",
+       "cond": "scan",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 36.5822,
+       "must_counts": {}
+      },
+      {
+       "page": "prose-3-small",
+       "cond": "small",
+       "words": 0.9983388704318937,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 34.5598,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.8943,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.1529,
+       "must_counts": {}
+      },
+      {
+       "page": "form-0-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 6.5895,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-clean",
+       "cond": "clean",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 8.0711,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-scan",
+       "cond": "scan",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 7.8338,
+       "must_counts": {}
+      },
+      {
+       "page": "form-1-small",
+       "cond": "small",
+       "words": 1.0,
+       "trigrams": 1.0,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 5.8637,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-clean",
+       "cond": "clean",
+       "words": 0.997,
+       "trigrams": 0.9992692347844243,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 91.7614,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-scan",
+       "cond": "scan",
+       "words": 0.9945,
+       "trigrams": 0.9990604447228312,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 84.5567,
+       "must_counts": {}
+      },
+      {
+       "page": "microprint-0-small",
+       "cond": "small",
+       "words": 0.9045,
+       "trigrams": 0.975571562793611,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 77.7839,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-clean",
+       "cond": "clean",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 15.2334,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-scan",
+       "cond": "scan",
+       "words": 0.8823529411764706,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 14.471,
+       "must_counts": {}
+      },
+      {
+       "page": "mixed_script-0-small",
+       "cond": "small",
+       "words": 0.8774509803921569,
+       "trigrams": 0.9910614525139665,
+       "digits": 1.0,
+       "must": {},
+       "seconds": 13.269,
+       "must_counts": {}
+      }
+     ]
+    }
+   ]
   }
  }
 }

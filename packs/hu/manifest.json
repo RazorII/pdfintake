@@ -384,13 +384,13 @@
         "metrics": {
           "words": [
             0.9747,
-            0.9687,
-            0.9543
+            0.969,
+            0.9545
           ],
           "trigrams": [
             0.9985,
-            0.9956,
-            0.9878
+            0.9957,
+            0.988
           ],
           "digits": [
             0.9679,
@@ -404,15 +404,15 @@
           ],
           "must-double-acute": [
             0.9969,
-            0.9283,
-            0.7761
+            0.9408,
+            0.7876
           ]
         },
         "worst_page": 0.8323,
-        "seconds_per_page": 6.5874,
+        "seconds_per_page": 7.5568,
         "selection": {
           "policy": "maximin-v2",
-          "margin": -0.0032,
+          "margin": -0.0034,
           "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
         }
       },
@@ -420,13 +420,13 @@
         "metrics": {
           "words": [
             0.9747,
-            0.9689,
-            0.9544
+            0.9691,
+            0.9546
           ],
           "trigrams": [
             0.9985,
-            0.9957,
-            0.988
+            0.9958,
+            0.9881
           ],
           "digits": [
             0.9679,
@@ -440,15 +440,15 @@
           ],
           "must-double-acute": [
             0.9969,
-            0.9315,
-            0.7731
+            0.9439,
+            0.7846
           ]
         },
         "worst_page": 0.8323,
-        "seconds_per_page": 33.4012,
+        "seconds_per_page": 35.3751,
         "selection": {
           "policy": "maximin-v2",
-          "margin": -0.0034,
+          "margin": -0.0036,
           "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
         }
       },
@@ -456,13 +456,13 @@
         "metrics": {
           "words": [
             0.9747,
-            0.9689,
-            0.9544
+            0.9691,
+            0.9546
           ],
           "trigrams": [
             0.9985,
-            0.9957,
-            0.988
+            0.9958,
+            0.9881
           ],
           "digits": [
             0.9679,
@@ -476,15 +476,15 @@
           ],
           "must-double-acute": [
             0.9969,
-            0.9315,
-            0.7731
+            0.9439,
+            0.7846
           ]
         },
         "worst_page": 0.8323,
-        "seconds_per_page": 46.9372,
+        "seconds_per_page": 22.2426,
         "selection": {
           "policy": "maximin-v2",
-          "margin": -0.0034,
+          "margin": -0.0036,
           "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
         }
       }

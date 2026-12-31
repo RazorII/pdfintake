@@ -117,6 +117,66 @@
           "policy": "maximin-v2",
           "margin": 0.0
         }
+      },
+      "linux-x86_64": {
+        "metrics": {
+          "words": [
+            0.9869,
+            0.9818,
+            0.9744
+          ],
+          "trigrams": [
+            0.9989,
+            0.998,
+            0.9961
+          ],
+          "digits": [
+            1.0,
+            1.0,
+            0.9972
+          ],
+          "must-accents": [
+            1.0,
+            0.9977,
+            0.9975
+          ]
+        },
+        "worst_page": 0.8775,
+        "seconds_per_page": 21.8369,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": 0.018
+        }
+      },
+      "win-amd64": {
+        "metrics": {
+          "words": [
+            0.9869,
+            0.9818,
+            0.9744
+          ],
+          "trigrams": [
+            0.9989,
+            0.998,
+            0.9961
+          ],
+          "digits": [
+            1.0,
+            1.0,
+            0.9972
+          ],
+          "must-accents": [
+            1.0,
+            0.9977,
+            0.9975
+          ]
+        },
+        "worst_page": 0.8775,
+        "seconds_per_page": 30.6859,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": 0.018
+        }
       }
     }
   },

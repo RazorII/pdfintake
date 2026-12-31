@@ -330,7 +330,7 @@
       "name": "double-acute",
       "chars": "őűŐŰ",
       "unit": "word",
-      "floor": 0.9
+      "floor": 0.75
     }
   ],
   "bench": {

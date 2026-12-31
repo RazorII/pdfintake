@@ -276,12 +276,12 @@ Every step adds from the checker's read, or since 0.6.1 from the read of the use
 | `source` | use_ref | yes |  |  |
 | `table` | char_table | yes |  |  |
 
-**`foreign_letters` v`1`** (since 0.6.1). For a reader with one alphabet for many languages, which now and then writes a letter the page's languages don't have: PP-OCRv6 writes the Hungarian `ő` as `õ` or `ô`. Each form in the `table` becomes the letter it stands for, with no second read needed. It runs only on a page whose detected languages are all in `languages`, and leaves a word alone that holds any other accented letter not in `own`, so most foreign names and quotes stay. A foreign word whose only accents are such forms (`août`) is changed too. Count in the record: `fixed`.
+**`foreign_letters` v`1`** (since 0.6.1). For a reader with one alphabet for many languages, which now and then writes a letter the page's languages don't have: PP-OCRv6 writes the Hungarian `ő` as `õ` or `ô`. Each form in the `table` becomes the letter it stands for, with no second read needed. It runs only on a page whose detected languages are all in `languages`, and leaves a word alone that holds an accented letter in neither `own` nor the `table`. A capitalised word changes only if all its forms are in `names`, so a name like `Rhône` can stay; a word all in capitals changes like any other. A foreign word whose accents are all such forms or in `own` (`août`, `côté`) is changed too. Count in the record: `fixed`.
 
 | Parameter | Kind | Required | Default | Allowed |
 |---|---|---|---|---|
 | `table` | char_table | yes |  |  |
-| `languages` | str_list | yes |  | 1 to 4 language codes, `[a-z]{2,3}`, none of which has the forms |
+| `languages` | str_list | yes |  | 1 to 4 language codes, `[a-z]{2,3}`; name only languages that don't have the forms |
 | `own` | str | no | `""` | the languages' other accented letters, up to 40 |
 | `names` | str | no | `""` | the forms also changed in a capitalised word, up to 40 letters |
 

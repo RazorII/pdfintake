@@ -246,7 +246,38 @@ def test_second_recogniser_gives_only_the_marks(tmp_path: Path, monkeypatch: pyt
     # The number stays the first reader's, and a second read below min_score gives nothing.
     assert [ln.text for ln in read.lines] == ["sagte „Hallo 28", "und Tschau", "¡Hola"]
     assert read.meta["marks"] == "rapid-rec-latin"
-    assert calls == [("main", 3), ("second", 3)]             # the same crops, and the page's lines found once
+    assert sorted(calls) == [("main", 3), ("second", 3)]     # the same crops, and the page's lines found once
+
+
+def test_the_two_recognisers_read_side_by_side(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import threading
+    _fake_reader(monkeypatch, {"main": (("sagte Hallo", 0.9),), "second": (("sagte „Hallo", 0.9),)})
+    fake, met = rapid._rapidocr(), threading.Barrier(2)
+    alone = fake.recognize_txt
+
+    def meets(self: Any, crops: list) -> Any:
+        met.wait(timeout=20)                                 # breaks unless the other one is reading too
+        return alone(self, crops)
+
+    monkeypatch.setattr(fake, "recognize_txt", meets)
+    page, _ = _text_page(tmp_path)
+    assert [ln.text for ln in _read(_marked_session(), page).lines] == ["sagte „Hallo"]
+
+
+def test_second_recogniser_that_fails_fails_the_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _fake_reader(monkeypatch, {"main": (("sagte Hallo", 0.9),), "second": (("sagte „Hallo", 0.9),)})
+    fake = rapid._rapidocr()
+    alone = fake.recognize_txt
+
+    def breaks(self: Any, crops: list) -> Any:
+        if self.rec == "second":
+            raise RuntimeError("the second one broke")
+        return alone(self, crops)
+
+    monkeypatch.setattr(fake, "recognize_txt", breaks)
+    page, _ = _text_page(tmp_path)
+    read = _read(_marked_session(), page)
+    assert read.status == "failed" and "the second one broke" in read.error
 
 
 def test_a_later_recogniser_writes_signs_the_text_layer_has(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

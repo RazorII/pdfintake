@@ -365,7 +365,22 @@ class _Session:
         first = self._ocr.recognize_txt
 
         def both(crops: Any) -> Any:
-            out, extra = first(crops), second.recognize_txt(crops)
+            box: dict[str, Any] = {}
+
+            def work() -> None:
+                try:
+                    box["out"] = second.recognize_txt(crops)
+                except BaseException as exc:  # raised again below
+                    box["error"] = exc
+
+            # Side by side: each read is the same as alone, and the page takes about as long as with one recogniser.
+            worker = threading.Thread(target=work, name=f"rapidocr-{self.use_id}-marks", daemon=True)
+            worker.start()
+            out = first(crops)
+            worker.join()
+            if "error" in box:
+                raise box["error"]
+            extra = box["out"]
             out.txts = tuple(marks_from_same_line(t, o) if _conf(c) >= min_score else t
                              for t, o, c in zip(out.txts, extra.txts, extra.scores, strict=True))
             return out

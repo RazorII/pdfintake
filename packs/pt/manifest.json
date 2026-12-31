@@ -112,7 +112,7 @@
   "fills": [
     {
       "name": "numbers",
-      "version": 2
+      "version": 3
     },
     {
       "name": "ids",
@@ -162,69 +162,7 @@
           ]
         },
         "worst_page": 0.8737,
-        "seconds_per_page": 4.267,
-        "selection": {
-          "policy": "maximin-v2",
-          "margin": 0.0,
-          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
-        }
-      },
-      "linux-x86_64": {
-        "metrics": {
-          "words": [
-            0.9866,
-            0.9794,
-            0.972
-          ],
-          "trigrams": [
-            0.9988,
-            0.9982,
-            0.9938
-          ],
-          "digits": [
-            0.9979,
-            0.9871,
-            0.9915
-          ],
-          "must-accents": [
-            1.0,
-            0.9972,
-            0.9826
-          ]
-        },
-        "worst_page": 0.8737,
-        "seconds_per_page": 26.5352,
-        "selection": {
-          "policy": "maximin-v2",
-          "margin": 0.0,
-          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
-        }
-      },
-      "win-amd64": {
-        "metrics": {
-          "words": [
-            0.9866,
-            0.9794,
-            0.972
-          ],
-          "trigrams": [
-            0.9988,
-            0.9982,
-            0.9938
-          ],
-          "digits": [
-            0.9979,
-            0.9871,
-            0.9915
-          ],
-          "must-accents": [
-            1.0,
-            0.9972,
-            0.9826
-          ]
-        },
-        "worst_page": 0.8737,
-        "seconds_per_page": 33.2217,
+        "seconds_per_page": 5.8507,
         "selection": {
           "policy": "maximin-v2",
           "margin": 0.0,

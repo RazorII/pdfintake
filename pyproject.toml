@@ -37,7 +37,7 @@ dependencies = [
   "numpy>=2.0,<3",
   "onnxruntime>=1.31,<2",
   "opencv-python-headless<6",
-  "pdfintake-data-en @ https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_data_en-1.1.0-py3-none-any.whl#sha256=1f60343eb4d8168c242a53ce0677260568a9e3ae41e85fcc451b7bcf9a296d73",
+  "pdfintake-data-en @ https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_data_en-1.1.0-py3-none-any.whl#sha256=684899f0b25dea3f30eda85051728ed663cc322a9f6b7d2c0f7044b0ab9b3fce",
   "pikepdf>=10.17,<11",
   "pillow>=13,<14",
   "pillow-heif>=1.8,<2",

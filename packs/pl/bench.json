@@ -19,10 +19,10 @@
      "lost_marks v1"
     ],
     "fills": [
-     "numbers v2",
+     "numbers v3",
      "ids v1"
     ],
-    "sha256": "59773a59a53e778033abbf80b15bc1dcbb9a03c69144f348f0ffd17d30faa8e7",
+    "sha256": "fb5f3c3f67cab6c0021255de3495767f1bd4c55fa11878c3d0c2adf09d383407",
     "letters": {
      "ogonek-kreska": "f1057dc6104a253eb2e98f5b921fdfe61324148c9875c0b389b49276c965020c"
     },
@@ -133,7 +133,7 @@
       }
      },
      "worst_page": 0.8339,
-     "seconds_per_page": 6.0746,
+     "seconds_per_page": 6.4039,
      "pages": [
       {
        "page": "prose-0-clean",
@@ -144,7 +144,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.0563,
+       "seconds": 6.9818,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -162,7 +162,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.34,
+       "seconds": 6.2209,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -180,7 +180,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.6432,
+       "seconds": 5.2143,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -198,7 +198,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.9377,
+       "seconds": 6.8928,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -216,7 +216,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.468,
+       "seconds": 7.1797,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -234,7 +234,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.7579,
+       "seconds": 6.0886,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -252,7 +252,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.1728,
+       "seconds": 8.3005,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -270,7 +270,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.0871,
+       "seconds": 6.552,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -288,7 +288,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.484,
+       "seconds": 5.2754,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -306,7 +306,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.1213,
+       "seconds": 7.1017,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -324,7 +324,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.4098,
+       "seconds": 6.8241,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -342,7 +342,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.868,
+       "seconds": 6.6941,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -360,7 +360,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.6607,
+       "seconds": 2.1021,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -378,7 +378,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.5497,
+       "seconds": 1.8956,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -396,7 +396,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.1673,
+       "seconds": 1.3788,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -414,7 +414,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.6157,
+       "seconds": 1.9923,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -432,7 +432,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.5025,
+       "seconds": 1.7699,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -450,7 +450,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.0114,
+       "seconds": 1.0934,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -468,7 +468,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 21.2496,
+       "seconds": 22.97,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -486,7 +486,7 @@
        "must": {
         "ogonek-kreska": 0.9937
        },
-       "seconds": 16.6516,
+       "seconds": 18.1921,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -504,7 +504,7 @@
        "must": {
         "ogonek-kreska": 0.866
        },
-       "seconds": 16.0739,
+       "seconds": 15.4492,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -522,7 +522,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.6725,
+       "seconds": 2.6253,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -540,7 +540,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.4264,
+       "seconds": 2.9729,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -558,7 +558,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.8621,
+       "seconds": 1.9259,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -681,7 +681,7 @@
       }
      },
      "worst_page": 0.1016,
-     "seconds_per_page": 6.078,
+     "seconds_per_page": 6.0223,
      "pages": [
       {
        "page": "prose-0-clean",
@@ -692,7 +692,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.8787,
+       "seconds": 6.8912,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -710,7 +710,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.2122,
+       "seconds": 6.5879,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -728,7 +728,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.5606,
+       "seconds": 5.2046,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -746,7 +746,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.8744,
+       "seconds": 7.2695,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -764,7 +764,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.4762,
+       "seconds": 6.4865,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -782,7 +782,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.7711,
+       "seconds": 5.4448,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -800,7 +800,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.2543,
+       "seconds": 7.2025,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -818,7 +818,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.25,
+       "seconds": 6.049,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -836,7 +836,7 @@
        "must": {
         "ogonek-kreska": 0.9948
        },
-       "seconds": 5.6418,
+       "seconds": 4.8504,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -854,7 +854,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.0752,
+       "seconds": 6.8131,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -872,7 +872,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.4199,
+       "seconds": 6.4495,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -890,7 +890,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.9023,
+       "seconds": 6.0336,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -908,7 +908,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.6256,
+       "seconds": 1.9024,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -926,7 +926,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.5443,
+       "seconds": 1.7649,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -944,7 +944,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.1682,
+       "seconds": 1.2014,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -962,7 +962,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.6049,
+       "seconds": 2.1149,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -980,7 +980,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.4807,
+       "seconds": 1.8098,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -998,7 +998,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.0333,
+       "seconds": 1.1841,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -1016,7 +1016,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 21.2562,
+       "seconds": 21.2013,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -1034,7 +1034,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 16.5854,
+       "seconds": 16.4272,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -1052,7 +1052,7 @@
        "must": {
         "ogonek-kreska": 0.8947
        },
-       "seconds": 16.2823,
+       "seconds": 14.813,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -1077,7 +1077,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.6747,
+       "seconds": 2.5553,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -1095,7 +1095,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.4391,
+       "seconds": 2.6273,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -1113,7 +1113,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.8612,
+       "seconds": 1.6521,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -1241,7 +1241,7 @@
       }
      },
      "worst_page": 0.1016,
-     "seconds_per_page": 6.0651,
+     "seconds_per_page": 6.1615,
      "pages": [
       {
        "page": "prose-0-clean",
@@ -1252,7 +1252,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.9679,
+       "seconds": 6.5977,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -1270,7 +1270,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.2908,
+       "seconds": 5.645,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -1288,7 +1288,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.515,
+       "seconds": 5.02,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -1306,7 +1306,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.7819,
+       "seconds": 6.5046,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -1324,7 +1324,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.46,
+       "seconds": 7.1776,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -1342,7 +1342,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.7402,
+       "seconds": 6.0779,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -1360,7 +1360,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.2033,
+       "seconds": 7.3863,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -1378,7 +1378,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.1654,
+       "seconds": 5.9458,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -1396,7 +1396,7 @@
        "must": {
         "ogonek-kreska": 0.9948
        },
-       "seconds": 5.455,
+       "seconds": 4.8986,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -1414,7 +1414,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.135,
+       "seconds": 7.2867,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -1432,7 +1432,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.2916,
+       "seconds": 7.284,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -1450,7 +1450,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.9319,
+       "seconds": 7.0967,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -1468,7 +1468,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.6317,
+       "seconds": 2.1784,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -1486,7 +1486,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.5186,
+       "seconds": 1.7263,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -1504,7 +1504,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.1438,
+       "seconds": 1.2962,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -1522,7 +1522,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.6099,
+       "seconds": 1.8783,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -1540,7 +1540,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.5059,
+       "seconds": 1.7384,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -1558,7 +1558,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.052,
+       "seconds": 1.2195,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -1576,7 +1576,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 21.2412,
+       "seconds": 21.6502,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -1594,7 +1594,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 16.6037,
+       "seconds": 16.8731,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -1612,7 +1612,7 @@
        "must": {
         "ogonek-kreska": 0.8947
        },
-       "seconds": 16.2996,
+       "seconds": 15.197,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -1637,7 +1637,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.7163,
+       "seconds": 2.8263,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -1655,7 +1655,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.4384,
+       "seconds": 2.7315,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -1673,7 +1673,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.864,
+       "seconds": 1.6411,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -1780,7 +1780,7 @@
       }
      },
      "worst_page": 0.8339,
-     "seconds_per_page": 6.1646,
+     "seconds_per_page": 6.3417,
      "pages": [
       {
        "page": "prose-0-clean",
@@ -1791,7 +1791,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.1325,
+       "seconds": 8.1016,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -1809,7 +1809,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.5712,
+       "seconds": 6.5889,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -1827,7 +1827,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.6809,
+       "seconds": 6.0158,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -1845,7 +1845,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.9535,
+       "seconds": 6.7395,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -1863,7 +1863,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.4478,
+       "seconds": 6.8132,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -1881,7 +1881,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.7798,
+       "seconds": 6.1014,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -1899,7 +1899,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.2609,
+       "seconds": 8.0883,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -1917,7 +1917,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.2618,
+       "seconds": 6.4255,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -1935,7 +1935,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.4546,
+       "seconds": 5.7175,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -1953,7 +1953,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.1183,
+       "seconds": 8.1385,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -1971,7 +1971,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.4934,
+       "seconds": 6.6107,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -1989,7 +1989,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.8112,
+       "seconds": 5.6342,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -2007,7 +2007,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.5992,
+       "seconds": 1.9395,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -2025,7 +2025,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.4846,
+       "seconds": 1.6996,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -2043,7 +2043,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.1356,
+       "seconds": 1.2741,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -2061,7 +2061,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.5689,
+       "seconds": 1.5928,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -2079,7 +2079,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.476,
+       "seconds": 1.5566,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -2097,7 +2097,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.046,
+       "seconds": 1.3551,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -2115,7 +2115,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 21.7319,
+       "seconds": 22.453,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -2133,7 +2133,7 @@
        "must": {
         "ogonek-kreska": 0.9937
        },
-       "seconds": 17.0323,
+       "seconds": 17.1631,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -2151,7 +2151,7 @@
        "must": {
         "ogonek-kreska": 0.866
        },
-       "seconds": 17.0835,
+       "seconds": 15.1777,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -2169,7 +2169,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.618,
+       "seconds": 2.5999,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -2187,7 +2187,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.3784,
+       "seconds": 2.6035,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -2205,7 +2205,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.8296,
+       "seconds": 1.81,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -2317,7 +2317,7 @@
       }
      },
      "worst_page": 0.8339,
-     "seconds_per_page": 6.166,
+     "seconds_per_page": 6.161,
      "pages": [
       {
        "page": "prose-0-clean",
@@ -2328,7 +2328,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.1504,
+       "seconds": 8.3502,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -2346,7 +2346,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.5644,
+       "seconds": 6.4611,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -2364,7 +2364,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.6887,
+       "seconds": 6.1225,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -2382,7 +2382,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.9419,
+       "seconds": 6.8861,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -2400,7 +2400,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.4316,
+       "seconds": 6.2954,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -2418,7 +2418,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.7657,
+       "seconds": 4.8418,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -2436,7 +2436,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.2595,
+       "seconds": 6.9246,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -2454,7 +2454,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.2577,
+       "seconds": 6.2058,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -2472,7 +2472,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.4624,
+       "seconds": 4.9444,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -2490,7 +2490,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.0905,
+       "seconds": 6.7928,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -2508,7 +2508,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.5198,
+       "seconds": 6.2497,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -2526,7 +2526,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.8821,
+       "seconds": 5.6562,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -2544,7 +2544,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.6056,
+       "seconds": 1.7813,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -2562,7 +2562,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.4966,
+       "seconds": 1.8127,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -2580,7 +2580,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.1474,
+       "seconds": 1.0723,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -2598,7 +2598,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.5792,
+       "seconds": 1.678,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -2616,7 +2616,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.4668,
+       "seconds": 1.8993,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -2634,7 +2634,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.0285,
+       "seconds": 1.1028,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -2652,7 +2652,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 21.72,
+       "seconds": 22.8959,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -2670,7 +2670,7 @@
        "must": {
         "ogonek-kreska": 0.9937
        },
-       "seconds": 16.8984,
+       "seconds": 17.8702,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -2688,7 +2688,7 @@
        "must": {
         "ogonek-kreska": 0.866
        },
-       "seconds": 17.2234,
+       "seconds": 15.0394,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -2706,7 +2706,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.6896,
+       "seconds": 2.4838,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -2724,7 +2724,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.3174,
+       "seconds": 2.5596,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -2742,7 +2742,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.7963,
+       "seconds": 1.9384,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -2888,7 +2888,7 @@
       }
      },
      "worst_page": 0.2501,
-     "seconds_per_page": 6.2869,
+     "seconds_per_page": 6.2366,
      "pages": [
       {
        "page": "prose-0-clean",
@@ -2899,7 +2899,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.1081,
+       "seconds": 7.207,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -2917,7 +2917,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.5583,
+       "seconds": 7.0402,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -2935,7 +2935,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.9009,
+       "seconds": 5.5922,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -2953,7 +2953,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.1184,
+       "seconds": 7.1234,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -2971,7 +2971,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.7132,
+       "seconds": 6.6389,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -2989,7 +2989,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.9041,
+       "seconds": 5.5786,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -3007,7 +3007,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.4055,
+       "seconds": 7.2449,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -3025,7 +3025,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.4265,
+       "seconds": 6.6134,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -3043,7 +3043,7 @@
        "must": {
         "ogonek-kreska": 0.9948
        },
-       "seconds": 5.7025,
+       "seconds": 5.6415,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -3061,7 +3061,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.3675,
+       "seconds": 7.2104,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -3079,7 +3079,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.6497,
+       "seconds": 6.3797,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -3097,7 +3097,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.0501,
+       "seconds": 5.9895,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -3115,7 +3115,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.7383,
+       "seconds": 1.8717,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -3133,7 +3133,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.6537,
+       "seconds": 2.2486,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -3151,7 +3151,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.1831,
+       "seconds": 1.5382,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -3169,7 +3169,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.7154,
+       "seconds": 2.1319,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -3187,7 +3187,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.6135,
+       "seconds": 1.8242,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -3205,7 +3205,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.1157,
+       "seconds": 1.1828,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -3223,7 +3223,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 21.4658,
+       "seconds": 21.1336,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -3241,7 +3241,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 17.3156,
+       "seconds": 16.6689,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -3259,7 +3259,7 @@
        "must": {
         "ogonek-kreska": 0.2579
        },
-       "seconds": 16.8281,
+       "seconds": 15.4304,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -3284,7 +3284,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.8087,
+       "seconds": 2.5162,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -3302,7 +3302,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.6039,
+       "seconds": 2.9286,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -3320,7 +3320,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.9391,
+       "seconds": 1.9441,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -3466,7 +3466,7 @@
       }
      },
      "worst_page": 0.1846,
-     "seconds_per_page": 6.1917,
+     "seconds_per_page": 6.6489,
      "pages": [
       {
        "page": "prose-0-clean",
@@ -3477,7 +3477,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.0146,
+       "seconds": 7.5466,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -3495,7 +3495,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.4507,
+       "seconds": 6.8651,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -3513,7 +3513,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.7019,
+       "seconds": 5.6882,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -3531,7 +3531,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.0119,
+       "seconds": 7.5973,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -3549,7 +3549,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.586,
+       "seconds": 8.1627,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -3567,7 +3567,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.7556,
+       "seconds": 7.1303,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -3585,7 +3585,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.1908,
+       "seconds": 8.7361,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -3603,7 +3603,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.3879,
+       "seconds": 7.6388,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -3621,7 +3621,7 @@
        "must": {
         "ogonek-kreska": 0.9948
        },
-       "seconds": 5.7028,
+       "seconds": 7.0814,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -3639,7 +3639,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.2527,
+       "seconds": 9.1036,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -3657,7 +3657,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.5326,
+       "seconds": 7.609,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -3675,7 +3675,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.9527,
+       "seconds": 7.0456,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -3693,7 +3693,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.7071,
+       "seconds": 2.2683,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -3711,7 +3711,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.6461,
+       "seconds": 2.268,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -3729,7 +3729,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.2069,
+       "seconds": 1.5163,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -3747,7 +3747,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.7219,
+       "seconds": 2.0269,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -3765,7 +3765,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.6141,
+       "seconds": 1.6579,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -3783,7 +3783,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.0873,
+       "seconds": 1.0998,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -3801,7 +3801,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 21.4228,
+       "seconds": 20.5861,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -3819,7 +3819,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 16.93,
+       "seconds": 16.3933,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -3837,7 +3837,7 @@
        "must": {
         "ogonek-kreska": 0.3057
        },
-       "seconds": 16.5167,
+       "seconds": 14.4171,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -3862,7 +3862,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.7506,
+       "seconds": 2.5854,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -3880,7 +3880,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.5595,
+       "seconds": 2.722,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -3898,7 +3898,7 @@
        "must": {
         "ogonek-kreska": 0.9783
        },
-       "seconds": 1.8973,
+       "seconds": 1.8271,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -4028,7 +4028,7 @@
       }
      },
      "worst_page": 0.8339,
-     "seconds_per_page": 6.2698,
+     "seconds_per_page": 6.0447,
      "pages": [
       {
        "page": "prose-0-clean",
@@ -4039,7 +4039,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.0609,
+       "seconds": 6.9585,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -4057,7 +4057,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.5249,
+       "seconds": 6.8201,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -4075,7 +4075,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.7973,
+       "seconds": 5.68,
        "must_counts": {
         "ogonek-kreska": [
          190,
@@ -4093,7 +4093,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.1643,
+       "seconds": 7.0734,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -4111,7 +4111,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.745,
+       "seconds": 6.62,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -4129,7 +4129,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.8559,
+       "seconds": 5.7588,
        "must_counts": {
         "ogonek-kreska": [
          216,
@@ -4147,7 +4147,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.3562,
+       "seconds": 7.2258,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -4165,7 +4165,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.4163,
+       "seconds": 6.0634,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -4183,7 +4183,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 5.6175,
+       "seconds": 5.0284,
        "must_counts": {
         "ogonek-kreska": [
          192,
@@ -4201,7 +4201,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 7.4258,
+       "seconds": 7.0217,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -4219,7 +4219,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.5492,
+       "seconds": 6.0748,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -4237,7 +4237,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 6.0476,
+       "seconds": 5.66,
        "must_counts": {
         "ogonek-kreska": [
          178,
@@ -4255,7 +4255,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.7394,
+       "seconds": 2.0686,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -4273,7 +4273,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.6251,
+       "seconds": 1.9634,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -4291,7 +4291,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.2112,
+       "seconds": 1.102,
        "must_counts": {
         "ogonek-kreska": [
          29,
@@ -4309,7 +4309,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.7501,
+       "seconds": 1.6447,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -4327,7 +4327,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.6433,
+       "seconds": 1.8467,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -4345,7 +4345,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.0924,
+       "seconds": 1.2368,
        "must_counts": {
         "ogonek-kreska": [
          25,
@@ -4363,7 +4363,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 21.5605,
+       "seconds": 21.2177,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -4381,7 +4381,7 @@
        "must": {
         "ogonek-kreska": 0.9937
        },
-       "seconds": 17.2721,
+       "seconds": 16.9019,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -4399,7 +4399,7 @@
        "must": {
         "ogonek-kreska": 0.866
        },
-       "seconds": 16.7492,
+       "seconds": 14.2424,
        "must_counts": {
         "ogonek-kreska": [
          991,
@@ -4417,7 +4417,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.7297,
+       "seconds": 2.5388,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -4435,7 +4435,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 2.5917,
+       "seconds": 2.6241,
        "must_counts": {
         "ogonek-kreska": [
          47,
@@ -4453,5511 +4453,7 @@
        "must": {
         "ogonek-kreska": 1.0
        },
-       "seconds": 1.9504,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      }
-     ]
-    }
-   ]
-  },
-  "linux-x86_64": {
-   "platform": "linux-x86_64",
-   "engine_versions": {
-    "rapidocr": "3.10.1",
-    "tesseract": "5.5.4 (tesserocr 2.13.0)"
-   },
-   "steps": {
-    "normalize": [
-     "nfc"
-    ],
-    "repairs": [
-     "section_sign v1",
-     "dropped_accents v1",
-     "lost_marks v1"
-    ],
-    "fills": [
-     "numbers v2",
-     "ids v1"
-    ],
-    "sha256": "59773a59a53e778033abbf80b15bc1dcbb9a03c69144f348f0ffd17d30faa8e7",
-    "letters": {
-     "ogonek-kreska": "f1057dc6104a253eb2e98f5b921fdfe61324148c9875c0b389b49276c965020c"
-    },
-    "second_script": null
-   },
-   "sets": [
-    {
-     "index": 0,
-     "reader_set": {
-      "engines": [
-       {
-        "id": "tesseract2",
-        "engine": "tesseract",
-        "role": "reader",
-        "params": {
-         "lang": "pol",
-         "psm": 3,
-         "timeout_s": 300.0
-        },
-        "models": [
-         "pol"
-        ]
-       },
-       {
-        "id": "rapidocr",
-        "engine": "rapidocr",
-        "role": "reader",
-        "params": {
-         "rec": "en:rapid-rec-latin-v6",
-         "marks": "en:rapid-rec-latin",
-         "use_cls": false,
-         "min_score": 0.5
-        },
-        "models": [
-         "en:rapid-det-v6",
-         "en:rapid-cls",
-         "en:rapid-rec-latin-v6",
-         "en:rapid-rec-latin"
-        ]
-       }
-      ],
-      "pick": {
-       "rule": "corroborated_trigrams",
-       "version": 1,
-       "params": {
-        "script": "Latin",
-        "tie_order": [
-         "tesseract2",
-         "rapidocr"
-        ],
-        "corroborators": []
-       }
-      },
-      "fallback": "none"
-     },
-     "engines": 2,
-     "vision": false,
-     "primary_metric": "words",
-     "merged": [
-      5
-     ],
-     "ok": true,
-     "failed_reads": 0,
-     "metrics": {
-      "words": {
-       "clean": 0.9786,
-       "scan": 0.9752,
-       "small": 0.9562
-      },
-      "trigrams": {
-       "clean": 0.9983,
-       "scan": 0.9974,
-       "small": 0.9909
-      },
-      "digits": {
-       "clean": 0.9743,
-       "scan": 0.9697,
-       "small": 0.9697
-      }
-     },
-     "must": {
-      "ogonek-kreska": {
-       "clean": 1.0,
-       "scan": 0.9973,
-       "small": 0.937
-      }
-     },
-     "must_coverage": {
-      "ogonek-kreska": {
-       "clean": {
-        "truth": 1868,
-        "read": 1868,
-        "survived": 1868,
-        "measurable": true
-       },
-       "scan": {
-        "truth": 1868,
-        "read": 1836,
-        "survived": 1831,
-        "measurable": true
-       },
-       "small": {
-        "truth": 1868,
-        "read": 1634,
-        "survived": 1531,
-        "measurable": true
-       }
-      }
-     },
-     "worst_page": 0.8329,
-     "seconds_per_page": 19.742,
-     "pages": [
-      {
-       "page": "prose-0-clean",
-       "cond": "clean",
-       "words": 0.9927536231884058,
-       "trigrams": 0.9972075705864102,
-       "digits": 0.9555555555555556,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 21.1539,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-scan",
-       "cond": "scan",
-       "words": 0.9891304347826086,
-       "trigrams": 0.9953459509773503,
-       "digits": 0.9111111111111111,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 21.2473,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-small",
-       "cond": "small",
-       "words": 0.9909420289855072,
-       "trigrams": 0.9944151411728204,
-       "digits": 0.9111111111111111,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 16.9811,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-1-clean",
-       "cond": "clean",
-       "words": 0.9938650306748467,
-       "trigrams": 1.0,
-       "digits": 0.9230769230769231,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 21.3434,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-scan",
-       "cond": "scan",
-       "words": 0.9918200408997955,
-       "trigrams": 1.0,
-       "digits": 0.8461538461538461,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 17.004,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-small",
-       "cond": "small",
-       "words": 0.9918200408997955,
-       "trigrams": 1.0,
-       "digits": 0.8461538461538461,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 16.8984,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-2-clean",
-       "cond": "clean",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 26.3146,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-2-scan",
-       "cond": "scan",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 19.451,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-2-small",
-       "cond": "small",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 18.6597,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-3-clean",
-       "cond": "clean",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 21.2914,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-scan",
-       "cond": "scan",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 22.9625,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-small",
-       "cond": "small",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 19.0441,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "form-0-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 4.6439,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 4.7803,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 3.9264,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-1-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 5.6359,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 5.1478,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 2.2513,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-clean",
-       "cond": "clean",
-       "words": 0.9959979989994997,
-       "trigrams": 1.0,
-       "digits": 0.9154929577464789,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 65.0906,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         991,
-         991
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-scan",
-       "cond": "scan",
-       "words": 0.9744872436218109,
-       "trigrams": 0.9941454807923651,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 0.9948
-       },
-       "seconds": 53.8615,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         959,
-         954
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-small",
-       "cond": "small",
-       "words": 0.8329164582291145,
-       "trigrams": 0.9432191835752667,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 0.8639
-       },
-       "seconds": 63.4598,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         757,
-         654
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-clean",
-       "cond": "clean",
-       "words": 0.8536585365853658,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 7.813,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-scan",
-       "cond": "scan",
-       "words": 0.8536585365853658,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 8.1945,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-small",
-       "cond": "small",
-       "words": 0.8414634146341463,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 6.6509,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      }
-     ]
-    },
-    {
-     "index": 1,
-     "reader_set": {
-      "engines": [
-       {
-        "id": "tesseract2",
-        "engine": "tesseract",
-        "role": "reader",
-        "params": {
-         "lang": "pol",
-         "psm": 3,
-         "timeout_s": 300.0
-        },
-        "models": [
-         "pol"
-        ]
-       },
-       {
-        "id": "rapidocr",
-        "engine": "rapidocr",
-        "role": "checker",
-        "params": {
-         "rec": "en:rapid-rec-latin-v6",
-         "marks": "en:rapid-rec-latin",
-         "use_cls": false,
-         "min_score": 0.5
-        },
-        "models": [
-         "en:rapid-rec-latin",
-         "en:rapid-rec-latin-v6",
-         "en:rapid-cls",
-         "en:rapid-det-v6"
-        ]
-       }
-      ],
-      "pick": {
-       "rule": "single",
-       "version": 1,
-       "params": {
-        "reader": "tesseract2"
-       }
-      },
-      "fallback": "none"
-     },
-     "engines": 2,
-     "vision": false,
-     "primary_metric": "words",
-     "ok": true,
-     "failed_reads": 0,
-     "metrics": {
-      "words": {
-       "clean": 0.9751,
-       "scan": 0.9696,
-       "small": 0.8635
-      },
-      "trigrams": {
-       "clean": 0.9952,
-       "scan": 0.9897,
-       "small": 0.9125
-      },
-      "digits": {
-       "clean": 0.9743,
-       "scan": 0.9661,
-       "small": 0.9166
-      }
-     },
-     "must": {
-      "ogonek-kreska": {
-       "clean": 1.0,
-       "scan": 1.0,
-       "small": 0.9967
-      }
-     },
-     "must_coverage": {
-      "ogonek-kreska": {
-       "clean": {
-        "truth": 1868,
-        "read": 1866,
-        "survived": 1866,
-        "measurable": true
-       },
-       "scan": {
-        "truth": 1868,
-        "read": 1820,
-        "survived": 1820,
-        "measurable": true
-       },
-       "small": {
-        "truth": 1868,
-        "read": 896,
-        "survived": 893,
-        "measurable": true
-       }
-      }
-     },
-     "must_added": {
-      "ogonek-kreska": {
-       "clean": {
-        "read": 1866,
-        "survived": 1866
-       },
-       "scan": {
-        "read": 1820,
-        "survived": 1820
-       },
-       "small": {
-        "read": 897,
-        "survived": 894
-       }
-      }
-     },
-     "worst_page": 0.1016,
-     "seconds_per_page": 19.562,
-     "pages": [
-      {
-       "page": "prose-0-clean",
-       "cond": "clean",
-       "words": 0.9927536231884058,
-       "trigrams": 0.9972075705864102,
-       "digits": 0.9555555555555556,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 23.5941,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-scan",
-       "cond": "scan",
-       "words": 0.9891304347826086,
-       "trigrams": 0.9953459509773503,
-       "digits": 0.9111111111111111,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 19.7313,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-small",
-       "cond": "small",
-       "words": 0.9909420289855072,
-       "trigrams": 0.9944151411728204,
-       "digits": 0.9111111111111111,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 15.7408,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-1-clean",
-       "cond": "clean",
-       "words": 0.9938650306748467,
-       "trigrams": 1.0,
-       "digits": 0.9230769230769231,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 20.1147,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-scan",
-       "cond": "scan",
-       "words": 0.9918200408997955,
-       "trigrams": 1.0,
-       "digits": 0.8461538461538461,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 20.2892,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-small",
-       "cond": "small",
-       "words": 0.9918200408997955,
-       "trigrams": 1.0,
-       "digits": 0.8461538461538461,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 17.5576,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-2-clean",
-       "cond": "clean",
-       "words": 0.9683098591549296,
-       "trigrams": 0.975121359223301,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 20.4746,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-2-scan",
-       "cond": "scan",
-       "words": 0.9665492957746479,
-       "trigrams": 0.975121359223301,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 20.412,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-2-small",
-       "cond": "small",
-       "words": 0.9859154929577465,
-       "trigrams": 0.9966626213592233,
-       "digits": 0.8571428571428571,
-       "must": {
-        "ogonek-kreska": 0.9948
-       },
-       "seconds": 16.1018,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         191
-        ]
-       }
-      },
-      {
-       "page": "prose-3-clean",
-       "cond": "clean",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 21.3782,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-scan",
-       "cond": "scan",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 20.1128,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-small",
-       "cond": "small",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 19.3302,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "form-0-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 4.7239,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 4.233,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 3.2003,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-1-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 4.9809,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 4.5878,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 2.7515,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-clean",
-       "cond": "clean",
-       "words": 0.9959979989994997,
-       "trigrams": 1.0,
-       "digits": 0.9154929577464789,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 65.483,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         991,
-         991
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-scan",
-       "cond": "scan",
-       "words": 0.959479739869935,
-       "trigrams": 0.9572539898949395,
-       "digits": 0.971830985915493,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 68.4671,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         945,
-         945
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-small",
-       "cond": "small",
-       "words": 0.10155077538769385,
-       "trigrams": 0.3195925896222632,
-       "digits": 0.7183098591549296,
-       "must": {
-        "ogonek-kreska": 0.8947
-       },
-       "seconds": 54.1864,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         19,
-         17
-        ]
-       },
-       "added_counts": {
-        "ogonek-kreska": [
-         991,
-         20,
-         18
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-clean",
-       "cond": "clean",
-       "words": 0.8536585365853658,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 7.5382,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-scan",
-       "cond": "scan",
-       "words": 0.8536585365853658,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 7.6896,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-small",
-       "cond": "small",
-       "words": 0.8414634146341463,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 6.8084,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      }
-     ]
-    },
-    {
-     "index": 2,
-     "reader_set": {
-      "engines": [
-       {
-        "id": "tesseract2",
-        "engine": "tesseract",
-        "role": "reader",
-        "params": {
-         "lang": "pol",
-         "psm": 3,
-         "timeout_s": 300.0
-        },
-        "models": [
-         "pol"
-        ]
-       },
-       {
-        "id": "rapidocr",
-        "engine": "rapidocr",
-        "role": "checker",
-        "params": {
-         "rec": "en:rapid-rec-latin-v6",
-         "marks": "en:rapid-rec-latin",
-         "use_cls": false,
-         "min_score": 0.5
-        },
-        "models": [
-         "en:rapid-rec-latin",
-         "en:rapid-rec-latin-v6",
-         "en:rapid-cls",
-         "en:rapid-det-v6"
-        ]
-       }
-      ],
-      "pick": {
-       "rule": "primary_with_floor",
-       "version": 1,
-       "params": {
-        "primary": "tesseract2",
-        "checker": "rapidocr",
-        "floor": 0.5,
-        "min_words": 20,
-        "word_conf": 0.8,
-        "min_len": 4
-       }
-      },
-      "fallback": "none"
-     },
-     "engines": 2,
-     "vision": false,
-     "primary_metric": "words",
-     "ok": true,
-     "failed_reads": 0,
-     "metrics": {
-      "words": {
-       "clean": 0.9751,
-       "scan": 0.9696,
-       "small": 0.8635
-      },
-      "trigrams": {
-       "clean": 0.9952,
-       "scan": 0.9897,
-       "small": 0.9125
-      },
-      "digits": {
-       "clean": 0.9743,
-       "scan": 0.9661,
-       "small": 0.9166
-      }
-     },
-     "must": {
-      "ogonek-kreska": {
-       "clean": 1.0,
-       "scan": 1.0,
-       "small": 0.9967
-      }
-     },
-     "must_coverage": {
-      "ogonek-kreska": {
-       "clean": {
-        "truth": 1868,
-        "read": 1866,
-        "survived": 1866,
-        "measurable": true
-       },
-       "scan": {
-        "truth": 1868,
-        "read": 1820,
-        "survived": 1820,
-        "measurable": true
-       },
-       "small": {
-        "truth": 1868,
-        "read": 896,
-        "survived": 893,
-        "measurable": true
-       }
-      }
-     },
-     "must_added": {
-      "ogonek-kreska": {
-       "clean": {
-        "read": 1866,
-        "survived": 1866
-       },
-       "scan": {
-        "read": 1820,
-        "survived": 1820
-       },
-       "small": {
-        "read": 897,
-        "survived": 894
-       }
-      }
-     },
-     "worst_page": 0.1016,
-     "seconds_per_page": 18.8405,
-     "pages": [
-      {
-       "page": "prose-0-clean",
-       "cond": "clean",
-       "words": 0.9927536231884058,
-       "trigrams": 0.9972075705864102,
-       "digits": 0.9555555555555556,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 22.1924,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-scan",
-       "cond": "scan",
-       "words": 0.9891304347826086,
-       "trigrams": 0.9953459509773503,
-       "digits": 0.9111111111111111,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 20.2968,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-small",
-       "cond": "small",
-       "words": 0.9909420289855072,
-       "trigrams": 0.9944151411728204,
-       "digits": 0.9111111111111111,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 15.7168,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-1-clean",
-       "cond": "clean",
-       "words": 0.9938650306748467,
-       "trigrams": 1.0,
-       "digits": 0.9230769230769231,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 19.3351,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-scan",
-       "cond": "scan",
-       "words": 0.9918200408997955,
-       "trigrams": 1.0,
-       "digits": 0.8461538461538461,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 18.1543,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-small",
-       "cond": "small",
-       "words": 0.9918200408997955,
-       "trigrams": 1.0,
-       "digits": 0.8461538461538461,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 16.2055,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-2-clean",
-       "cond": "clean",
-       "words": 0.9683098591549296,
-       "trigrams": 0.975121359223301,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 22.7069,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-2-scan",
-       "cond": "scan",
-       "words": 0.9665492957746479,
-       "trigrams": 0.975121359223301,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 19.1401,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-2-small",
-       "cond": "small",
-       "words": 0.9859154929577465,
-       "trigrams": 0.9966626213592233,
-       "digits": 0.8571428571428571,
-       "must": {
-        "ogonek-kreska": 0.9948
-       },
-       "seconds": 16.7752,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         191
-        ]
-       }
-      },
-      {
-       "page": "prose-3-clean",
-       "cond": "clean",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 19.4408,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-scan",
-       "cond": "scan",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 19.7251,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-small",
-       "cond": "small",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 17.9228,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "form-0-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 4.8332,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 4.9468,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 3.3627,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-1-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 5.4943,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 4.6349,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 2.9697,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-clean",
-       "cond": "clean",
-       "words": 0.9959979989994997,
-       "trigrams": 1.0,
-       "digits": 0.9154929577464789,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 64.9253,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         991,
-         991
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-scan",
-       "cond": "scan",
-       "words": 0.959479739869935,
-       "trigrams": 0.9572539898949395,
-       "digits": 0.971830985915493,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 56.7736,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         945,
-         945
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-small",
-       "cond": "small",
-       "words": 0.10155077538769385,
-       "trigrams": 0.3195925896222632,
-       "digits": 0.7183098591549296,
-       "must": {
-        "ogonek-kreska": 0.8947
-       },
-       "seconds": 52.1211,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         19,
-         17
-        ]
-       },
-       "added_counts": {
-        "ogonek-kreska": [
-         991,
-         20,
-         18
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-clean",
-       "cond": "clean",
-       "words": 0.8536585365853658,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 8.7643,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-scan",
-       "cond": "scan",
-       "words": 0.8536585365853658,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 8.4326,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-small",
-       "cond": "small",
-       "words": 0.8414634146341463,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 7.3012,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      }
-     ]
-    },
-    {
-     "index": 3,
-     "reader_set": {
-      "engines": [
-       {
-        "id": "rapidocr",
-        "engine": "rapidocr",
-        "role": "reader",
-        "params": {
-         "rec": "en:rapid-rec-latin-v6",
-         "marks": "en:rapid-rec-latin",
-         "use_cls": false,
-         "min_score": 0.5
-        },
-        "models": [
-         "en:rapid-rec-latin",
-         "en:rapid-rec-latin-v6",
-         "en:rapid-cls",
-         "en:rapid-det-v6"
-        ]
-       },
-       {
-        "id": "tesseract2",
-        "engine": "tesseract",
-        "role": "checker",
-        "params": {
-         "lang": "pol",
-         "psm": 3,
-         "timeout_s": 300.0
-        },
-        "models": [
-         "pol"
-        ]
-       }
-      ],
-      "pick": {
-       "rule": "single",
-       "version": 1,
-       "params": {
-        "reader": "rapidocr"
-       }
-      },
-      "fallback": "none"
-     },
-     "engines": 2,
-     "vision": false,
-     "primary_metric": "words",
-     "ok": true,
-     "failed_reads": 0,
-     "metrics": {
-      "words": {
-       "clean": 0.9863,
-       "scan": 0.9737,
-       "small": 0.9586
-      },
-      "trigrams": {
-       "clean": 0.9982,
-       "scan": 0.9975,
-       "small": 0.9908
-      },
-      "digits": {
-       "clean": 0.9965,
-       "scan": 1.0,
-       "small": 1.0
-      }
-     },
-     "must": {
-      "ogonek-kreska": {
-       "clean": 1.0,
-       "scan": 0.9973,
-       "small": 0.937
-      }
-     },
-     "must_coverage": {
-      "ogonek-kreska": {
-       "clean": {
-        "truth": 1868,
-        "read": 1868,
-        "survived": 1868,
-        "measurable": true
-       },
-       "scan": {
-        "truth": 1868,
-        "read": 1836,
-        "survived": 1831,
-        "measurable": true
-       },
-       "small": {
-        "truth": 1868,
-        "read": 1634,
-        "survived": 1531,
-        "measurable": true
-       }
-      }
-     },
-     "worst_page": 0.8329,
-     "seconds_per_page": 17.9176,
-     "pages": [
-      {
-       "page": "prose-0-clean",
-       "cond": "clean",
-       "words": 0.9963768115942029,
-       "trigrams": 0.9953459509773503,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 19.3426,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-scan",
-       "cond": "scan",
-       "words": 0.9855072463768116,
-       "trigrams": 0.9953459509773503,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 16.9459,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 0.9925535215637604,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 15.994,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-1-clean",
-       "cond": "clean",
-       "words": 0.9979550102249489,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 22.7384,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-scan",
-       "cond": "scan",
-       "words": 0.9959100204498977,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 17.1552,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-small",
-       "cond": "small",
-       "words": 0.9979550102249489,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 15.5006,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-2-clean",
-       "cond": "clean",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 20.4699,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-2-scan",
-       "cond": "scan",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 16.8637,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-2-small",
-       "cond": "small",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 14.6076,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-3-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 22.9198,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-scan",
-       "cond": "scan",
-       "words": 0.996039603960396,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 17.0941,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 16.5534,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "form-0-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 5.139,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 4.2341,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 3.6459,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-1-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 4.395,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 3.4951,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 2.8031,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-clean",
-       "cond": "clean",
-       "words": 0.9969984992496248,
-       "trigrams": 1.0,
-       "digits": 0.971830985915493,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 60.3386,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         991,
-         991
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-scan",
-       "cond": "scan",
-       "words": 0.9744872436218109,
-       "trigrams": 0.9941454807923651,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 0.9948
-       },
-       "seconds": 52.8757,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         959,
-         954
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-small",
-       "cond": "small",
-       "words": 0.8329164582291145,
-       "trigrams": 0.9432191835752667,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 0.8639
-       },
-       "seconds": 57.0407,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         757,
-         654
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-clean",
-       "cond": "clean",
-       "words": 0.9024390243902439,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 7.4224,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-scan",
-       "cond": "scan",
-       "words": 0.8414634146341463,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 6.9908,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-small",
-       "cond": "small",
-       "words": 0.8414634146341463,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 5.4559,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      }
-     ]
-    },
-    {
-     "index": 4,
-     "reader_set": {
-      "engines": [
-       {
-        "id": "rapidocr",
-        "engine": "rapidocr",
-        "role": "reader",
-        "params": {
-         "rec": "en:rapid-rec-latin-v6",
-         "marks": "en:rapid-rec-latin",
-         "use_cls": false,
-         "min_score": 0.5
-        },
-        "models": [
-         "en:rapid-rec-latin",
-         "en:rapid-rec-latin-v6",
-         "en:rapid-cls",
-         "en:rapid-det-v6"
-        ]
-       },
-       {
-        "id": "tesseract2",
-        "engine": "tesseract",
-        "role": "checker",
-        "params": {
-         "lang": "pol",
-         "psm": 3,
-         "timeout_s": 300.0
-        },
-        "models": [
-         "pol"
-        ]
-       }
-      ],
-      "pick": {
-       "rule": "primary_with_floor",
-       "version": 1,
-       "params": {
-        "primary": "rapidocr",
-        "checker": "tesseract2",
-        "floor": 0.5,
-        "min_words": 20,
-        "word_conf": 0.8,
-        "min_len": 4
-       }
-      },
-      "fallback": "none"
-     },
-     "engines": 2,
-     "vision": false,
-     "primary_metric": "words",
-     "ok": true,
-     "failed_reads": 0,
-     "metrics": {
-      "words": {
-       "clean": 0.9863,
-       "scan": 0.9737,
-       "small": 0.9586
-      },
-      "trigrams": {
-       "clean": 0.9982,
-       "scan": 0.9975,
-       "small": 0.9908
-      },
-      "digits": {
-       "clean": 0.9965,
-       "scan": 1.0,
-       "small": 1.0
-      }
-     },
-     "must": {
-      "ogonek-kreska": {
-       "clean": 1.0,
-       "scan": 0.9973,
-       "small": 0.937
-      }
-     },
-     "must_coverage": {
-      "ogonek-kreska": {
-       "clean": {
-        "truth": 1868,
-        "read": 1868,
-        "survived": 1868,
-        "measurable": true
-       },
-       "scan": {
-        "truth": 1868,
-        "read": 1836,
-        "survived": 1831,
-        "measurable": true
-       },
-       "small": {
-        "truth": 1868,
-        "read": 1634,
-        "survived": 1531,
-        "measurable": true
-       }
-      }
-     },
-     "worst_page": 0.8329,
-     "seconds_per_page": 18.3083,
-     "pages": [
-      {
-       "page": "prose-0-clean",
-       "cond": "clean",
-       "words": 0.9963768115942029,
-       "trigrams": 0.9953459509773503,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 21.6947,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-scan",
-       "cond": "scan",
-       "words": 0.9855072463768116,
-       "trigrams": 0.9953459509773503,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 18.7578,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 0.9925535215637604,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 15.5181,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-1-clean",
-       "cond": "clean",
-       "words": 0.9979550102249489,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 19.5588,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-scan",
-       "cond": "scan",
-       "words": 0.9959100204498977,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 17.7271,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-small",
-       "cond": "small",
-       "words": 0.9979550102249489,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 16.6866,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-2-clean",
-       "cond": "clean",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 18.1308,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-2-scan",
-       "cond": "scan",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 18.3377,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-2-small",
-       "cond": "small",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 18.1517,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-3-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 16.6508,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-scan",
-       "cond": "scan",
-       "words": 0.996039603960396,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 18.8408,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 17.7195,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "form-0-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 3.799,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 4.4764,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 3.8811,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-1-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 4.3049,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 4.6165,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 2.9345,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-clean",
-       "cond": "clean",
-       "words": 0.9969984992496248,
-       "trigrams": 1.0,
-       "digits": 0.971830985915493,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 63.1203,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         991,
-         991
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-scan",
-       "cond": "scan",
-       "words": 0.9744872436218109,
-       "trigrams": 0.9941454807923651,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 0.9948
-       },
-       "seconds": 62.4603,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         959,
-         954
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-small",
-       "cond": "small",
-       "words": 0.8329164582291145,
-       "trigrams": 0.9432191835752667,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 0.8639
-       },
-       "seconds": 50.9103,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         757,
-         654
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-clean",
-       "cond": "clean",
-       "words": 0.9024390243902439,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 7.5773,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-scan",
-       "cond": "scan",
-       "words": 0.8414634146341463,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 7.6694,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-small",
-       "cond": "small",
-       "words": 0.8414634146341463,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 5.8748,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      }
-     ]
-    }
-   ]
-  },
-  "win-amd64": {
-   "platform": "win-amd64",
-   "engine_versions": {
-    "rapidocr": "3.10.1",
-    "tesseract": "5.5.4 (tesserocr 2.13.0)"
-   },
-   "steps": {
-    "normalize": [
-     "nfc"
-    ],
-    "repairs": [
-     "section_sign v1",
-     "dropped_accents v1",
-     "lost_marks v1"
-    ],
-    "fills": [
-     "numbers v2",
-     "ids v1"
-    ],
-    "sha256": "59773a59a53e778033abbf80b15bc1dcbb9a03c69144f348f0ffd17d30faa8e7",
-    "letters": {
-     "ogonek-kreska": "f1057dc6104a253eb2e98f5b921fdfe61324148c9875c0b389b49276c965020c"
-    },
-    "second_script": null
-   },
-   "sets": [
-    {
-     "index": 0,
-     "reader_set": {
-      "engines": [
-       {
-        "id": "tesseract2",
-        "engine": "tesseract",
-        "role": "reader",
-        "params": {
-         "lang": "pol",
-         "psm": 3,
-         "timeout_s": 300.0
-        },
-        "models": [
-         "pol"
-        ]
-       },
-       {
-        "id": "rapidocr",
-        "engine": "rapidocr",
-        "role": "reader",
-        "params": {
-         "rec": "en:rapid-rec-latin-v6",
-         "marks": "en:rapid-rec-latin",
-         "use_cls": false,
-         "min_score": 0.5
-        },
-        "models": [
-         "en:rapid-det-v6",
-         "en:rapid-cls",
-         "en:rapid-rec-latin-v6",
-         "en:rapid-rec-latin"
-        ]
-       }
-      ],
-      "pick": {
-       "rule": "corroborated_trigrams",
-       "version": 1,
-       "params": {
-        "script": "Latin",
-        "tie_order": [
-         "tesseract2",
-         "rapidocr"
-        ],
-        "corroborators": []
-       }
-      },
-      "fallback": "none"
-     },
-     "engines": 2,
-     "vision": false,
-     "primary_metric": "words",
-     "merged": [
-      5
-     ],
-     "ok": true,
-     "failed_reads": 0,
-     "metrics": {
-      "words": {
-       "clean": 0.9786,
-       "scan": 0.9752,
-       "small": 0.9562
-      },
-      "trigrams": {
-       "clean": 0.9983,
-       "scan": 0.9974,
-       "small": 0.9909
-      },
-      "digits": {
-       "clean": 0.9743,
-       "scan": 0.9697,
-       "small": 0.9697
-      }
-     },
-     "must": {
-      "ogonek-kreska": {
-       "clean": 1.0,
-       "scan": 0.9973,
-       "small": 0.937
-      }
-     },
-     "must_coverage": {
-      "ogonek-kreska": {
-       "clean": {
-        "truth": 1868,
-        "read": 1868,
-        "survived": 1868,
-        "measurable": true
-       },
-       "scan": {
-        "truth": 1868,
-        "read": 1836,
-        "survived": 1831,
-        "measurable": true
-       },
-       "small": {
-        "truth": 1868,
-        "read": 1634,
-        "survived": 1531,
-        "measurable": true
-       }
-      }
-     },
-     "worst_page": 0.8329,
-     "seconds_per_page": 41.0928,
-     "pages": [
-      {
-       "page": "prose-0-clean",
-       "cond": "clean",
-       "words": 0.9927536231884058,
-       "trigrams": 0.9972075705864102,
-       "digits": 0.9555555555555556,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 47.3308,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-scan",
-       "cond": "scan",
-       "words": 0.9891304347826086,
-       "trigrams": 0.9953459509773503,
-       "digits": 0.9111111111111111,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 44.1903,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-small",
-       "cond": "small",
-       "words": 0.9909420289855072,
-       "trigrams": 0.9944151411728204,
-       "digits": 0.9111111111111111,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 39.2745,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-1-clean",
-       "cond": "clean",
-       "words": 0.9938650306748467,
-       "trigrams": 1.0,
-       "digits": 0.9230769230769231,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 47.6063,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-scan",
-       "cond": "scan",
-       "words": 0.9918200408997955,
-       "trigrams": 1.0,
-       "digits": 0.8461538461538461,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 43.1583,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-small",
-       "cond": "small",
-       "words": 0.9918200408997955,
-       "trigrams": 1.0,
-       "digits": 0.8461538461538461,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 39.2129,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-2-clean",
-       "cond": "clean",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 48.0289,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-2-scan",
-       "cond": "scan",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 42.3459,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-2-small",
-       "cond": "small",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 38.612,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-3-clean",
-       "cond": "clean",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 45.6584,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-scan",
-       "cond": "scan",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 42.1803,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-small",
-       "cond": "small",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 39.5341,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "form-0-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 13.2641,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 12.2866,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 8.9651,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-1-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 12.4014,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 11.8772,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 8.4335,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-clean",
-       "cond": "clean",
-       "words": 0.9959979989994997,
-       "trigrams": 1.0,
-       "digits": 0.9154929577464789,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 132.089,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         991,
-         991
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-scan",
-       "cond": "scan",
-       "words": 0.9744872436218109,
-       "trigrams": 0.9941454807923651,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 0.9948
-       },
-       "seconds": 112.6115,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         959,
-         954
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-small",
-       "cond": "small",
-       "words": 0.8329164582291145,
-       "trigrams": 0.9432191835752667,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 0.8639
-       },
-       "seconds": 103.6985,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         757,
-         654
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-clean",
-       "cond": "clean",
-       "words": 0.8536585365853658,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 20.0033,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-scan",
-       "cond": "scan",
-       "words": 0.8536585365853658,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 18.5161,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-small",
-       "cond": "small",
-       "words": 0.8414634146341463,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 14.9474,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      }
-     ]
-    },
-    {
-     "index": 1,
-     "reader_set": {
-      "engines": [
-       {
-        "id": "tesseract2",
-        "engine": "tesseract",
-        "role": "reader",
-        "params": {
-         "lang": "pol",
-         "psm": 3,
-         "timeout_s": 300.0
-        },
-        "models": [
-         "pol"
-        ]
-       },
-       {
-        "id": "rapidocr",
-        "engine": "rapidocr",
-        "role": "checker",
-        "params": {
-         "rec": "en:rapid-rec-latin-v6",
-         "marks": "en:rapid-rec-latin",
-         "use_cls": false,
-         "min_score": 0.5
-        },
-        "models": [
-         "en:rapid-rec-latin",
-         "en:rapid-rec-latin-v6",
-         "en:rapid-cls",
-         "en:rapid-det-v6"
-        ]
-       }
-      ],
-      "pick": {
-       "rule": "single",
-       "version": 1,
-       "params": {
-        "reader": "tesseract2"
-       }
-      },
-      "fallback": "none"
-     },
-     "engines": 2,
-     "vision": false,
-     "primary_metric": "words",
-     "ok": true,
-     "failed_reads": 0,
-     "metrics": {
-      "words": {
-       "clean": 0.9751,
-       "scan": 0.9696,
-       "small": 0.8635
-      },
-      "trigrams": {
-       "clean": 0.9952,
-       "scan": 0.9897,
-       "small": 0.9125
-      },
-      "digits": {
-       "clean": 0.9743,
-       "scan": 0.9661,
-       "small": 0.9166
-      }
-     },
-     "must": {
-      "ogonek-kreska": {
-       "clean": 1.0,
-       "scan": 1.0,
-       "small": 0.9967
-      }
-     },
-     "must_coverage": {
-      "ogonek-kreska": {
-       "clean": {
-        "truth": 1868,
-        "read": 1866,
-        "survived": 1866,
-        "measurable": true
-       },
-       "scan": {
-        "truth": 1868,
-        "read": 1820,
-        "survived": 1820,
-        "measurable": true
-       },
-       "small": {
-        "truth": 1868,
-        "read": 896,
-        "survived": 893,
-        "measurable": true
-       }
-      }
-     },
-     "must_added": {
-      "ogonek-kreska": {
-       "clean": {
-        "read": 1866,
-        "survived": 1866
-       },
-       "scan": {
-        "read": 1820,
-        "survived": 1820
-       },
-       "small": {
-        "read": 897,
-        "survived": 894
-       }
-      }
-     },
-     "worst_page": 0.1016,
-     "seconds_per_page": 42.9156,
-     "pages": [
-      {
-       "page": "prose-0-clean",
-       "cond": "clean",
-       "words": 0.9927536231884058,
-       "trigrams": 0.9972075705864102,
-       "digits": 0.9555555555555556,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 48.8335,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-scan",
-       "cond": "scan",
-       "words": 0.9891304347826086,
-       "trigrams": 0.9953459509773503,
-       "digits": 0.9111111111111111,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 48.0671,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-small",
-       "cond": "small",
-       "words": 0.9909420289855072,
-       "trigrams": 0.9944151411728204,
-       "digits": 0.9111111111111111,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 39.8781,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-1-clean",
-       "cond": "clean",
-       "words": 0.9938650306748467,
-       "trigrams": 1.0,
-       "digits": 0.9230769230769231,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 52.1864,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-scan",
-       "cond": "scan",
-       "words": 0.9918200408997955,
-       "trigrams": 1.0,
-       "digits": 0.8461538461538461,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 48.0717,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-small",
-       "cond": "small",
-       "words": 0.9918200408997955,
-       "trigrams": 1.0,
-       "digits": 0.8461538461538461,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 40.8712,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-2-clean",
-       "cond": "clean",
-       "words": 0.9683098591549296,
-       "trigrams": 0.975121359223301,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 48.4793,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-2-scan",
-       "cond": "scan",
-       "words": 0.9665492957746479,
-       "trigrams": 0.975121359223301,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 42.5348,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-2-small",
-       "cond": "small",
-       "words": 0.9859154929577465,
-       "trigrams": 0.9966626213592233,
-       "digits": 0.8571428571428571,
-       "must": {
-        "ogonek-kreska": 0.9948
-       },
-       "seconds": 38.6317,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         191
-        ]
-       }
-      },
-      {
-       "page": "prose-3-clean",
-       "cond": "clean",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 46.5911,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-scan",
-       "cond": "scan",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 42.318,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-small",
-       "cond": "small",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 39.8805,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "form-0-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 13.1717,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 11.8429,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 8.8529,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-1-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 12.487,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 11.6116,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 7.9068,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-clean",
-       "cond": "clean",
-       "words": 0.9959979989994997,
-       "trigrams": 1.0,
-       "digits": 0.9154929577464789,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 139.964,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         991,
-         991
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-scan",
-       "cond": "scan",
-       "words": 0.959479739869935,
-       "trigrams": 0.9572539898949395,
-       "digits": 0.971830985915493,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 117.1253,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         945,
-         945
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-small",
-       "cond": "small",
-       "words": 0.10155077538769385,
-       "trigrams": 0.3195925896222632,
-       "digits": 0.7183098591549296,
-       "must": {
-        "ogonek-kreska": 0.8947
-       },
-       "seconds": 113.5558,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         19,
-         17
-        ]
-       },
-       "added_counts": {
-        "ogonek-kreska": [
-         991,
-         20,
-         18
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-clean",
-       "cond": "clean",
-       "words": 0.8536585365853658,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 20.1131,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-scan",
-       "cond": "scan",
-       "words": 0.8536585365853658,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 18.7009,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-small",
-       "cond": "small",
-       "words": 0.8414634146341463,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 18.2982,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      }
-     ]
-    },
-    {
-     "index": 2,
-     "reader_set": {
-      "engines": [
-       {
-        "id": "tesseract2",
-        "engine": "tesseract",
-        "role": "reader",
-        "params": {
-         "lang": "pol",
-         "psm": 3,
-         "timeout_s": 300.0
-        },
-        "models": [
-         "pol"
-        ]
-       },
-       {
-        "id": "rapidocr",
-        "engine": "rapidocr",
-        "role": "checker",
-        "params": {
-         "rec": "en:rapid-rec-latin-v6",
-         "marks": "en:rapid-rec-latin",
-         "use_cls": false,
-         "min_score": 0.5
-        },
-        "models": [
-         "en:rapid-rec-latin",
-         "en:rapid-rec-latin-v6",
-         "en:rapid-cls",
-         "en:rapid-det-v6"
-        ]
-       }
-      ],
-      "pick": {
-       "rule": "primary_with_floor",
-       "version": 1,
-       "params": {
-        "primary": "tesseract2",
-        "checker": "rapidocr",
-        "floor": 0.5,
-        "min_words": 20,
-        "word_conf": 0.8,
-        "min_len": 4
-       }
-      },
-      "fallback": "none"
-     },
-     "engines": 2,
-     "vision": false,
-     "primary_metric": "words",
-     "ok": true,
-     "failed_reads": 0,
-     "metrics": {
-      "words": {
-       "clean": 0.9751,
-       "scan": 0.9696,
-       "small": 0.8635
-      },
-      "trigrams": {
-       "clean": 0.9952,
-       "scan": 0.9897,
-       "small": 0.9125
-      },
-      "digits": {
-       "clean": 0.9743,
-       "scan": 0.9661,
-       "small": 0.9166
-      }
-     },
-     "must": {
-      "ogonek-kreska": {
-       "clean": 1.0,
-       "scan": 1.0,
-       "small": 0.9967
-      }
-     },
-     "must_coverage": {
-      "ogonek-kreska": {
-       "clean": {
-        "truth": 1868,
-        "read": 1866,
-        "survived": 1866,
-        "measurable": true
-       },
-       "scan": {
-        "truth": 1868,
-        "read": 1820,
-        "survived": 1820,
-        "measurable": true
-       },
-       "small": {
-        "truth": 1868,
-        "read": 896,
-        "survived": 893,
-        "measurable": true
-       }
-      }
-     },
-     "must_added": {
-      "ogonek-kreska": {
-       "clean": {
-        "read": 1866,
-        "survived": 1866
-       },
-       "scan": {
-        "read": 1820,
-        "survived": 1820
-       },
-       "small": {
-        "read": 897,
-        "survived": 894
-       }
-      }
-     },
-     "worst_page": 0.1016,
-     "seconds_per_page": 42.7219,
-     "pages": [
-      {
-       "page": "prose-0-clean",
-       "cond": "clean",
-       "words": 0.9927536231884058,
-       "trigrams": 0.9972075705864102,
-       "digits": 0.9555555555555556,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 58.8444,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-scan",
-       "cond": "scan",
-       "words": 0.9891304347826086,
-       "trigrams": 0.9953459509773503,
-       "digits": 0.9111111111111111,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 50.9987,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-small",
-       "cond": "small",
-       "words": 0.9909420289855072,
-       "trigrams": 0.9944151411728204,
-       "digits": 0.9111111111111111,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 48.332,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-1-clean",
-       "cond": "clean",
-       "words": 0.9938650306748467,
-       "trigrams": 1.0,
-       "digits": 0.9230769230769231,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 49.9873,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-scan",
-       "cond": "scan",
-       "words": 0.9918200408997955,
-       "trigrams": 1.0,
-       "digits": 0.8461538461538461,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 42.6869,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-small",
-       "cond": "small",
-       "words": 0.9918200408997955,
-       "trigrams": 1.0,
-       "digits": 0.8461538461538461,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 38.9748,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-2-clean",
-       "cond": "clean",
-       "words": 0.9683098591549296,
-       "trigrams": 0.975121359223301,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 47.9384,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-2-scan",
-       "cond": "scan",
-       "words": 0.9665492957746479,
-       "trigrams": 0.975121359223301,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 42.5663,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-2-small",
-       "cond": "small",
-       "words": 0.9859154929577465,
-       "trigrams": 0.9966626213592233,
-       "digits": 0.8571428571428571,
-       "must": {
-        "ogonek-kreska": 0.9948
-       },
-       "seconds": 38.6621,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         191
-        ]
-       }
-      },
-      {
-       "page": "prose-3-clean",
-       "cond": "clean",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 46.025,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-scan",
-       "cond": "scan",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 43.0005,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-small",
-       "cond": "small",
-       "words": 0.996039603960396,
-       "trigrams": 0.9990350595046639,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 39.8194,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "form-0-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 12.9358,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 11.975,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 8.8504,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-1-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 12.0807,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 11.4684,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 7.8966,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-clean",
-       "cond": "clean",
-       "words": 0.9959979989994997,
-       "trigrams": 1.0,
-       "digits": 0.9154929577464789,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 135.4236,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         991,
-         991
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-scan",
-       "cond": "scan",
-       "words": 0.959479739869935,
-       "trigrams": 0.9572539898949395,
-       "digits": 0.971830985915493,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 114.6697,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         945,
-         945
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-small",
-       "cond": "small",
-       "words": 0.10155077538769385,
-       "trigrams": 0.3195925896222632,
-       "digits": 0.7183098591549296,
-       "must": {
-        "ogonek-kreska": 0.8947
-       },
-       "seconds": 106.9271,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         19,
-         17
-        ]
-       },
-       "added_counts": {
-        "ogonek-kreska": [
-         991,
-         20,
-         18
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-clean",
-       "cond": "clean",
-       "words": 0.8536585365853658,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 19.9926,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-scan",
-       "cond": "scan",
-       "words": 0.8536585365853658,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 18.8071,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-small",
-       "cond": "small",
-       "words": 0.8414634146341463,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 16.462,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      }
-     ]
-    },
-    {
-     "index": 3,
-     "reader_set": {
-      "engines": [
-       {
-        "id": "rapidocr",
-        "engine": "rapidocr",
-        "role": "reader",
-        "params": {
-         "rec": "en:rapid-rec-latin-v6",
-         "marks": "en:rapid-rec-latin",
-         "use_cls": false,
-         "min_score": 0.5
-        },
-        "models": [
-         "en:rapid-rec-latin",
-         "en:rapid-rec-latin-v6",
-         "en:rapid-cls",
-         "en:rapid-det-v6"
-        ]
-       },
-       {
-        "id": "tesseract2",
-        "engine": "tesseract",
-        "role": "checker",
-        "params": {
-         "lang": "pol",
-         "psm": 3,
-         "timeout_s": 300.0
-        },
-        "models": [
-         "pol"
-        ]
-       }
-      ],
-      "pick": {
-       "rule": "single",
-       "version": 1,
-       "params": {
-        "reader": "rapidocr"
-       }
-      },
-      "fallback": "none"
-     },
-     "engines": 2,
-     "vision": false,
-     "primary_metric": "words",
-     "ok": true,
-     "failed_reads": 0,
-     "metrics": {
-      "words": {
-       "clean": 0.9863,
-       "scan": 0.9737,
-       "small": 0.9586
-      },
-      "trigrams": {
-       "clean": 0.9982,
-       "scan": 0.9975,
-       "small": 0.9908
-      },
-      "digits": {
-       "clean": 0.9965,
-       "scan": 1.0,
-       "small": 1.0
-      }
-     },
-     "must": {
-      "ogonek-kreska": {
-       "clean": 1.0,
-       "scan": 0.9973,
-       "small": 0.937
-      }
-     },
-     "must_coverage": {
-      "ogonek-kreska": {
-       "clean": {
-        "truth": 1868,
-        "read": 1868,
-        "survived": 1868,
-        "measurable": true
-       },
-       "scan": {
-        "truth": 1868,
-        "read": 1836,
-        "survived": 1831,
-        "measurable": true
-       },
-       "small": {
-        "truth": 1868,
-        "read": 1634,
-        "survived": 1531,
-        "measurable": true
-       }
-      }
-     },
-     "worst_page": 0.8329,
-     "seconds_per_page": 42.3273,
-     "pages": [
-      {
-       "page": "prose-0-clean",
-       "cond": "clean",
-       "words": 0.9963768115942029,
-       "trigrams": 0.9953459509773503,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 48.5081,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-scan",
-       "cond": "scan",
-       "words": 0.9855072463768116,
-       "trigrams": 0.9953459509773503,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 45.2917,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 0.9925535215637604,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 39.8655,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-1-clean",
-       "cond": "clean",
-       "words": 0.9979550102249489,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 49.3381,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-scan",
-       "cond": "scan",
-       "words": 0.9959100204498977,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 44.8662,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-small",
-       "cond": "small",
-       "words": 0.9979550102249489,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 40.9232,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-2-clean",
-       "cond": "clean",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 49.3143,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-2-scan",
-       "cond": "scan",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 44.8369,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-2-small",
-       "cond": "small",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 39.3986,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-3-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 47.3991,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-scan",
-       "cond": "scan",
-       "words": 0.996039603960396,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 42.892,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 39.3827,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "form-0-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 13.3045,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 12.3242,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 9.3766,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-1-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 12.392,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 11.784,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 8.107,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-clean",
-       "cond": "clean",
-       "words": 0.9969984992496248,
-       "trigrams": 1.0,
-       "digits": 0.971830985915493,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 138.2965,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         991,
-         991
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-scan",
-       "cond": "scan",
-       "words": 0.9744872436218109,
-       "trigrams": 0.9941454807923651,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 0.9948
-       },
-       "seconds": 115.2605,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         959,
-         954
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-small",
-       "cond": "small",
-       "words": 0.8329164582291145,
-       "trigrams": 0.9432191835752667,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 0.8639
-       },
-       "seconds": 110.2522,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         757,
-         654
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-clean",
-       "cond": "clean",
-       "words": 0.9024390243902439,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 20.2512,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-scan",
-       "cond": "scan",
-       "words": 0.8414634146341463,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 18.5976,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-small",
-       "cond": "small",
-       "words": 0.8414634146341463,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 13.8915,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      }
-     ]
-    },
-    {
-     "index": 4,
-     "reader_set": {
-      "engines": [
-       {
-        "id": "rapidocr",
-        "engine": "rapidocr",
-        "role": "reader",
-        "params": {
-         "rec": "en:rapid-rec-latin-v6",
-         "marks": "en:rapid-rec-latin",
-         "use_cls": false,
-         "min_score": 0.5
-        },
-        "models": [
-         "en:rapid-rec-latin",
-         "en:rapid-rec-latin-v6",
-         "en:rapid-cls",
-         "en:rapid-det-v6"
-        ]
-       },
-       {
-        "id": "tesseract2",
-        "engine": "tesseract",
-        "role": "checker",
-        "params": {
-         "lang": "pol",
-         "psm": 3,
-         "timeout_s": 300.0
-        },
-        "models": [
-         "pol"
-        ]
-       }
-      ],
-      "pick": {
-       "rule": "primary_with_floor",
-       "version": 1,
-       "params": {
-        "primary": "rapidocr",
-        "checker": "tesseract2",
-        "floor": 0.5,
-        "min_words": 20,
-        "word_conf": 0.8,
-        "min_len": 4
-       }
-      },
-      "fallback": "none"
-     },
-     "engines": 2,
-     "vision": false,
-     "primary_metric": "words",
-     "ok": true,
-     "failed_reads": 0,
-     "metrics": {
-      "words": {
-       "clean": 0.9863,
-       "scan": 0.9737,
-       "small": 0.9586
-      },
-      "trigrams": {
-       "clean": 0.9982,
-       "scan": 0.9975,
-       "small": 0.9908
-      },
-      "digits": {
-       "clean": 0.9965,
-       "scan": 1.0,
-       "small": 1.0
-      }
-     },
-     "must": {
-      "ogonek-kreska": {
-       "clean": 1.0,
-       "scan": 0.9973,
-       "small": 0.937
-      }
-     },
-     "must_coverage": {
-      "ogonek-kreska": {
-       "clean": {
-        "truth": 1868,
-        "read": 1868,
-        "survived": 1868,
-        "measurable": true
-       },
-       "scan": {
-        "truth": 1868,
-        "read": 1836,
-        "survived": 1831,
-        "measurable": true
-       },
-       "small": {
-        "truth": 1868,
-        "read": 1634,
-        "survived": 1531,
-        "measurable": true
-       }
-      }
-     },
-     "worst_page": 0.8329,
-     "seconds_per_page": 41.9469,
-     "pages": [
-      {
-       "page": "prose-0-clean",
-       "cond": "clean",
-       "words": 0.9963768115942029,
-       "trigrams": 0.9953459509773503,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 47.9114,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-scan",
-       "cond": "scan",
-       "words": 0.9855072463768116,
-       "trigrams": 0.9953459509773503,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 44.4849,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-0-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 0.9925535215637604,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 39.7449,
-       "must_counts": {
-        "ogonek-kreska": [
-         190,
-         190,
-         190
-        ]
-       }
-      },
-      {
-       "page": "prose-1-clean",
-       "cond": "clean",
-       "words": 0.9979550102249489,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 47.2573,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-scan",
-       "cond": "scan",
-       "words": 0.9959100204498977,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 42.2785,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-1-small",
-       "cond": "small",
-       "words": 0.9979550102249489,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 38.4663,
-       "must_counts": {
-        "ogonek-kreska": [
-         216,
-         216,
-         216
-        ]
-       }
-      },
-      {
-       "page": "prose-2-clean",
-       "cond": "clean",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 48.219,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-2-scan",
-       "cond": "scan",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 43.5534,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-2-small",
-       "cond": "small",
-       "words": 0.9964788732394366,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 39.4351,
-       "must_counts": {
-        "ogonek-kreska": [
-         192,
-         192,
-         192
-        ]
-       }
-      },
-      {
-       "page": "prose-3-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 47.5553,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-scan",
-       "cond": "scan",
-       "words": 0.996039603960396,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 43.723,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "prose-3-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 39.6386,
-       "must_counts": {
-        "ogonek-kreska": [
-         178,
-         178,
-         178
-        ]
-       }
-      },
-      {
-       "page": "form-0-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 13.3261,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 12.1047,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-0-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 9.3474,
-       "must_counts": {
-        "ogonek-kreska": [
-         29,
-         29,
-         29
-        ]
-       }
-      },
-      {
-       "page": "form-1-clean",
-       "cond": "clean",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 12.4384,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-scan",
-       "cond": "scan",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 11.6106,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "form-1-small",
-       "cond": "small",
-       "words": 1.0,
-       "trigrams": 1.0,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 8.2045,
-       "must_counts": {
-        "ogonek-kreska": [
-         25,
-         25,
-         25
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-clean",
-       "cond": "clean",
-       "words": 0.9969984992496248,
-       "trigrams": 1.0,
-       "digits": 0.971830985915493,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 138.6605,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         991,
-         991
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-scan",
-       "cond": "scan",
-       "words": 0.9744872436218109,
-       "trigrams": 0.9941454807923651,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 0.9948
-       },
-       "seconds": 114.7534,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         959,
-         954
-        ]
-       }
-      },
-      {
-       "page": "microprint-0-small",
-       "cond": "small",
-       "words": 0.8329164582291145,
-       "trigrams": 0.9432191835752667,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 0.8639
-       },
-       "seconds": 110.9464,
-       "must_counts": {
-        "ogonek-kreska": [
-         991,
-         757,
-         654
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-clean",
-       "cond": "clean",
-       "words": 0.9024390243902439,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 19.8803,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-scan",
-       "cond": "scan",
-       "words": 0.8414634146341463,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 18.7617,
-       "must_counts": {
-        "ogonek-kreska": [
-         47,
-         47,
-         47
-        ]
-       }
-      },
-      {
-       "page": "mixed_script-0-small",
-       "cond": "small",
-       "words": 0.8414634146341463,
-       "trigrams": 0.9904988123515439,
-       "digits": 1.0,
-       "must": {
-        "ogonek-kreska": 1.0
-       },
-       "seconds": 14.4232,
+       "seconds": 1.7005,
        "must_counts": {
         "ogonek-kreska": [
          47,

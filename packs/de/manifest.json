@@ -163,6 +163,68 @@
           "margin": -0.0033,
           "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
         }
+      },
+      "linux-x86_64": {
+        "metrics": {
+          "words": [
+            0.9821,
+            0.9813,
+            0.972
+          ],
+          "trigrams": [
+            0.9984,
+            0.9983,
+            0.9956
+          ],
+          "digits": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "must-umlauts-sharp-s": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "worst_page": 0.8667,
+        "seconds_per_page": 36.1656,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": -0.0033,
+          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
+        }
+      },
+      "win-amd64": {
+        "metrics": {
+          "words": [
+            0.9821,
+            0.9813,
+            0.972
+          ],
+          "trigrams": [
+            0.9984,
+            0.9983,
+            0.9956
+          ],
+          "digits": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "must-umlauts-sharp-s": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "worst_page": 0.8667,
+        "seconds_per_page": 23.1192,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": -0.0033,
+          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
+        }
       }
     }
   },

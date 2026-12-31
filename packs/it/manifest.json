@@ -161,7 +161,69 @@
         "selection": {
           "policy": "maximin-v2",
           "margin": 0.0015,
-          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
+          "override_reason": "Mac: tested on real scans before this release; the set the kit prefers wasn't, and scores within 0.005 of it. Linux and Windows: a tie in words, with one reader less."
+        }
+      },
+      "linux-x86_64": {
+        "metrics": {
+          "words": [
+            0.9834,
+            0.9834,
+            0.9713
+          ],
+          "trigrams": [
+            0.9987,
+            0.9985,
+            0.996
+          ],
+          "digits": [
+            0.9921,
+            1.0,
+            0.9968
+          ],
+          "must-accents": [
+            1.0,
+            0.9898,
+            0.9944
+          ]
+        },
+        "worst_page": 0.8756,
+        "seconds_per_page": 17.294,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": 0.0,
+          "override_reason": "Mac: tested on real scans before this release; the set the kit prefers wasn't, and scores within 0.005 of it. Linux and Windows: a tie in words, with one reader less."
+        }
+      },
+      "win-amd64": {
+        "metrics": {
+          "words": [
+            0.9834,
+            0.9834,
+            0.9713
+          ],
+          "trigrams": [
+            0.9987,
+            0.9985,
+            0.996
+          ],
+          "digits": [
+            0.9921,
+            1.0,
+            0.9968
+          ],
+          "must-accents": [
+            1.0,
+            0.9898,
+            0.9944
+          ]
+        },
+        "worst_page": 0.8756,
+        "seconds_per_page": 24.7962,
+        "selection": {
+          "policy": "maximin-v2",
+          "margin": 0.0,
+          "override_reason": "Mac: tested on real scans before this release; the set the kit prefers wasn't, and scores within 0.005 of it. Linux and Windows: a tie in words, with one reader less."
         }
       }
     }

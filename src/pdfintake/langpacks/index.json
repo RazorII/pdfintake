@@ -24,15 +24,15 @@
         },
         "probe": false
       },
-      "manifest_sha256": "2af13d63c6636c5647a2002cdb09ab4e582d238cf94811b0ad0fc8b47ff33aaf",
+      "manifest_sha256": "98cc95f7487d287d178894d11c20293f6af6344aa0b2f45ffa978242fcc4e5fa",
       "dist": {
         "kind": "installed",
         "distribution": "pdfintake-data-en",
         "url": null,
-        "sha256": "684899f0b25dea3f30eda85051728ed663cc322a9f6b7d2c0f7044b0ab9b3fce",
-        "bytes": 59556652
+        "sha256": "6ab8d119c3b459a66bb3590772f8950ec8b41a06ac85cfc6279111e85d422461",
+        "bytes": 59557647
       },
-      "installed_bytes": 59552272
+      "installed_bytes": 59553267
     },
     {
       "id": "de",
@@ -56,15 +56,15 @@
         },
         "probe": false
       },
-      "manifest_sha256": "b1420e446e9befa240b0236d407e14e612a67819c1aa57848643aa7ce9900a3d",
+      "manifest_sha256": "94d9e7ea0f73980fdeaeb2595e2307059d1cdfb9c89fcb516cf48961df530647",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-de",
         "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_de-1.1.0-py3-none-any.whl",
-        "sha256": "92d700027c092417c7f755c399efbaa683442dd43eba54060ad446d672db8dc1",
-        "bytes": 8660148
+        "sha256": "6ebd6a5cb104e182290ac3346938c793009a69d72c9e30a3f67cd9f32b9ed4eb",
+        "bytes": 8661613
       },
-      "installed_bytes": 8658220
+      "installed_bytes": 8659685
     },
     {
       "id": "es",
@@ -88,15 +88,15 @@
         },
         "probe": false
       },
-      "manifest_sha256": "bca4e49b475717c892e4f5f2437fc49d3573b150c51e2060c68b9871ca51bc55",
+      "manifest_sha256": "eca3efd28adb41f055d986ba30356efccff10c69869b2b6ecde82438441585b7",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-es",
         "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_es-1.1.0-py3-none-any.whl",
-        "sha256": "b23d6b994e7fa3bac4e02bab25e41759080428759cf43717c3411f474e223778",
-        "bytes": 30672
+        "sha256": "eb0188c7d7bb579300c14d9885400f7e1ce00ee2f6912f615b5b2543fed3e36a",
+        "bytes": 31853
       },
-      "installed_bytes": 29252
+      "installed_bytes": 30433
     },
     {
       "id": "fr",
@@ -120,15 +120,15 @@
         },
         "probe": false
       },
-      "manifest_sha256": "89e0ea14eed4eefd658fa9adbeb99372509e5d9ada5107387bc7d07fe1f04b33",
+      "manifest_sha256": "fb9faf15d2a031ea2e16a82f2e8a696adb4c400cad299ffa3c502da8acab14ec",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-fr",
         "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_fr-1.1.0-py3-none-any.whl",
-        "sha256": "d202af13ef24828a3477b6180cb0879687dc70b8bf57880e71c1cae84cd58b0e",
-        "bytes": 28504
+        "sha256": "217dec96f9e9b1a6567923b23d0c8f54ac4506c54c63b7b8af2e43b8f016451d",
+        "bytes": 29695
       },
-      "installed_bytes": 27085
+      "installed_bytes": 28276
     },
     {
       "id": "hu",
@@ -256,15 +256,15 @@
         },
         "probe": false
       },
-      "manifest_sha256": "584f47decc92a6b34563fee54faad12ba0b7a68660d3d346361fda8e34a554c0",
+      "manifest_sha256": "1b3bb37a006f91d1146b7c6a1b814ba004023aff5db630d7cb56063784603f18",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-hu",
         "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_hu-1.1.0-py3-none-any.whl",
-        "sha256": "b780c525a84e0c63663d91c5f851902691c03b73d88e6397ec553e77e04f8273",
-        "bytes": 12388879
+        "sha256": "c6f917e3874df0584d6923bf02ccf73350a4682be917c04437402638a7a86b33",
+        "bytes": 12390580
       },
-      "installed_bytes": 12386947
+      "installed_bytes": 12388648
     },
     {
       "id": "it",
@@ -288,15 +288,15 @@
         },
         "probe": false
       },
-      "manifest_sha256": "c632c31f80c8a627e3c0d74a981db1db8a7f34ee351701ee5371e84cccd92a24",
+      "manifest_sha256": "4ae232b106f39feabb52d2e99a4c006448dede08b7549354dcc757a32d25b36e",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-it",
         "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_it-1.1.0-py3-none-any.whl",
-        "sha256": "15a2f160a73fe3b912b0f02e5381853b7ae987d2a791c3f502b6585832f98f2e",
-        "bytes": 21078
+        "sha256": "d8d3d50719d064f713dfa50c973c2ed9b93711654ac7f52087a83ddb49f96e16",
+        "bytes": 22731
       },
-      "installed_bytes": 19658
+      "installed_bytes": 21311
     },
     {
       "id": "pl",
@@ -320,15 +320,15 @@
         },
         "probe": false
       },
-      "manifest_sha256": "3c5eb0475206ea88fc30c7d6d062c9f6815c7c632e5037d1a773483d7ebd4612",
+      "manifest_sha256": "ceabdf4b5831518e4532f47d7bde86a5ced1ff15d8511aee1f9bb252cd5a3b65",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-pl",
         "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_pl-1.1.0-py3-none-any.whl",
-        "sha256": "b3be403bcee5c467fb10423959b66ed8b278fe13e5fc0adae2870cafc824b6c8",
-        "bytes": 12027500
+        "sha256": "c5f7778f01cb312b3a0ddc479313ef11ac690294da9aefb361857574107831d9",
+        "bytes": 12028991
       },
-      "installed_bytes": 12025571
+      "installed_bytes": 12027062
     },
     {
       "id": "pt",
@@ -352,15 +352,15 @@
         },
         "probe": false
       },
-      "manifest_sha256": "f58ba4e85358148c33ea0395ec111c9c84755e1f261474c8a7ee3ead1a8ac0dc",
+      "manifest_sha256": "5784cc3feb125a5030eef196e0b8b08f6494efdc8648911a1ab1d8a583f15251",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-pt",
         "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_pt-1.1.0-py3-none-any.whl",
-        "sha256": "a3c73bffe86ffba04ab67ea8070d6fac244175035f5fb8ce062d6f0827c89758",
-        "bytes": 35049
+        "sha256": "271de0656daa3f68ebd749272e32f2249189f38a43db08f5d68611a48d02bad3",
+        "bytes": 36254
       },
-      "installed_bytes": 33626
+      "installed_bytes": 34831
     },
     {
       "id": "th",

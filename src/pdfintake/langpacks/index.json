@@ -1,10 +1,10 @@
 {
   "index_version": 1,
-  "core_min": "0.6.0",
+  "core_min": "0.6.1",
   "packs": [
     {
       "id": "en",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "base": true,
       "title": "English",
       "scripts": [
@@ -24,19 +24,19 @@
         },
         "probe": false
       },
-      "manifest_sha256": "d8b199046cd3a506af5f61ff55e1dec447f0195df8931407d1d2eb33265bb69c",
+      "manifest_sha256": "b03e86299054fce32bb04202b3aa485c3d08cf91deb1f8bfded5cd64effe3f1e",
       "dist": {
-        "bytes": 28390525,
-        "distribution": "pdfintake-data-en",
         "kind": "installed",
-        "sha256": "a3bb50bc29acb698c20805bb3570abe5f49dd67aaaf69cea0cb6a308c08f80f3",
-        "url": null
+        "distribution": "pdfintake-data-en",
+        "url": null,
+        "sha256": "b1fe752ede5b7caa8fa7d259a017a76726eb15fd7a158192dddc7ece73e18883",
+        "bytes": 59556654
       },
-      "installed_bytes": 28386706
+      "installed_bytes": 59552274
     },
     {
       "id": "de",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "base": false,
       "title": "German",
       "scripts": [
@@ -56,19 +56,19 @@
         },
         "probe": false
       },
-      "manifest_sha256": "6a6fc23898107f7d2f50fca0938e46a84ce027660e35e87b227e6ef1b1a6d775",
+      "manifest_sha256": "830bf9853c72dbea7755f2cb7ea07a36ad30e311d6075b20dbe2eedcbc2f24db",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-de",
-        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.0/pdfintake_lang_de-1.0.1-py3-none-any.whl",
-        "sha256": "7662602c59d8f19dc5496a421010a9d637382bf59567863202ce1c6687b6774d",
-        "bytes": 8661219
+        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_de-1.1.0-py3-none-any.whl",
+        "sha256": "902fefeb96f75506ad3348aa9eb482dc400b737c62018ab44fb7e5007afe9518",
+        "bytes": 8661613
       },
-      "installed_bytes": 8659291
+      "installed_bytes": 8659685
     },
     {
       "id": "es",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "base": false,
       "title": "Spanish",
       "scripts": [
@@ -88,19 +88,19 @@
         },
         "probe": false
       },
-      "manifest_sha256": "1feaa66d1bc35113339a7c6516584e3d5380e414e292568b8cd678686bd9466c",
+      "manifest_sha256": "55396b8e6d6ea74baf3a8cabfaa6797a579360436119eab6c2587b1675512439",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-es",
-        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.0/pdfintake_lang_es-1.0.1-py3-none-any.whl",
-        "sha256": "33ae51aa33adc5fb3ebfee204fa8a9554bae296248b43f74da5bf5f28f08f651",
-        "bytes": 31696
+        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_es-1.1.0-py3-none-any.whl",
+        "sha256": "e61d7a6a895cd0098d3f3af18f3ef81530529bff44358bfac2356ed37259952a",
+        "bytes": 31852
       },
-      "installed_bytes": 30276
+      "installed_bytes": 30432
     },
     {
       "id": "fr",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "base": false,
       "title": "French",
       "scripts": [
@@ -120,19 +120,19 @@
         },
         "probe": false
       },
-      "manifest_sha256": "ba7c3bc52287e96786ab7247a2de628ec59917568ba0dd1536e1aa179ccb2ff7",
+      "manifest_sha256": "9b8866933fe43e9120b5def0400e5ccae3fa059a92a8631fed85bf4fdf3fe7ed",
       "dist": {
-        "bytes": 28422,
-        "distribution": "pdfintake-lang-fr",
         "kind": "fetch",
-        "sha256": "d75cc54bdb443d2fb9a92ba2188775f7ce3baa4eea388fa99cb352ed3665190f",
-        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.1.0/pdfintake_lang_fr-1.0.0-py3-none-any.whl"
+        "distribution": "pdfintake-lang-fr",
+        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_fr-1.1.0-py3-none-any.whl",
+        "sha256": "65d8649b13c8d0efc46e047893847a540922299ca4e1d34997771e11440562db",
+        "bytes": 28504
       },
-      "installed_bytes": 27003
+      "installed_bytes": 27085
     },
     {
       "id": "hu",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "base": false,
       "title": "Hungarian",
       "scripts": [
@@ -256,19 +256,19 @@
         },
         "probe": false
       },
-      "manifest_sha256": "8a10ec7843b51deb234a49c751a6df584247cdf69623712000e5ddbb9a5c0266",
+      "manifest_sha256": "0a9626d5d3d939f53a1dba2fbf4e65a5b6ea60322af674872e10ac8fc2df3d45",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-hu",
-        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.0/pdfintake_lang_hu-1.0.1-py3-none-any.whl",
-        "sha256": "73a009ca893a031664fa7f23624c74e55ffde6e6aa56e26b4402c903e824eb8c",
-        "bytes": 12388704
+        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_hu-1.1.0-py3-none-any.whl",
+        "sha256": "4a68bd5e97887ae561aac1238fdce5953f9a73cd3ec562314cc0b5f5cf7c3e39",
+        "bytes": 12389893
       },
-      "installed_bytes": 12386772
+      "installed_bytes": 12387961
     },
     {
       "id": "it",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "base": false,
       "title": "Italian",
       "scripts": [
@@ -288,19 +288,19 @@
         },
         "probe": false
       },
-      "manifest_sha256": "e65b8b9b64fd31aa3912355a8bb393517ed67ce8404a4ed5827d5fc91a55d4b9",
+      "manifest_sha256": "80107183f1d18203f360079b3781b4986bd2435425918622a0ca52b5f35d2830",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-it",
-        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.0/pdfintake_lang_it-1.0.1-py3-none-any.whl",
-        "sha256": "f16d8d789953d32a652dcc020ce78bd43f4d777742371ba68d4acbc9336fbb8c",
-        "bytes": 22090
+        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_it-1.1.0-py3-none-any.whl",
+        "sha256": "b1a6fa27d3b4b4a6bb9e66d8c30d542c13746b0428e7ad8dd86c7ea401d10998",
+        "bytes": 22540
       },
-      "installed_bytes": 20670
+      "installed_bytes": 21120
     },
     {
       "id": "pl",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "base": false,
       "title": "Polish",
       "scripts": [
@@ -320,19 +320,19 @@
         },
         "probe": false
       },
-      "manifest_sha256": "f2cc439aaed5c2ba5cc4ba2a931bbbab0a04ae70a3d1ec03f24efa168237bb25",
+      "manifest_sha256": "d5670a1b66f9f441d4fa7db9a82fdf38bdad6da13b7290bedabeb6d0f859190f",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-pl",
-        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.0/pdfintake_lang_pl-1.0.1-py3-none-any.whl",
-        "sha256": "011ec61bdce45deabeff49ad1ed6a50f2ed495b9b7d01a34f1bb494c80dcbb81",
-        "bytes": 12027904
+        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_pl-1.1.0-py3-none-any.whl",
+        "sha256": "9470619a93037dc27c8a0d77056320afd741c9cb2deb645cc1788e28220217b9",
+        "bytes": 12028990
       },
-      "installed_bytes": 12025975
+      "installed_bytes": 12027061
     },
     {
       "id": "pt",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "base": false,
       "title": "Portuguese",
       "scripts": [
@@ -352,15 +352,15 @@
         },
         "probe": false
       },
-      "manifest_sha256": "e90e62df610e96dd974e03d7f15747fc76543c3e12eec35b16ecb5064fc618c5",
+      "manifest_sha256": "89fdd0e9b19cd794bd14f6935262586110bba4cf8b4a14380ab9e3c8fdfcc32e",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-pt",
-        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.0/pdfintake_lang_pt-1.0.1-py3-none-any.whl",
-        "sha256": "6ee6a5af1d14053b68448e396680df4a3d8ac49b17079af6420e2189d9b5e21f",
-        "bytes": 36295
+        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_pt-1.1.0-py3-none-any.whl",
+        "sha256": "706f5e0616aef04f3c342bfac8cc5e88d29abea7c0b711bf26f39780dee054a8",
+        "bytes": 36519
       },
-      "installed_bytes": 34872
+      "installed_bytes": 35096
     },
     {
       "id": "th",
@@ -387,11 +387,11 @@
       },
       "manifest_sha256": "56e6795d243cb634ffa0692677559c4891d729c7562b02e3f12bc69e7280807f",
       "dist": {
-        "kind": "fetch",
+        "bytes": 15607388,
         "distribution": "pdfintake-lang-th",
-        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.0/pdfintake_lang_th-1.0.1-py3-none-any.whl",
+        "kind": "fetch",
         "sha256": "3199c4aa22e0e3ab0ba8c7770c70739b8b8dff12c83cf904264e64ddbf3ad66a",
-        "bytes": 15607388
+        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.0/pdfintake_lang_th-1.0.1-py3-none-any.whl"
       },
       "installed_bytes": 15604436
     },
@@ -419,17 +419,17 @@
       },
       "manifest_sha256": "2b0df9ae7a47321a2c256bd01c37eaf887d81708f4299c434da2ad39e7a64bcc",
       "dist": {
-        "kind": "fetch",
+        "bytes": 12474075,
         "distribution": "pdfintake-lang-vi",
-        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.0/pdfintake_lang_vi-1.0.1-py3-none-any.whl",
+        "kind": "fetch",
         "sha256": "242fa55f68adb2fb18b702dd8f88e118aafe6add9d28646849789f7d6900adf5",
-        "bytes": 12474075
+        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.0/pdfintake_lang_vi-1.0.1-py3-none-any.whl"
       },
       "installed_bytes": 12472142
     },
     {
       "id": "nor",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "base": false,
       "title": "Norwegian and Danish",
       "scripts": [
@@ -456,19 +456,19 @@
         },
         "probe": false
       },
-      "manifest_sha256": "93681b7bcdfa5d672e17d9c51b4527adba3895d107f86dde3bc6565d9946ddf6",
+      "manifest_sha256": "0d03fc7f121ecfc4fb85403ae146b1e974bea53451ee8ef83b6594ffe13d2c65",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-nor",
-        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.0/pdfintake_lang_nor-1.0.0-py3-none-any.whl",
-        "sha256": "320447723d7b9ecb83af909d35565ae1a09ccc8666d53d2a7083c60ebc2c7a6e",
-        "bytes": 14359246
+        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_nor-1.1.0-py3-none-any.whl",
+        "sha256": "c61bd420ad84bd380f5b6a35b2362fa5b398eeb78b19476e15633d6233bb0c99",
+        "bytes": 14359458
       },
-      "installed_bytes": 14357278
+      "installed_bytes": 14357490
     },
     {
       "id": "sv",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "base": false,
       "title": "Swedish",
       "scripts": [
@@ -488,15 +488,15 @@
         },
         "probe": false
       },
-      "manifest_sha256": "0202354fd92efb5c50304c20cfb7014e6fd97514dca315429f01d0f888df960d",
+      "manifest_sha256": "94d5954a50de88a3d82f91fc0a2526f61c9580916464e2bf034ad261080c9216",
       "dist": {
         "kind": "fetch",
         "distribution": "pdfintake-lang-sv",
-        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.0/pdfintake_lang_sv-1.0.0-py3-none-any.whl",
-        "sha256": "8ad72b826a65b34a69154df6b73c51585f65d142519c02baf6d22f1573b4d46c",
-        "bytes": 14367163
+        "url": "https://github.com/RazorII/pdfintake/releases/download/v0.6.1/pdfintake_lang_sv-1.1.0-py3-none-any.whl",
+        "sha256": "31f1a66a297191f644f13a1dd82271e27e9bbdf88c23cdf6e9d77c6b183da892",
+        "bytes": 14367515
       },
-      "installed_bytes": 14365233
+      "installed_bytes": 14365585
     }
   ]
 }

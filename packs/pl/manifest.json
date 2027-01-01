@@ -188,7 +188,7 @@
         "selection": {
           "policy": "maximin-v2",
           "margin": -0.0024,
-          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
+          "override_reason": "Tested on real scans before this release. The set the kit prefers wasn't: it scores within 0.005 of it in words and better in digits."
         }
       },
       "linux-x86_64": {
@@ -219,7 +219,7 @@
         "selection": {
           "policy": "maximin-v2",
           "margin": -0.0024,
-          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
+          "override_reason": "Tested on real scans before this release. The set the kit prefers wasn't: it scores within 0.005 of it in words and better in digits."
         }
       },
       "win-amd64": {
@@ -250,7 +250,7 @@
         "selection": {
           "policy": "maximin-v2",
           "margin": -0.0024,
-          "override_reason": "Tested on real scans before this release. The set the kit prefers scores within 0.005 of it and wasn't."
+          "override_reason": "Tested on real scans before this release. The set the kit prefers wasn't: it scores within 0.005 of it in words and better in digits."
         }
       }
     }

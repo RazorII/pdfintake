@@ -6272,5 +6272,235 @@
    "digit_errors": 0,
    "slot": 1
   }
- ]
+ ],
+ "conditions": {
+  "schema": 1,
+  "recorder": "bench_conditions.py",
+  "recorder_version": "0.1.10",
+  "machine": {
+   "model": "MacBookAir10,1",
+   "name": "MacBook Air",
+   "chip": "Apple M1",
+   "cpu_cores": {
+    "Performance": 4,
+    "Efficiency": 4
+   },
+   "gpu_cores": 7,
+   "memory_gb": 16,
+   "os": "macOS 27.3 (26C62)",
+   "disk_free_gb": 13.1
+  },
+  "setup": {
+   "power": "AC",
+   "battery_pct": 100,
+   "battery_state": "charged",
+   "energy_mode": null,
+   "low_power_mode": false,
+   "lid": "open",
+   "nice": 0,
+   "priority": 31,
+   "other_accounts": 0,
+   "python": "3.14.8",
+   "uptime_h": 14.3
+  },
+  "start": {
+   "gate": {
+    "rule": "die <= 45 °C, fans not checked (no reader gave a fan speed), thermal pressure nominal, CPU <= 8 % in at least 95 % of samples, 1- and 5-minute load under the CPU core count / 4.5 (never under 2.5; 2.5 here), no Spotlight indexing, Photos analysis, Apple Intelligence model work, App suggestions learning or Apple analytics reporting (each under 10 % of a core), for the whole window",
+    "met": true,
+    "waited_s": 730,
+    "why_not": []
+   },
+   "date": "2027-01-01"
+  },
+  "idle_before": {
+   "seconds": 180.0,
+   "samples": 91,
+   "sensor_samples": 53,
+   "cpu_pct": {
+    "avg": 2.5,
+    "max": 6.7,
+    "p95": 4.1
+   },
+   "gpu_pct": {
+    "avg": 0.0,
+    "max": 0.0,
+    "p95": 0.0
+   },
+   "load": {
+    "avg": 1.44,
+    "max": 1.69,
+    "p95": 1.66
+   },
+   "die_max_c": {
+    "avg": 39.0,
+    "max": 40.0,
+    "p95": 39.9
+   },
+   "die_avg_c": {
+    "avg": 37.3,
+    "max": 38.4,
+    "p95": 38.1
+   },
+   "ssd_max_c": {
+    "avg": 32.8,
+    "max": 34.0,
+    "p95": 34.0
+   },
+   "fan_rpm": "not recorded",
+   "system_w": {
+    "avg": 1.2,
+    "max": 1.4,
+    "p95": 1.4
+   },
+   "thermal_pressure": {
+    "max": "nominal",
+    "seconds_above_nominal": 0
+   },
+   "memory": {
+    "tool_peak_rss_gb": 0.05,
+    "tool_peak_footprint_gb": 0.03,
+    "free_min_gb": 2.49,
+    "swap_used_gb": 0.0,
+    "swap_growth_gb": 0.0,
+    "pressure_max": "normal"
+   },
+   "others": {
+    "max_cpu_pct": 34.2,
+    "total_pct": {
+     "avg": 0.6,
+     "max": 4.4,
+     "p95": 3.0
+    },
+    "busy_share": 0.0,
+    "rule": "a sample is busy when other processes together use more than 8 % of the Mac's CPU (0.64 of 8 cores); not clean above 10 % busy samples",
+    "unread_samples": 0,
+    "busy_count": 2
+   },
+   "background": {
+    "Spotlight indexing": {
+     "avg_pct": 0.2,
+     "top": "mdworker_shared",
+     "top_avg_pct": 0.2
+    }
+   },
+   "power": {
+    "battery_samples": 0,
+    "battery_s": 0,
+    "unread_samples": 0
+   }
+  },
+  "run": {
+   "seconds": 17842.4,
+   "samples": 8880,
+   "sensor_samples": 5174,
+   "cpu_pct": {
+    "avg": 53.6,
+    "max": 100.0,
+    "p95": 100.0
+   },
+   "gpu_pct": {
+    "avg": 0.0,
+    "max": 1.0,
+    "p95": 0.0
+   },
+   "load": {
+    "avg": 6.61,
+    "max": 13.59,
+    "p95": 9.43
+   },
+   "die_max_c": {
+    "avg": 80.1,
+    "max": 87.8,
+    "p95": 85.8
+   },
+   "die_avg_c": {
+    "avg": 77.2,
+    "max": 83.8,
+    "p95": 82.2
+   },
+   "ssd_max_c": {
+    "avg": 49.8,
+    "max": 55.0,
+    "p95": 51.0
+   },
+   "fan_rpm": "not recorded",
+   "system_w": {
+    "avg": 11.8,
+    "max": 25.3,
+    "p95": 17.3
+   },
+   "thermal_pressure": {
+    "max": "heavy",
+    "seconds_above_nominal": 16494
+   },
+   "memory": {
+    "tool_peak_rss_gb": 4.95,
+    "tool_peak_footprint_gb": 4.76,
+    "free_min_gb": 0.06,
+    "swap_used_gb": 0.0,
+    "swap_growth_gb": 0.0,
+    "pressure_max": "normal"
+   },
+   "others": {
+    "max_cpu_pct": 157.0,
+    "total_pct": {
+     "avg": 1.8,
+     "max": 32.2,
+     "p95": 8.6
+    },
+    "busy_share": 0.06,
+    "rule": "a sample is busy when other processes together use more than 8 % of the Mac's CPU (0.64 of 8 cores); not clean above 10 % busy samples",
+    "unread_samples": 0,
+    "busy_count": 41
+   },
+   "background": {
+    "App suggestions learning": {
+     "avg_pct": 0.1,
+     "top": "duetexpertd",
+     "top_avg_pct": 0.1
+    },
+    "Apple Intelligence model work": {
+     "avg_pct": 0.0,
+     "top": "intelligencetasksd",
+     "top_avg_pct": 0.0
+    },
+    "Photos analysis": {
+     "avg_pct": 0.5,
+     "top": "mediaanalysisd",
+     "top_avg_pct": 0.5
+    },
+    "Spotlight indexing": {
+     "avg_pct": 6.4,
+     "top": "mdworker_shared",
+     "top_avg_pct": 4.6
+    }
+   },
+   "power": {
+    "battery_samples": 0,
+    "battery_s": 0,
+    "unread_samples": 0
+   },
+   "energy": {
+    "total_wh": 58.266,
+    "over_idle_wh": 52.076,
+    "per": {
+     "pages": {
+      "total_wh": 0.0823,
+      "over_idle_wh": 0.07355
+     }
+    }
+   }
+  },
+  "sensors": {
+   "source": "the Mac's own sensors, read through IOKit and the SMC, without root",
+   "failed_reads": 0
+  },
+  "work": {
+   "pages": 708
+  },
+  "clean": true,
+  "not_clean": [],
+  "published": "reduced"
+ },
+ "conditions_cover": "0.6.0 and 0.6.1: both versions read every page in turns, in one run"
 }

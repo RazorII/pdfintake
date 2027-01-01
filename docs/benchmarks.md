@@ -46,7 +46,7 @@ Five things in 0.6.1's tables need a word:
 
 - **Hungarian and Polish** gain most, 90.48 to 98.83 % and 93.25 to 99.10 % of characters, nearly all of it in tiny print.
 - **German loses a little,** 99.37 to 99.25 % of characters, because Greek lines on a German page come out as similar-looking Latin letters more often. Digits fall a little in German, Spanish and Portuguese, by 10 digits in all, and all of that is in tiny print.
-- **The MacBook Air read every page with 0.6.0 and 0.6.1 in turns,** page by page, so heat slowed both alike. In that run 0.6.0 took 22.59 seconds a page ([its run file](benchmarks/run-0.6.0-standard-air-2027-01-01.json)) and 0.6.1 took 25.66. The run started cool and idle and met every condition for publishing its times. Its temperatures, energy and memory cover both versions together, so there's no conditions table for it.
+- **The MacBook Air read every page with 0.6.0 and 0.6.1 in turns,** page by page, so heat slowed both alike. In that run 0.6.0 took 22.59 seconds a page ([its run file](benchmarks/run-0.6.0-standard-air-2027-01-01.json)) and 0.6.1 took 25.66. The run started cool and idle and met every condition for publishing its times. The temperatures, energy and memory in its conditions table cover both versions together.
 - **Peak memory** on the MacBook Pro rose from 2.46 to 4.83 GiB. Pages of tiny print need that much. On pages of running text and forms it's about 2.2 GiB, where 0.6.0 needed about 1.6.
 - **Thorough mode reads Greek lines on scanned pages worse than in 0.6.0.** On the one such page per language its wrong letters went from 6 to 64 in English and from 9 to 162 in German; Spanish, French, Italian and Portuguese went from 12–16 to 55–74, and Hungarian and Polish stayed the same.
 
@@ -127,6 +127,19 @@ Test conditions:
 | sv | 27 | 95.48 | 97.90 | 33.43 | 1027 |
 | th | 45 | 81.62 | 99.66 | 34.45 | 1050 |
 | vi | 24 | 97.50 | 92.65 | 29.91 | 1017 |
+
+Test conditions:
+
+| Condition | |
+|---|---|
+| The Mac | MacBook Air, Apple M1, 8 CPU cores (4 Performance, 4 Efficiency), 7 GPU cores, 16 GB, macOS 27.3 (26C62) |
+| Setup | on mains power, lid open, nice 0, scheduling priority 31 |
+| Started cool and idle | yes, after waiting 730 s |
+| Chip temperature | 80.1 °C on average, 87.8 at most |
+| Fans | not recorded |
+| System power | 11.8 W on average, 25.3 at most; 8.23 Wh per 100 pages |
+| pdfintake's peak memory | 4.76 GiB (memory footprint, as Activity Monitor counts it) |
+| Sensors | the Mac's own sensors, read through IOKit and the SMC, without root |
 <!-- bench-packs:end -->
 
 ## Why these readers

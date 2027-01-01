@@ -48,7 +48,7 @@ VERSION_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za
 DATE_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 METRIC_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._-]*$")
-RUN_RE = re.compile(r"^docs/benchmarks/[A-Za-z0-9][A-Za-z0-9._-]*\.json$")
+RUN_RE = re.compile(r"^docs/benchmarks/(?:[A-Za-z0-9][A-Za-z0-9._-]*/)*[A-Za-z0-9][A-Za-z0-9._-]*\.json$")
 OTHER_VERSION_RE = re.compile(r"^(?!v\d)[0-9A-Za-z][0-9A-Za-z.+_-]*$")   # as the tool names it, no leading v
 URL_RE = re.compile(r"^https://[A-Za-z0-9.-]+(?:/[^\s<>\"'`|()\[\]]*)?$")
 
@@ -200,7 +200,7 @@ def validate_data(data: Any, root: Optional[str] = None) -> Dict[str, Any]:
         run = e.get("run")
         if "run" in e:
             if not (isinstance(run, str) and RUN_RE.match(run)):
-                probs.append("%s.run: must be docs/benchmarks/<name>.json, got %r" % (where, run))
+                probs.append("%s.run: must be docs/benchmarks/<name>.json, folders allowed, got %r" % (where, run))
             elif root is not None and not os.path.isfile(os.path.join(root, run)):
                 probs.append("%s.run: %s does not exist" % (where, run))
         mets = e.get("metrics")
@@ -340,7 +340,7 @@ def _others_problems(others: List[Any], own_tool: Any, root: Optional[str], macs
         run = o.get("run")
         if "run" in o:
             if not (isinstance(run, str) and RUN_RE.match(run)):
-                probs.append("%s.run: must be docs/benchmarks/<name>.json, got %r" % (where, run))
+                probs.append("%s.run: must be docs/benchmarks/<name>.json, folders allowed, got %r" % (where, run))
             elif root is not None and not os.path.isfile(os.path.join(root, run)):
                 probs.append("%s.run: %s does not exist" % (where, run))
         if "how" in o and not (_nonempty_str(o["how"]) and "\n" not in o["how"]):

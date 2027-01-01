@@ -31,6 +31,9 @@ How well each release of pdfintake reads, how fast, and how big its output is, m
 | 0.6.0 | 2026-12-28 | MacBook Pro, Apple M5 Pro, 64 GB (thorough) | `public-v1` @`7df6bfc9dfb5` | 95.83 | 96.13 | 21.24 | 1018.7 | [`run-0.6.0-thorough-old-pages.json`](benchmarks/run-0.6.0-thorough-old-pages.json) |
 | 0.6.0 | 2026-12-28 | MacBook Pro, Apple M5 Pro, 64 GB (thorough) | `public-v1` @`8a49cdb9411a` | 95.58 | 96.04 |  | 1019.5 | [`run-0.6.0-thorough-2026-12-28.json`](benchmarks/run-0.6.0-thorough-2026-12-28.json) |
 | 0.6.0 | 2026-12-29 | MacBook Air, Apple M1, 16 GB | `public-v1` @`8a49cdb9411a` | 95.66 | 97.27 | 22.23 | 1019.4 | [`run-0.6.0-standard-2026-12-29.json`](benchmarks/run-0.6.0-standard-2026-12-29.json) |
+| 0.6.1 | 2027-01-01 | MacBook Pro, Apple M5 Pro, 64 GB | `public-v1` @`8a49cdb9411a` | 96.88 | 97.77 | 9.78 | 1019.4 | [`run-0.6.1-standard-2027-01-01.json`](benchmarks/run-0.6.1-standard-2027-01-01.json) |
+| 0.6.1 | 2027-01-01 | MacBook Pro, Apple M5 Pro, 64 GB (thorough) | `public-v1` @`8a49cdb9411a` | 96.78 | 96.76 | 22.36 | 1019.5 | [`run-0.6.1-thorough-2027-01-01.json`](benchmarks/run-0.6.1-thorough-2027-01-01.json) |
+| 0.6.1 | 2027-01-01 | MacBook Air, Apple M1, 16 GB | `public-v1` @`8a49cdb9411a` | 96.87 | 97.8 | 25.66 | 1019.4 | [`run-0.6.1-standard-air-2027-01-01.json`](benchmarks/run-0.6.1-standard-air-2027-01-01.json) |
 
 The chart joins a line only between runs on the same Mac and the same dataset revision (and variant, where one is named), so a changed machine or dataset starts a new line.
 <!-- bench-history:end -->
@@ -39,25 +42,31 @@ The chart joins a line only between runs on the same Mac and the same dataset re
 
 The newest measured release, a row per language pack. Every run file in [`benchmarks/`](benchmarks/) also breaks each pack down by page condition (clean, scan, small) and page kind (prose, form, microprint, mixed script), and gives each page's scores. Where the newest release was measured on two sets of pages, each table says which.
 
-Hungarian digit accuracy falls from 95.97 to 95.18 % in 0.6.0. On one page the main reader gets "1972–1975" wrong, and pdfintake now adds the right years beside it, which this score counts as errors. On two pages it adds a wrong number, "2–12", where "½–½" is printed.
+Five things in 0.6.1's tables need a word:
+
+- **Hungarian and Polish** gain most, 90.48 to 98.83 % and 93.25 to 99.10 % of characters, nearly all of it in tiny print.
+- **German loses a little,** 99.37 to 99.25 % of characters, because Greek lines on a German page come out as similar-looking Latin letters more often. Digits fall a little in German, Spanish and Portuguese, by 10 digits in all, and all of that is in tiny print.
+- **The MacBook Air read every page with 0.6.0 and 0.6.1 in turns,** page by page, so heat slowed both alike. In that run 0.6.0 took 22.59 seconds a page ([its run file](benchmarks/run-0.6.0-standard-air-2027-01-01.json)) and 0.6.1 took 25.66. The run started cool and idle and met every condition for publishing its times. Its temperatures, energy and memory cover both versions together, so there's no conditions table for it.
+- **Peak memory** on the MacBook Pro rose from 2.46 to 4.83 GiB. Pages of tiny print need that much. On pages of running text and forms it's about 2.2 GiB, where 0.6.0 needed about 1.6.
+- **Thorough mode reads Greek lines on scanned pages worse than in 0.6.0.** On the one such page per language its wrong letters went from 6 to 64 in English and from 9 to 162 in German; Spanish, French, Italian and Portuguese went from 12–16 to 55–74, and Hungarian and Polish stayed the same.
 
 <!-- bench-packs:start -->
-0.6.0, standard readers, on the pages of 0.6.0, on MacBook Pro, Apple M5 Pro, 64 GB (`mac17-8`), 2026-12-27:
+0.6.1, standard readers, on MacBook Pro, Apple M5 Pro, 64 GB (`mac17-8`), 2027-01-01:
 
 | Pack | Pages | Character accuracy (%) | Digit accuracy (%) | Seconds per page | KB per page |
 |---|---:|---:|---:|---:|---:|
-| de | 24 | 99.37 | 99.49 | 9.58 | 1023 |
-| en | 24 | 99.34 | 96.72 | 7.25 | 1012 |
-| es | 24 | 99.35 | 98.87 | 7.18 | 1004 |
-| fr | 24 | 99.41 | 99.90 | 7.02 | 1009 |
-| hu | 24 | 90.48 | 95.18 | 9.72 | 1026 |
-| it | 24 | 99.34 | 93.92 | 7.19 | 1007 |
-| nor | 42 | 93.38 | 96.35 | 10.87 | 1019 |
-| pl | 24 | 93.25 | 97.85 | 9.08 | 1032 |
-| pt | 24 | 99.34 | 98.28 | 7.23 | 1006 |
-| sv | 27 | 95.48 | 97.90 | 11.27 | 1027 |
-| th | 45 | 81.77 | 99.66 | 13.31 | 1050 |
-| vi | 24 | 97.44 | 92.65 | 9.21 | 1017 |
+| de | 24 | 99.25 | 99.44 | 10.17 | 1023 |
+| en | 24 | 99.48 | 97.83 | 7.94 | 1012 |
+| es | 24 | 99.42 | 98.73 | 7.88 | 1004 |
+| fr | 24 | 99.59 | 100.00 | 7.69 | 1009 |
+| hu | 24 | 98.83 | 98.36 | 10.33 | 1026 |
+| it | 24 | 99.41 | 94.97 | 7.80 | 1007 |
+| nor | 42 | 93.38 | 96.35 | 11.74 | 1019 |
+| pl | 24 | 99.10 | 99.52 | 9.71 | 1032 |
+| pt | 24 | 99.43 | 97.76 | 7.84 | 1007 |
+| sv | 27 | 95.48 | 97.90 | 12.19 | 1027 |
+| th | 45 | 81.77 | 99.66 | 14.21 | 1050 |
+| vi | 24 | 97.44 | 92.65 | 9.88 | 1017 |
 
 Test conditions:
 
@@ -66,115 +75,28 @@ Test conditions:
 | The Mac | MacBook Pro, Apple M5 Pro, 18 CPU cores (6 Super, 12 Performance), 20 GPU cores, 64 GB, macOS 27.3 (26C62) |
 | Setup | on mains power, Energy Mode high power, lid open, nice 0, scheduling priority 31 |
 | Started cool and idle | yes, after waiting 364 s |
-| Chip temperature | 79.5 °C on average, 93.1 at most |
-| Fans | 2050 rpm on average, 2619 at most |
-| System power | 40.7 W on average, 94.5 at most; 10.9 Wh per 100 pages |
-| pdfintake's peak memory | 2.46 GiB (memory footprint, as Activity Monitor counts it) |
+| Chip temperature | 83.2 °C on average, 95.5 at most |
+| Fans | 2150 rpm on average, 2698 at most |
+| System power | 46.4 W on average, 101.3 at most; 13.3 Wh per 100 pages |
+| pdfintake's peak memory | 4.83 GiB (memory footprint, as Activity Monitor counts it) |
 | Sensors | the Mac's own sensors, read through IOKit and the SMC, without root |
 
-0.6.0, thorough readers, on the pages of 0.6.0, on MacBook Pro, Apple M5 Pro, 64 GB (`mac17-8`), 2026-12-28:
+0.6.1, thorough readers, on MacBook Pro, Apple M5 Pro, 64 GB (`mac17-8`), 2027-01-01:
 
 | Pack | Pages | Character accuracy (%) | Digit accuracy (%) | Seconds per page | KB per page |
 |---|---:|---:|---:|---:|---:|
-| de | 24 | 99.27 | 98.41 | – | 1024 |
-| en | 24 | 99.27 | 95.57 | – | 1012 |
-| es | 24 | 99.28 | 97.33 | – | 1005 |
-| fr | 24 | 99.33 | 98.47 | – | 1009 |
-| hu | 24 | 90.41 | 95.11 | – | 1026 |
-| it | 24 | 99.24 | 91.23 | – | 1007 |
-| nor | 42 | 93.27 | 94.74 | – | 1019 |
-| pl | 24 | 93.16 | 97.37 | – | 1032 |
-| pt | 24 | 99.23 | 96.87 | – | 1007 |
-| sv | 27 | 95.39 | 96.49 | – | 1027 |
-| th | 45 | 81.77 | 99.66 | – | 1050 |
-| vi | 24 | 97.37 | 91.28 | – | 1017 |
-
-Test conditions:
-
-| Condition | |
-|---|---|
-| The Mac | MacBook Pro, Apple M5 Pro, 18 CPU cores (6 Super, 12 Performance), 20 GPU cores, 64 GB, macOS 27.3 (26C62) |
-| Setup | on mains power, Energy Mode high power, lid open, nice 0, scheduling priority 31 |
-| Started cool and idle | no, after waiting 1818 s |
-| Chip temperature | 72 °C on average, 90.4 at most |
-| Fans | 2601 rpm on average, 3055 at most |
-| System power | 56.8 W on average, 116 at most |
-| pdfintake's peak memory | not published: the run wasn't clean |
-| Sensors | the Mac's own sensors, read through IOKit and the SMC, without root |
-| Not clean, so its timings, energy and memory aren't published | didn't start cool and idle |
-
-0.6.0, standard readers, on the pages of 0.6.0, on MacBook Air, Apple M1, 16 GB (`macbookair10-1`), 2026-12-29:
-
-| Pack | Pages | Character accuracy (%) | Digit accuracy (%) | Seconds per page | KB per page |
-|---|---:|---:|---:|---:|---:|
-| de | 24 | 99.37 | 99.49 | 21.71 | 1023 |
-| en | 24 | 99.35 | 96.93 | 18.30 | 1012 |
-| es | 24 | 99.35 | 98.87 | 18.61 | 1004 |
-| fr | 24 | 99.41 | 99.90 | 19.79 | 1009 |
-| hu | 24 | 90.48 | 95.18 | 23.95 | 1026 |
-| it | 24 | 99.33 | 93.80 | 19.65 | 1007 |
-| nor | 42 | 93.38 | 96.35 | 25.23 | 1019 |
-| pl | 24 | 93.25 | 97.85 | 22.78 | 1032 |
-| pt | 24 | 99.35 | 98.66 | 19.86 | 1006 |
-| sv | 27 | 95.48 | 97.90 | 26.34 | 1027 |
-| th | 45 | 81.62 | 99.66 | 28.81 | 1050 |
-| vi | 24 | 97.50 | 92.65 | 21.72 | 1017 |
-
-Test conditions:
-
-| Condition | |
-|---|---|
-| The Mac | MacBook Air, Apple M1, 8 CPU cores (4 Performance, 4 Efficiency), 7 GPU cores, 16 GB, macOS 27.3 (26C62) |
-| Setup | on mains power, lid open, nice 0, scheduling priority 31 |
-| Started cool and idle | yes, after waiting 731 s |
-| Chip temperature | 81.1 °C on average, 87.6 at most |
-| Fans | not recorded |
-| System power | 12.2 W on average, 24.9 at most; 7.86 Wh per 100 pages |
-| pdfintake's peak memory | 2.9 GiB (memory footprint, as Activity Monitor counts it) |
-| Sensors | the Mac's own sensors, read through IOKit and the SMC, without root |
-
-0.6.0, standard readers, on the pages used until 0.5.9, on MacBook Pro, Apple M5 Pro, 64 GB (`mac17-8`), 2026-12-27:
-
-| Pack | Pages | Character accuracy (%) | Digit accuracy (%) | Seconds per page | KB per page |
-|---|---:|---:|---:|---:|---:|
-| de | 24 | 99.37 | 99.49 | 9.62 | 1023 |
-| en | 24 | 99.34 | 96.72 | 7.25 | 1012 |
-| es | 24 | 99.35 | 98.87 | 7.20 | 1004 |
-| fr | 24 | 99.41 | 99.90 | 7.05 | 1009 |
-| hu | 24 | 90.48 | 95.18 | 9.75 | 1026 |
-| it | 24 | 99.34 | 93.92 | 7.21 | 1007 |
-| pl | 24 | 93.25 | 97.85 | 9.03 | 1032 |
-| pt | 24 | 99.34 | 98.28 | 7.25 | 1006 |
-| th | 45 | 81.77 | 99.66 | 13.43 | 1050 |
-| vi | 24 | 97.44 | 92.65 | 9.21 | 1017 |
-
-Test conditions:
-
-| Condition | |
-|---|---|
-| The Mac | MacBook Pro, Apple M5 Pro, 18 CPU cores (6 Super, 12 Performance), 20 GPU cores, 64 GB, macOS 27.3 (26C62) |
-| Setup | on mains power, Energy Mode high power, lid open, nice 0, scheduling priority 31 |
-| Started cool and idle | yes, after waiting 365 s |
-| Chip temperature | 80.1 °C on average, 93.5 at most |
-| Fans | 2034 rpm on average, 2549 at most |
-| System power | 42.4 W on average, 92.3 at most; 10.7 Wh per 100 pages |
-| pdfintake's peak memory | 2.58 GiB (memory footprint, as Activity Monitor counts it) |
-| Sensors | the Mac's own sensors, read through IOKit and the SMC, without root |
-
-0.6.0, thorough readers, on the pages used until 0.5.9, on MacBook Pro, Apple M5 Pro, 64 GB (`mac17-8`), 2026-12-28:
-
-| Pack | Pages | Character accuracy (%) | Digit accuracy (%) | Seconds per page | KB per page |
-|---|---:|---:|---:|---:|---:|
-| de | 24 | 99.27 | 98.41 | 20.64 | 1024 |
-| en | 24 | 99.27 | 95.57 | 17.56 | 1012 |
-| es | 24 | 99.28 | 97.33 | 19.35 | 1005 |
-| fr | 24 | 99.33 | 98.47 | 19.99 | 1009 |
-| hu | 24 | 90.41 | 95.11 | 22.49 | 1026 |
-| it | 24 | 99.24 | 91.23 | 22.35 | 1007 |
-| pl | 24 | 93.16 | 97.37 | 24.12 | 1032 |
-| pt | 24 | 99.23 | 96.87 | 20.84 | 1007 |
-| th | 45 | 81.77 | 99.66 | 25.17 | 1050 |
-| vi | 24 | 97.37 | 91.28 | 19.88 | 1017 |
+| de | 24 | 99.09 | 98.37 | 21.39 | 1024 |
+| en | 24 | 99.35 | 96.93 | 18.26 | 1012 |
+| es | 24 | 99.33 | 98.45 | 20.03 | 1005 |
+| fr | 24 | 99.46 | 99.16 | 20.65 | 1009 |
+| hu | 24 | 98.79 | 98.29 | 23.21 | 1026 |
+| it | 24 | 99.33 | 92.87 | 23.00 | 1007 |
+| nor | 42 | 93.27 | 94.74 | 25.66 | 1019 |
+| pl | 24 | 99.02 | 99.04 | 24.83 | 1032 |
+| pt | 24 | 99.22 | 95.82 | 21.48 | 1007 |
+| sv | 27 | 95.39 | 96.49 | 23.38 | 1027 |
+| th | 45 | 81.77 | 99.66 | 25.86 | 1050 |
+| vi | 24 | 97.37 | 91.28 | 20.60 | 1017 |
 
 Test conditions:
 
@@ -183,11 +105,28 @@ Test conditions:
 | The Mac | MacBook Pro, Apple M5 Pro, 18 CPU cores (6 Super, 12 Performance), 20 GPU cores, 64 GB, macOS 27.3 (26C62) |
 | Setup | on mains power, Energy Mode high power, lid open, nice 0, scheduling priority 31 |
 | Started cool and idle | yes, after waiting 364 s |
-| Chip temperature | 71.1 °C on average, 89.2 at most |
-| Fans | 2837 rpm on average, 3242 at most |
-| System power | 56.2 W on average, 104 at most; 33.7 Wh per 100 pages |
+| Chip temperature | 72.7 °C on average, 91.5 at most |
+| Fans | 3493 rpm on average, 4691 at most |
+| System power | 60 W on average, 117.1 at most; 38.1 Wh per 100 pages |
 | pdfintake's peak memory | 7.54 GiB (memory footprint, as Activity Monitor counts it) |
 | Sensors | the Mac's own sensors, read through IOKit and the SMC, without root |
+
+0.6.1, standard readers, on MacBook Air, Apple M1, 16 GB (`macbookair10-1`), 2027-01-01:
+
+| Pack | Pages | Character accuracy (%) | Digit accuracy (%) | Seconds per page | KB per page |
+|---|---:|---:|---:|---:|---:|
+| de | 24 | 99.25 | 99.44 | 23.76 | 1023 |
+| en | 24 | 99.48 | 98.04 | 20.43 | 1012 |
+| es | 24 | 99.42 | 98.73 | 20.93 | 1004 |
+| fr | 24 | 99.59 | 100.00 | 21.48 | 1009 |
+| hu | 24 | 98.83 | 98.36 | 25.25 | 1026 |
+| it | 24 | 99.40 | 94.80 | 20.96 | 1007 |
+| nor | 42 | 93.38 | 96.35 | 29.43 | 1019 |
+| pl | 24 | 99.10 | 99.52 | 25.11 | 1032 |
+| pt | 24 | 99.44 | 98.14 | 22.73 | 1007 |
+| sv | 27 | 95.48 | 97.90 | 33.43 | 1027 |
+| th | 45 | 81.62 | 99.66 | 34.45 | 1050 |
+| vi | 24 | 97.50 | 92.65 | 29.91 | 1017 |
 <!-- bench-packs:end -->
 
 ## Why these readers
@@ -208,11 +147,29 @@ A pack's readers are picked by measuring, not by name. The kit tries every set o
 - **Danish needs no model of its own.** The Norwegian one read the Danish pages just as well.
 - **Real pages:** on 105 scanned pages from eight books and court papers that the packs weren't measured on, 97.3 to 99.9 % of the words are exactly right. 0.5.9 had 90 to 95 %, and no result for the two Danish files because of the JBIG2 fault fixed in 0.6.0. The packs' own pages come from the same eight, so a scan of yours can do worse.
 
-**The other packs keep the readers they had in 0.5.9.** For some of them the kit now ranks another set first. Mostly that's a tie. Three aren't:
+**A newer reading model for eight languages (new in 0.6.1).** English, French, German, Hungarian, Italian, Polish, Portuguese and Spanish pages are now read with PP-OCRv6 small, which finds the lines and reads them. Until 0.6.0 PP-OCRv4 found them and PP-OCRv5 read them. In German, Hungarian and Polish it competes with Tesseract, and in English on Linux and Windows it only checks Tesseract. Before building it in we compared the two on 324 scanned pages in eleven languages that nobody had looked at: 104 typescripts from the EHRI Holocaust archives and 220 book pages from Wikisource. What had to come out for a yes was written down first, and the pages were read once.
 
+| 324 scanned pages | 0.6.0's readers | With PP-OCRv6 |
+|---|---:|---:|
+| Letters right | 89.4 % | **95.0 %** |
+| Digits right | 62.1 % | **68.1 %** |
+| Words found | 89.8 % | **92.0 %** |
+| Letters right on Hungarian typescripts | 41.7 % | **89.6 %** |
+| Letters right on Polish typescripts | 54.8 % | **91.9 %** |
+| Words found on Polish book pages | **94.0 %** | 91.0 % |
+
+- **The gain is Hungarian and Polish.** Tesseract used to lead there, and RapidOCR only checked it. Now both read the page, and the reading the other one confirms most is kept. In the other languages the scans read about as well as before. Letters in very small print read better in all eight.
+- **The new model alone would have been a mistake.** It doesn't know „, ‚, ¡ and ẞ, and leaves a gap where they stand. So the PP-OCRv5 model reads the same lines too, and only these signs are taken from it. That brings back most of them: 103 of 116 „ on these pages, where 0.6.0's readers had 68, but 15 of 20 ¡, where they had 19.
+- **Norwegian, Danish and Swedish stay as they are.** The new model changed next to nothing there.
+- **Vietnamese and Thai keep their models.** The new one doesn't have all their letters.
+
+The figures come from a trial on 0.6.0, not from the release itself. The trial also used the new model for Norwegian, Danish and Swedish, which the release doesn't, and the release adds some repairs, which we checked on other pages.
+
+**Where the kit ranks another set first.** Mostly that's a tie. These aren't:
+
+- **Hungarian and Polish:** the other set lets PP-OCRv6 read alone, with Tesseract only checking. It's within 0.005 in words and gets more digits right (on the scanned pages all of them, against 95.6 and 97.0 %). The shipped set is the one we tried on real scans, so it stays until the other one is tried there too.
 - **Thai:** the other set reads the letters of small print a little better, but it dropped numbers. We also tried it on 48 real pages that stay private, so you can't repeat that part.
 - **Vietnamese, on a Mac:** the other set gets more words right in small print and more numbers wrong. It gets a test on real pages first.
-- **German, on Linux and Windows:** the other set is one reader alone, and it loses umlauts on clean pages.
 
 ## What is measured
 

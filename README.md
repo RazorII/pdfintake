@@ -186,9 +186,9 @@ Stopped by SIGTERM or SIGHUP (a closed terminal, a service manager stopping it),
 
 On a Mac with Apple silicon, pdfintake can also read every OCR page with [dots.mocr](https://huggingface.co/rednote-hilab/dots.mocr), a vision-language OCR model that runs on the Mac's GPU. It never reads a page alone, and it doesn't replace the regular readers:
 
-- **On Latin-script pages** it adds the numbers the text layer lacks and the lines in another writing system (a Greek or Cyrillic line on a German page). On the benchmark pages of the nine Latin-script languages that lifted word recall from 0.945 to 0.967 (pages with a second script: 0.882 to 0.969) and digit runs from 0.977 to 0.988, and no page read worse.
+- **On Latin-script pages** it adds the numbers the text layer lacks and the lines in another writing system (a Greek or Cyrillic line on a German page). When the mode came out, in 0.2.0, that lifted word recall on the benchmark pages of the nine Latin-script languages from 0.945 to 0.967 (pages with a second script: 0.882 to 0.969) and digit runs from 0.977 to 0.988, and no page read worse. The regular readers have improved since, and on 0.6.1's benchmark pages the mode scores a little lower than standard overall ([Benchmarks](#benchmarks)).
 - **On Thai pages** it competes with the other readers, and its read is chosen only where they back it up, so a blank or looping read never wins. The choice goes by the Thai text, so the reader that wins brings its numbers with it; when that isn't dots, the numbers and codes dots read that the layer lacks still go in, and so does any number or code two of the other readers read the same way. On the Thai benchmark pages that adds nothing.
-- **What it costs:** about 13 seconds more a page on a MacBook Pro with Apple M5 Pro, a one-time 4.4 GB download from Hugging Face, and the `pdfintake[thorough]` libraries (`mlx`, `tokenizers`). Now and then it adds a wrong extra word or number to the invisible text: 98 on the 108 benchmark pages, nearly all on pages of tiny print or with a second script.
+- **What it costs:** about 13 seconds more a page on a MacBook Pro with Apple M5 Pro, a one-time 4.4 GB download from Hugging Face, and the `pdfintake[thorough]` libraries (`mlx`, `tokenizers`). Now and then it adds a wrong extra word or number to the invisible text: 98 on the 108 benchmark pages in 0.2.0, nearly all on pages of tiny print or with a second script.
 
 It's off until you turn it on:
 
@@ -213,15 +213,17 @@ It covers embedded TrueType and CFF fonts drawn as Type0 (Identity) fonts, and s
 
 ![pdfintake benchmarks across releases](docs/benchmarks/history.svg)
 
-| 0.6.0 | Character accuracy | Digit accuracy | Seconds per page | Size per page |
+| 0.6.1 | Character accuracy | Digit accuracy | Seconds per page | Size per page |
 |---|---|---|---|---|
-| Standard, MacBook Pro (M5 Pro, 64 GB) | 95.66% | 97.23% | 9.1 s | 1019 KB |
-| Standard, MacBook Air (M1, 16 GB) | 95.66% | 97.27% | 22.2 s | 1019 KB |
-| Thorough mode, MacBook Pro | 95.58% | 96.04% | not timed on these pages | 1020 KB |
+| Standard, MacBook Pro (M5 Pro, 64 GB) | 96.88% | 97.77% | 9.8 s | 1019 KB |
+| Standard, MacBook Air (M1, 16 GB) | 96.87% | 97.80% | 25.7 s | 1019 KB |
+| Thorough mode, MacBook Pro | 96.78% | 96.76% | 22.4 s | 1019 KB |
 
-0.6.0 brought new test pages: 330 scored pages, where every release up to 0.5.9 read the same 261. So these figures don't compare with 0.5.9's. On the old 261 pages 0.6.0 scores 95.91% of characters and 97.25% of digits, against 95.91% and 97.33% for 0.5.9, at the same speed (8.7 s a page).
+0.6.1 reads eight languages with a newer model. On the same 330 pages 0.6.0 got 95.66% of characters and 97.23% of digits right, and most of the gain is Hungarian and Polish. It costs time: 0.6.0 took 9.1 s a page on the MacBook Pro. On the MacBook Air the two versions read the pages in turns, and 0.6.0 took 22.6 s.
 
-Thorough mode now writes each line it adds where that line is printed, so it scores close to standard. On the scanned mixed-script pages it reads the Greek lines right, where standard gets about 150 characters wrong on each. It still scores a little lower overall, for two reasons. On the clean and small-print versions of those pages, the language pack's own reader already reads the Greek, without its accents, and thorough adds its correct reading beside that one instead of replacing it. On tiny print it also sometimes adds a wrong number (see [Thorough mode](#thorough-mode-apple-silicon-opt-in)).
+It also needs more memory on pages full of tiny print: about 4.8 GB at the peak on the MacBook Pro, as Activity Monitor counts it, where 0.6.0 needed about 2.5 GB. On pages of running text and forms it's about 2.2 GB, up from 1.6 GB. Thorough mode peaked at 7.5 GB.
+
+Thorough mode scores close to standard, but a little lower, for two reasons. On pages with Greek lines it often adds its correct reading beside the one the regular readers left there, instead of replacing it. On tiny print it also sometimes adds a wrong number (see [Thorough mode](#thorough-mode-apple-silicon-opt-in)). On scanned pages with Greek lines it was better in 0.6.0: on the English one it got 6 letters wrong, and now 64, where standard gets 103 wrong.
 
 From 0.5.8 on, every run starts on a cool, idle Mac and records the conditions it ran under. To run them yourself, see [Run it yourself](docs/benchmarks.md#run-it-yourself). Per-language numbers, the data and how to rerun them: [docs/benchmarks.md](docs/benchmarks.md).
 
@@ -235,10 +237,11 @@ The limits we plan to fix, with what to do meanwhile, are in SUPPORT.md's [Known
 
 The plan release by release is in [What's next for pdfintake](https://github.com/RazorII/pdfintake/issues/1). Nothing here has a date yet.
 
+- Installing from PyPI, in 0.6.2.
 - A newer mlx for thorough mode, once it reads real scans at least as well as the current one.
 - Small Thai print read better on Linux and Windows, if the digits stay as accurate as they are now.
 - Text inside photos and figures on pages that already carry text.
-- Later, when someone needs it: signing or certifying an exported copy, straightening and cropping phone photos of documents, and installing from PyPI.
+- Later, when someone needs it: signing or certifying an exported copy, and straightening and cropping phone photos of documents.
 
 ## Use it with Claude
 
@@ -277,7 +280,7 @@ Ask questions in [Discussions](https://github.com/RazorII/pdfintake/discussions/
 
 ## Privacy
 
-pdfintake collects nothing and sends nothing anywhere; your files are read and written on your own computer. It goes online only to install and to download a language pack. See [PRIVACY.md](PRIVACY.md).
+pdfintake collects nothing and sends nothing anywhere; your files are read and written on your own computer. It goes online only to install, to download a language pack or thorough mode's model, and when you ask `pdfintake doctor --check-network` to test the connection. See [PRIVACY.md](PRIVACY.md).
 
 ## License
 
